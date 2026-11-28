@@ -2309,6 +2309,7 @@ def render_attendance_and_payroll(
             official_holidays=official_holidays,
             grace_late_minutes=grace_late,
             grace_early_minutes=grace_early,
+            leave_requests=all_leaves,
         )
 
         emp_name_txt = my_res.get("name_ar") or current_user.get("name_ar") or "—"
@@ -2382,6 +2383,7 @@ def render_attendance_and_payroll(
                     official_holidays=official_holidays,
                     grace_late_minutes=grace_late,
                     grace_early_minutes=grace_early,
+                    leave_requests=all_leaves,
                 )
                 computed_list.append(res)
 
