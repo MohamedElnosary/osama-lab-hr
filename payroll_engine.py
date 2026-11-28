@@ -1,38 +1,17 @@
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Dict, List, Optional, Tuple
+from rules_engine import calculate_unpaid_leave_progressive_days, parse_date_safe, round_half_up_2
 
 
-def _round2(val: float) -> float:
-    return float(Decimal(str(val or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
-def _parse_dt_date(val: Any) -> Optional[date]:
-    if val is None or val == "":
-        return None
-    if isinstance(val, date) and not isinstance(val, datetime):
-        return val
-    if isinstance(val, datetime):
-        return val.date()
-    if isinstance(val, str):
-        s = val.strip()[:10]
-        try:
-            return date.fromisoformat(s)
-        except ValueError:
-            return None
-    return None
-
-
-def _get_payroll_cycle_bounds(ym_str: str) -> Tuple[date, date]:
-    """إرجاع بداية ونهاية الشهر الإداري (من 21 الشهر السابق إلى 20 الشهر المختار)."""
+def get_payroll_cycle_bounds(payroll_month: str) -> Tuple[date, date]:
     try:
-        yr_s, mo_s = str(ym_str or "").strip()[:7].split("-")
-        yr = int(yr_s)
-        mo = int(mo_s)
+        parts = payroll_month.strip().split("-")
+        yr = int(parts[0])
+        mo = int(parts[1])
         end_dt = date(yr, mo, 20)
     except Exception:
-        td = date.today()
-        end_dt = date(td.year, td.month, 20)
+        today = date.today()
+        end_dt = date(today.year, today.month, 20)
 
     prev_yr = end_dt.year - 1 if end_dt.month == 1 else end_dt.year
     prev_mo = 12 if end_dt.month == 1 else end_dt.month - 1
@@ -40,74 +19,38 @@ def _get_payroll_cycle_bounds(ym_str: str) -> Tuple[date, date]:
     return start_dt, end_dt
 
 
-def _parse_time_minutes(val: Any) -> Optional[int]:
-    """تحويل وقت (HH:MM أو HH:MM:SS أو time أو datetime) إلى عدد الدقائق من منتصف الليل."""
-    if val is None or val == "":
+def _parse_hhmm(val: Any) -> Optional[Tuple[int, int]]:
+    if not val:
         return None
     if isinstance(val, datetime):
-        t = val.time()
-        return t.hour * 60 + t.minute
+        return val.hour, val.minute
     if isinstance(val, time):
-        return val.hour * 60 + val.minute
+        return val.hour, val.minute
     if isinstance(val, str):
-        txt = val.strip()
-        if not txt or txt.lower() in ("none", "nan", "—", "-"):
-            return None
-        parts = txt.split(":")
-        if len(parts) >= 2:
+        s = val.strip()
+        if len(s) >= 5 and ":" in s:
             try:
-                hh = int(parts[0])
-                mm = int(parts[1])
-                if 0 <= hh <= 23 and 0 <= mm <= 59:
-                    return hh * 60 + mm
+                p = s.split(":")
+                return int(p[0]), int(p[1])
             except ValueError:
                 return None
     return None
 
 
-def determine_initial_overtime_status(employee: Optional[Dict[str, Any]]) -> str:
-    """
-    تحديد حالة بداية اعتماد الوقت الإضافي حسب التسلسل الوظيفي للموظف:
-    - إذا كان للموظف Senior مسجل: pending_senior (ثم مدير مباشر ثم مدير عام).
-    - إذا لم يكن له Senior ولكن له مدير مباشر: pending_manager (ثم مدير عام).
-    - إذا لم يكن له Senior ولا مدير مباشر: pending_gm.
-    """
-    emp = employee or {}
-    role = str(emp.get("role") or "employee").strip().lower()
-    if role == "general_manager":
-        return "approved"
-
-    has_senior = bool(str(emp.get("senior_id") or "").strip())
-    has_manager = bool(str(emp.get("direct_manager_id") or "").strip())
-
-    if role == "senior":
-        return "pending_manager" if has_manager else "pending_gm"
-    if role == "manager":
-        return "pending_gm"
-
-    if has_senior:
-        return "pending_senior"
-    if has_manager:
-        return "pending_manager"
-    return "pending_gm"
+def _emp_id_set(employee: Dict[str, Any]) -> set:
+    return {str(x) for x in [employee.get("id"), employee.get("team_user_id")] if x}
 
 
 def evaluate_attendance_record(
-    check_in_val: Any,
-    check_out_val: Any,
-    scheduled_start_val: Any,
-    scheduled_end_val: Any,
+    check_in_str: str,
+    check_out_str: str,
+    scheduled_start_str: str,
+    scheduled_end_str: str,
     grace_late_minutes: int = 15,
     grace_early_minutes: int = 5,
     is_leave_day: bool = False,
     employee: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """
-    تقييم سجل البصمة اليومي مع خصم دقائق السماح من الإعدادات:
-    - late_minutes: صافي دقائق التأخير بعد خصم سماح الحضور.
-    - early_leave_minutes: صافي دقائق الانصراف المبكر بعد خصم سماح الانصراف.
-    - overtime_minutes: دقائق الوقت الإضافي بعد نهاية الدوام، وتبدأ بالمرحلة الصحيحة حسب وجود Senior أو مدير مباشر.
-    """
     if is_leave_day:
         return {
             "late_minutes": 0,
@@ -116,79 +59,68 @@ def evaluate_attendance_record(
             "overtime_status": "none",
         }
 
-    sched_start_m = _parse_time_minutes(scheduled_start_val)
-    if sched_start_m is None:
-        sched_start_m = 9 * 60
+    emp_start = _parse_hhmm((employee or {}).get("work_start_time"))
+    emp_end = _parse_hhmm((employee or {}).get("work_end_time"))
+    s_start = emp_start or _parse_hhmm(scheduled_start_str) or (9, 0)
+    s_end = emp_end or _parse_hhmm(scheduled_end_str) or (17, 0)
 
-    sched_end_m = _parse_time_minutes(scheduled_end_val)
-    if sched_end_m is None:
-        sched_end_m = 17 * 60
+    cin = _parse_hhmm(check_in_str)
+    cout = _parse_hhmm(check_out_str)
 
-    if sched_end_m <= sched_start_m:
-        sched_end_m += 24 * 60
+    start_mins = s_start[0] * 60 + s_start[1]
+    end_mins = s_end[0] * 60 + s_end[1]
+    if end_mins <= start_mins:
+        end_mins += 24 * 60
 
-    cin_m = _parse_time_minutes(check_in_val)
-    cout_m = _parse_time_minutes(check_out_val)
+    late_mins = 0
+    if cin is not None:
+        cin_mins = cin[0] * 60 + cin[1]
+        diff_in = cin_mins - start_mins
+        if diff_in > grace_late_minutes:
+            late_mins = int(diff_in)
 
-    late_grace = max(0, int(grace_late_minutes or 0))
-    early_grace = max(0, int(grace_early_minutes or 0))
+    early_mins = 0
+    overtime_mins = 0
+    if cout is not None:
+        cout_mins = cout[0] * 60 + cout[1]
+        if cout_mins < start_mins:
+            cout_mins += 24 * 60
+        if cout_mins < end_mins:
+            diff_out = end_mins - cout_mins
+            if diff_out > grace_early_minutes:
+                early_mins = int(diff_out)
+        elif cout_mins > end_mins:
+            overtime_mins = int(cout_mins - end_mins)
 
-    late_minutes = 0
-    if cin_m is not None:
-        diff_in = cin_m - sched_start_m
-        if diff_in > late_grace:
-            late_minutes = int(diff_in - late_grace)
-
-    early_leave_minutes = 0
-    overtime_minutes = 0
-    overtime_status = "none"
-
-    if cout_m is not None:
-        work_cout_m = cout_m
-        if cout_m < sched_start_m:
-            work_cout_m += 24 * 60
-
-        if work_cout_m < sched_end_m:
-            raw_early = int(sched_end_m - work_cout_m)
-            if raw_early > early_grace:
-                early_leave_minutes = int(raw_early - early_grace)
-        elif work_cout_m > sched_end_m:
-            overtime_minutes = int(work_cout_m - sched_end_m)
-            overtime_status = determine_initial_overtime_status(employee)
+    ot_status = "pending_senior" if overtime_mins > 0 else "none"
 
     return {
-        "late_minutes": late_minutes,
-        "early_leave_minutes": early_leave_minutes,
-        "overtime_minutes": overtime_minutes,
-        "overtime_status": overtime_status,
+        "late_minutes": late_mins,
+        "early_leave_minutes": early_mins,
+        "overtime_minutes": overtime_mins,
+        "overtime_status": ot_status,
     }
 
 
-def calculate_penalty_or_reward_amount(
-    base_salary: float,
-    calc_mode: str,
-    value: float,
-) -> float:
-    """حساب قيمة الجزاء أو المكافأة (مبلغ مباشر أو بعدد الأيام من أجر اليوم على 30 يوماً)."""
-    val = float(value or 0)
+def calculate_penalty_or_reward_amount(base_salary: float, calc_mode: str, value: float) -> float:
     mode = (calc_mode or "amount").strip().lower()
+    val = float(value or 0)
     if mode == "days":
-        daily_rate = float(base_salary or 0) / 30.0
-        return _round2(daily_rate * val)
-    return _round2(val)
+        day_rate = float(base_salary or 0) / 30.0
+        return round_half_up_2(day_rate * val)
+    return round_half_up_2(val)
 
 
 def calculate_advance_schedule(
     total_amount: float,
     repayment_mode: str,
     installments_count: int = 1,
-    fixed_installment: float = 0.0,
+    manual_installment: float = 0.0,
 ) -> Dict[str, Any]:
-    """حساب جدول السلفة (خصم في نفس الشهر أو تقسيط على عدد شهور)."""
-    tot = _round2(max(0.0, float(total_amount or 0)))
+    tot = round_half_up_2(float(total_amount or 0))
     mode = (repayment_mode or "single_month").strip().lower()
 
-    if mode == "single_month" or int(installments_count or 1) <= 1:
+    if mode == "single_month" or installments_count <= 1:
         return {
             "installments_count": 1,
             "monthly_installment": tot,
@@ -196,8 +128,28 @@ def calculate_advance_schedule(
         }
 
     cnt = max(1, int(installments_count))
-    base_inst = _round2(tot / cnt)
-    last_inst = _round2(tot - base_inst * (cnt - 1))
+    if mode == "manual_installment" and float(manual_installment or 0) > 0:
+        inst = round_half_up_2(float(manual_installment))
+        full_months = int(tot // inst)
+        rem = round_half_up_2(tot - (inst * full_months))
+        if rem > 0:
+            return {
+                "installments_count": full_months + 1,
+                "monthly_installment": inst,
+                "last_installment_amount": rem,
+            }
+        return {
+            "installments_count": max(1, full_months),
+            "monthly_installment": inst,
+            "last_installment_amount": inst,
+        }
+
+    base_inst = round_half_up_2(tot / cnt)
+    last_inst = round_half_up_2(tot - (base_inst * (cnt - 1)))
+    if last_inst <= 0:
+        base_inst = round_half_up_2(tot / cnt)
+        last_inst = base_inst
+
     return {
         "installments_count": cnt,
         "monthly_installment": base_inst,
@@ -205,102 +157,133 @@ def calculate_advance_schedule(
     }
 
 
-def _add_months_to_ym(ym_str: str, offset: int) -> str:
+def _month_diff(start_ym: str, target_ym: str) -> int:
     try:
-        y_s, m_s = str(ym_str or "").strip()[:7].split("-")
-        yr = int(y_s)
-        mo = int(m_s)
+        sy, sm = [int(x) for x in start_ym.strip()[:7].split("-")]
+        ty, tm = [int(x) for x in target_ym.strip()[:7].split("-")]
+        return (ty - sy) * 12 + (tm - sm)
     except Exception:
-        td = date.today()
-        yr, mo = td.year, td.month
-
-    total = (yr * 12 + (mo - 1)) + int(offset)
-    return f"{total // 12:04d}-{(total % 12) + 1:02d}"
+        return 0
 
 
 def get_employee_monthly_advances_summary(
     employee_id: str,
-    target_ym: str,
+    payroll_month: str,
     advances: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """تجميع أقساط السلف المستحقة لموظف في شهر محدد (YYYY-MM)."""
-    ym = str(target_ym or "").strip()[:7]
-    items: List[Dict[str, Any]] = []
     total_due = 0.0
+    items: List[Dict[str, Any]] = []
 
     for adv in advances:
-        if str(adv.get("employee_id") or "") != str(employee_id):
+        if str(adv.get("employee_id")) != str(employee_id):
             continue
-        st_val = (adv.get("status") or "").strip().lower()
+        st_val = (adv.get("status") or "").lower()
         if st_val in ("rejected", "cancelled", "settled"):
             continue
-
-        rem = _round2(float(adv.get("remaining_amount") or 0))
-        if rem <= 0:
+        rem_amt = float(adv.get("remaining_amount") or 0)
+        if rem_amt <= 0:
             continue
 
+        start_m = str(adv.get("start_payroll_month") or payroll_month)[:7]
+        offset = _month_diff(start_m, payroll_month[:7])
         cnt = max(1, int(adv.get("installments_count") or 1))
-        m_inst = _round2(float(adv.get("monthly_installment") or rem))
-        l_inst = _round2(float(adv.get("last_installment_amount") or m_inst))
-        start_ym = str(adv.get("start_payroll_month") or ym)[:7]
 
-        rem_left = rem
-        for idx in range(cnt):
-            if rem_left <= 0:
-                break
-            due_slot = l_inst if (idx == cnt - 1 and l_inst > 0) else m_inst
-            due_slot = min(due_slot, rem_left)
-            slot_ym = _add_months_to_ym(start_ym, idx)
-            if slot_ym == ym:
-                items.append({
-                    "advance_id": str(adv.get("id") or ""),
-                    "installment_no": idx + 1,
-                    "installments_count": cnt,
-                    "due_amount": _round2(due_slot),
-                })
-                total_due = _round2(total_due + due_slot)
-            rem_left = _round2(rem_left - due_slot)
+        if offset < 0 or offset >= cnt:
+            continue
 
-    return {
-        "total_due": _round2(total_due),
-        "items": items,
-    }
+        m_inst = float(adv.get("monthly_installment") or rem_amt)
+        l_inst = float(adv.get("last_installment_amount") or m_inst)
+        inst_amt = l_inst if offset == cnt - 1 else m_inst
+        due = round_half_up_2(min(rem_amt, inst_amt))
 
+        if due > 0:
+            total_due = round_half_up_2(total_due + due)
+            items.append({
+                "advance_id": adv.get("id"),
+                "installment_no": offset + 1,
+                "installments_count": cnt,
+                "due_amount": due,
+                "remaining_after": round_half_up_2(rem_amt - due),
+            })
 
-def _expand_holiday_days(hol: Dict[str, Any]) -> List[date]:
-    """توسيع سجل الإجازة الرسمية إلى قائمة التواريخ المشمولة (من start_date إلى end_date أو holiday_date)."""
-    s_dt = _parse_dt_date(hol.get("start_date")) or _parse_dt_date(hol.get("holiday_date"))
-    e_dt = _parse_dt_date(hol.get("end_date")) or s_dt
-    if not s_dt or not e_dt or e_dt < s_dt:
-        return []
-    days: List[date] = []
-    cur = s_dt
-    while cur <= e_dt:
-        days.append(cur)
-        cur += timedelta(days=1)
-    return days
+    return {"total_due": total_due, "items": items}
 
 
 def extract_active_fixed_allowances(employee: Dict[str, Any]) -> Dict[str, float]:
-    """
-    استخراج المكافآت الثابتة المفعّلة للموظف التي قيمتها أكبر من صفر فقط.
-    أي بند قيمته <= 0 يتم تجاهله تلقائياً.
-    """
+    """استخراج بنود المكافآت الثابتة المفعّلة للموظف (أكبر من صفر)."""
     raw_fa = employee.get("fixed_allowances")
     if not isinstance(raw_fa, dict):
         return {}
     active_fa: Dict[str, float] = {}
     for k, v in raw_fa.items():
-        name_clean = str(k or "").strip()
-        if not name_clean:
-            continue
+        lbl = str(k or "").strip()
         try:
-            amt = _round2(float(v or 0))
+            amt = round_half_up_2(float(v or 0))
         except (ValueError, TypeError):
             amt = 0.0
-        if amt > 0:
-            active_fa[name_clean] = amt
+        if lbl and amt > 0:
+            active_fa[lbl] = amt
     return active_fa
+
+
+def _compute_approved_unpaid_leave_deduction_in_cycle(
+    emp_ids: set,
+    cycle_start: date,
+    cycle_end: date,
+    day_rate: float,
+    leave_requests: Optional[List[Dict[str, Any]]],
+) -> Dict[str, Any]:
+    """حساب خصم الإجازة بالخصم المعتمدة من المدير العام داخل دورة المرتب بالنظام التصاعدي."""
+    if not leave_requests or day_rate <= 0:
+        return {"unpaid_days": 0.0, "deduction_days": 0.0, "deduction_amount": 0.0}
+
+    # ترتيب طلبات الإجازة بالخصم المعتمدة زمنياً لتطبيق التدرج بدقة
+    unpaid_approved: List[Dict[str, Any]] = []
+    for lr in leave_requests:
+        req_emp = str(lr.get("employee_id") or "")
+        req_usr = str(lr.get("employee_user_id") or "")
+        if req_emp not in emp_ids and (not req_usr or req_usr not in emp_ids):
+            continue
+        if str(lr.get("status") or "").strip().lower() != "approved":
+            continue
+
+        t_code = str(lr.get("type_code") or "").strip().lower()
+        t_name = str(lr.get("type_name") or "").strip()
+        if t_code not in ("unpaid", "deduction") and ("بالخصم" not in t_name):
+            continue
+
+        s_dt = parse_date_safe(lr.get("start_date"))
+        e_dt = parse_date_safe(lr.get("end_date")) or s_dt
+        if not s_dt or not e_dt or e_dt < s_dt:
+            continue
+
+        # حساب الأيام الواقعة داخل دورة المرتب
+        overlap_days = 0.0
+        cur = s_dt
+        while cur <= e_dt:
+            if cycle_start <= cur <= cycle_end:
+                overlap_days += 1.0
+            cur += timedelta(days=1)
+
+        if overlap_days > 0:
+            unpaid_approved.append({"start": s_dt, "days": overlap_days})
+
+    unpaid_approved.sort(key=lambda x: x["start"])
+
+    cumulative_unpaid_days = 0.0
+    total_deduction_days = 0.0
+    for item in unpaid_approved:
+        d_item = float(item["days"])
+        step_ded_days = calculate_unpaid_leave_progressive_days(cumulative_unpaid_days, d_item)
+        total_deduction_days = round_half_up_2(total_deduction_days + step_ded_days)
+        cumulative_unpaid_days = round_half_up_2(cumulative_unpaid_days + d_item)
+
+    deduction_amount = round_half_up_2(total_deduction_days * day_rate)
+    return {
+        "unpaid_days": cumulative_unpaid_days,
+        "deduction_days": total_deduction_days,
+        "deduction_amount": deduction_amount,
+    }
 
 
 def compute_employee_monthly_payroll(
@@ -313,126 +296,96 @@ def compute_employee_monthly_payroll(
     official_holidays: List[Dict[str, Any]],
     grace_late_minutes: int = 15,
     grace_early_minutes: int = 5,
+    leave_requests: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """
-    حساب المرتب الشهري الفعلي للموظف (لكل الموظفين بلا استثناء):
-    - المرتب الأساسي + إجازات رسمية (+يوم لكل إجازة مفعّلة ومضافة للمرتب) + المكافآت المعتمدة + المكافآت الثابتة (> 0) + إضافي الحضور والانصراف
-    - ناقص: خصم السلف المستحقة للشهر + الجزاءات المعتمدة + خصم التأخير والانصراف المبكر (بعد خصم السماح).
-    """
-    ym = str(payroll_month or "").strip()[:7]
-    cycle_start, cycle_end = _get_payroll_cycle_bounds(ym)
     emp_id = str(employee.get("id") or "")
-    emp_team_id = str(employee.get("team_user_id") or "")
-    emp_ids = {k for k in (emp_id, emp_team_id) if k}
-
-    base_salary = _round2(float(employee.get("base_salary") or 0))
-    daily_rate = base_salary / 30.0 if base_salary > 0 else 0.0
-
+    emp_ids = _emp_id_set(employee)
+    base_salary = round_half_up_2(float(employee.get("base_salary") or 0))
+    day_rate = base_salary / 30.0 if base_salary > 0 else 0.0
     work_hours = float(employee.get("work_hours") or 8.0)
     if work_hours <= 0:
         work_hours = 8.0
-    minute_rate = (daily_rate / work_hours) / 60.0 if daily_rate > 0 else 0.0
+    hour_rate = day_rate / work_hours if day_rate > 0 else 0.0
 
-    # 1. الإجازات الرسمية المفعّلة والمضافة للمرتبات ضمن الشهر الإداري أو الشهر المحدد
-    active_holidays_in_month = 0
-    seen_holiday_dates = set()
+    cycle_start, cycle_end = get_payroll_cycle_bounds(payroll_month)
+
+    holiday_days_count = 0
     for hol in official_holidays:
-        is_act = hol.get("active", True)
-        add_flag = bool(hol.get("add_day_to_payroll", False))
-        if not (is_act is not False and add_flag):
+        if hol.get("active", True) is False:
             continue
-        expanded = _expand_holiday_days(hol)
-        if expanded:
-            for d_item in expanded:
-                in_cycle = cycle_start <= d_item <= cycle_end
-                in_ym = d_item.strftime("%Y-%m") == ym
-                if (in_cycle or in_ym) and d_item.isoformat() not in seen_holiday_dates:
-                    seen_holiday_dates.add(d_item.isoformat())
-                    active_holidays_in_month += 1
-        else:
-            h_raw_str = str(hol.get("holiday_date") or "")[:7]
-            if h_raw_str == ym:
-                key_h = str(hol.get("id") or hol.get("name_ar") or "")
-                if key_h not in seen_holiday_dates:
-                    seen_holiday_dates.add(key_h)
-                    active_holidays_in_month += 1
+        if not hol.get("add_day_to_payroll"):
+            continue
+        s_h = parse_date_safe(hol.get("start_date")) or parse_date_safe(hol.get("holiday_date"))
+        e_h = parse_date_safe(hol.get("end_date")) or s_h
+        if s_h and e_h and e_h >= s_h:
+            cur_h = s_h
+            while cur_h <= e_h:
+                if cycle_start <= cur_h <= cycle_end:
+                    holiday_days_count += 1
+                cur_h += timedelta(days=1)
 
-    holiday_bonus = _round2(daily_rate * active_holidays_in_month)
-
-    # 2. المكافآت الثابتة (> 0) + المكافآت والجزاءات المعتمدة للشهر
-    active_fixed_map = extract_active_fixed_allowances(employee)
-    fixed_allowances_total = _round2(sum(active_fixed_map.values()))
+    holiday_bonus = round_half_up_2(holiday_days_count * day_rate)
 
     variable_rewards_total = 0.0
-    penalties_deduction = 0.0
+    penalties_from_pr = 0.0
+
     for pr in penalties_rewards:
         if str(pr.get("employee_id") or "") not in emp_ids:
             continue
-        if (pr.get("status") or "").strip().lower() != "approved":
+        if (pr.get("status") or "").lower() != "approved":
             continue
-        p_month = str(pr.get("payroll_month") or pr.get("issue_date") or "")[:7]
-        if p_month != ym:
+        pm = str(pr.get("payroll_month") or "")[:7]
+        iss_dt = parse_date_safe(pr.get("issue_date"))
+        in_cycle = (pm == payroll_month[:7]) or (iss_dt is not None and cycle_start <= iss_dt <= cycle_end)
+        if not in_cycle:
             continue
-        amt = _round2(float(pr.get("calculated_amount") or 0))
-        etype = (pr.get("entry_type") or "").strip().lower()
+
+        amt = float(pr.get("calculated_amount") or 0)
+        etype = (pr.get("entry_type") or "").lower()
         if etype == "reward":
-            variable_rewards_total = _round2(variable_rewards_total + amt)
+            variable_rewards_total = round_half_up_2(variable_rewards_total + amt)
         elif etype == "penalty":
-            penalties_deduction = _round2(penalties_deduction + amt)
+            penalties_from_pr = round_half_up_2(penalties_from_pr + amt)
 
-    rewards_total = _round2(variable_rewards_total + fixed_allowances_total)
+    active_fixed_allowances = extract_active_fixed_allowances(employee)
+    fixed_allowances_total = round_half_up_2(sum(active_fixed_allowances.values()))
+    rewards_total = round_half_up_2(variable_rewards_total + fixed_allowances_total)
 
-    # 3. إضافي الحضور والانصراف وخصم التأخير والانصراف المبكر من سجلات البصمة
-    approved_ot_minutes = 0
-    deductible_late_and_early_minutes = 0
-    late_grace = max(0, int(grace_late_minutes or 0))
-    early_grace = max(0, int(grace_early_minutes or 0))
-    s_start = employee.get("work_start_time") or "09:00:00"
-    s_end = employee.get("work_end_time") or "17:00:00"
+    adv_summary = get_employee_monthly_advances_summary(emp_id, payroll_month, advances)
+    advances_deduction = round_half_up_2(adv_summary["total_due"])
+
+    unpaid_info = _compute_approved_unpaid_leave_deduction_in_cycle(
+        emp_ids=emp_ids,
+        cycle_start=cycle_start,
+        cycle_end=cycle_end,
+        day_rate=day_rate,
+        leave_requests=leave_requests,
+    )
+    penalties_deduction = round_half_up_2(penalties_from_pr + unpaid_info["deduction_amount"])
+
+    total_late_mins = 0
+    total_early_mins = 0
+    approved_ot_mins = 0
 
     for att in attendance_logs:
         if str(att.get("employee_id") or "") not in emp_ids:
             continue
-        w_dt = _parse_dt_date(att.get("work_date"))
-        w_ym = str(att.get("work_date") or "")[:7]
-        in_period = (w_ym == ym) or bool(w_dt and (cycle_start <= w_dt <= cycle_end))
-        if not in_period:
+        w_dt = parse_date_safe(att.get("work_date"))
+        if not w_dt or not (cycle_start <= w_dt <= cycle_end):
             continue
 
-        ot_mins = int(att.get("overtime_minutes") or 0)
-        ot_st = (att.get("overtime_status") or "").strip().lower()
-        if ot_mins > 0 and ot_st == "approved":
-            approved_ot_minutes += ot_mins
+        total_late_mins += int(att.get("late_minutes") or 0)
+        total_early_mins += int(att.get("early_leave_minutes") or 0)
 
-        has_times = bool(att.get("check_in") or att.get("check_out"))
-        if has_times:
-            ev = evaluate_attendance_record(
-                att.get("check_in"),
-                att.get("check_out"),
-                att.get("scheduled_start") or s_start,
-                att.get("scheduled_end") or s_end,
-                grace_late_minutes=late_grace,
-                grace_early_minutes=early_grace,
-                is_leave_day=False,
-                employee=employee,
-            )
-            deductible_late_and_early_minutes += int(ev["late_minutes"]) + int(ev["early_leave_minutes"])
-        else:
-            raw_late = int(att.get("late_minutes") or 0)
-            raw_early = int(att.get("early_leave_minutes") or 0)
-            if raw_late > late_grace:
-                deductible_late_and_early_minutes += (raw_late - late_grace)
-            if raw_early > early_grace:
-                deductible_late_and_early_minutes += (raw_early - early_grace)
+        ot_m = int(att.get("overtime_minutes") or 0)
+        ot_st = (att.get("overtime_status") or "").lower()
+        if ot_m > 0 and ot_st == "approved":
+            approved_ot_mins += ot_m
 
-    overtime_pay = _round2(approved_ot_minutes * minute_rate)
-    late_deduction = _round2(deductible_late_and_early_minutes * minute_rate)
+    late_deduction = round_half_up_2(((total_late_mins + total_early_mins) / 60.0) * hour_rate)
+    overtime_pay = round_half_up_2((approved_ot_mins / 60.0) * hour_rate)
 
-    # 4. السلف المستحقة للشهر
-    adv_summ = get_employee_monthly_advances_summary(emp_id, ym, advances)
-    advances_deduction = _round2(float(adv_summ.get("total_due") or 0))
-
-    net_salary = _round2(
+    net_salary = round_half_up_2(
         base_salary
         + holiday_bonus
         + rewards_total
@@ -444,20 +397,28 @@ def compute_employee_monthly_payroll(
 
     return {
         "employee_id": emp_id,
-        "employee_no": employee.get("employee_no", ""),
-        "name_ar": employee.get("name_ar", ""),
-        "job_title": employee.get("job_title", ""),
+        "employee_no": employee.get("employee_no"),
+        "name_ar": employee.get("name_ar"),
+        "job_title": employee.get("job_title"),
+        "payroll_month": payroll_month[:7],
+        "cycle_start": cycle_start.isoformat(),
+        "cycle_end": cycle_end.isoformat(),
         "base_salary": base_salary,
-        "holiday_days_count": active_holidays_in_month,
+        "holiday_days": holiday_days_count,
         "holiday_bonus": holiday_bonus,
-        "fixed_allowances": active_fixed_map,
-        "fixed_allowances_total": fixed_allowances_total,
         "variable_rewards_total": variable_rewards_total,
+        "fixed_allowances": active_fixed_allowances,
+        "fixed_allowances_total": fixed_allowances_total,
         "rewards_total": rewards_total,
-        "approved_overtime_minutes": approved_ot_minutes,
+        "overtime_minutes": approved_ot_mins,
         "overtime_pay": overtime_pay,
         "advances_deduction": advances_deduction,
+        "unpaid_leave_days": unpaid_info["unpaid_days"],
+        "unpaid_leave_deduction_days": unpaid_info["deduction_days"],
+        "unpaid_leave_deduction_amount": unpaid_info["deduction_amount"],
         "penalties_deduction": penalties_deduction,
+        "late_minutes": total_late_mins,
+        "early_leave_minutes": total_early_mins,
         "late_deduction": late_deduction,
         "net_salary": net_salary,
     }
@@ -472,29 +433,29 @@ def build_employee_period_summary(
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """تجميع ملخص الأداء التلقائي للموظف خلال فترة زمنية محددة (للتقييم KPIs)."""
+    emp_ids = _emp_id_set(employee)
     emp_id = str(employee.get("id") or "")
-    emp_team_id = str(employee.get("team_user_id") or "")
-    emp_ids = {k for k in (emp_id, emp_team_id) if k}
 
     approved_leaves_days = 0.0
     for lr in leave_requests:
-        if str(lr.get("employee_id") or "") not in emp_ids:
+        req_emp = str(lr.get("employee_id") or "")
+        req_usr = str(lr.get("employee_user_id") or "")
+        if req_emp not in emp_ids and (not req_usr or req_usr not in emp_ids):
             continue
-        if (lr.get("status") or "").strip().lower() != "approved":
+        if (lr.get("status") or "").lower() != "approved":
             continue
-        s_dt = _parse_dt_date(lr.get("start_date"))
+        s_dt = parse_date_safe(lr.get("start_date"))
         if s_dt and start_date <= s_dt <= end_date:
             approved_leaves_days += float(lr.get("days") or 0)
 
     late_days_count = 0
     total_late_minutes = 0
-    approved_overtime_minutes = 0
+    approved_ot_minutes = 0
 
     for att in attendance_logs:
         if str(att.get("employee_id") or "") not in emp_ids:
             continue
-        w_dt = _parse_dt_date(att.get("work_date"))
+        w_dt = parse_date_safe(att.get("work_date"))
         if not w_dt or not (start_date <= w_dt <= end_date):
             continue
         lm = int(att.get("late_minutes") or 0)
@@ -502,43 +463,40 @@ def build_employee_period_summary(
             late_days_count += 1
             total_late_minutes += lm
         ot_m = int(att.get("overtime_minutes") or 0)
-        ot_s = (att.get("overtime_status") or "").strip().lower()
-        if ot_m > 0 and ot_s == "approved":
-            approved_overtime_minutes += ot_m
+        if ot_m > 0 and (att.get("overtime_status") or "").lower() == "approved":
+            approved_ot_minutes += ot_m
 
-    total_rewards = 0.0
     total_penalties = 0.0
+    total_rewards = 0.0
     for pr in penalties_rewards:
         if str(pr.get("employee_id") or "") not in emp_ids:
             continue
-        if (pr.get("status") or "").strip().lower() != "approved":
+        if (pr.get("status") or "").lower() != "approved":
             continue
-        i_dt = _parse_dt_date(pr.get("issue_date"))
-        if not i_dt or not (start_date <= i_dt <= end_date):
-            continue
-        amt = float(pr.get("calculated_amount") or 0)
-        if (pr.get("entry_type") or "").strip().lower() == "reward":
-            total_rewards += amt
-        else:
-            total_penalties += amt
+        i_dt = parse_date_safe(pr.get("issue_date"))
+        if i_dt and start_date <= i_dt <= end_date:
+            amt = float(pr.get("calculated_amount") or 0)
+            if (pr.get("entry_type") or "").lower() == "penalty":
+                total_penalties += amt
+            elif (pr.get("entry_type") or "").lower() == "reward":
+                total_rewards += amt
 
     total_advances = 0.0
     for adv in advances:
-        if str(adv.get("employee_id") or "") not in emp_ids:
+        if str(adv.get("employee_id") or "") != emp_id and str(adv.get("employee_id") or "") not in emp_ids:
             continue
-        st_a = (adv.get("status") or "").strip().lower()
-        if st_a in ("rejected", "cancelled"):
+        if (adv.get("status") or "").lower() in ("rejected", "cancelled"):
             continue
-        r_dt = _parse_dt_date(adv.get("request_date"))
+        r_dt = parse_date_safe(adv.get("request_date"))
         if r_dt and start_date <= r_dt <= end_date:
             total_advances += float(adv.get("total_amount") or 0)
 
     return {
-        "approved_leaves_days": _round2(approved_leaves_days),
+        "approved_leaves_days": round_half_up_2(approved_leaves_days),
         "late_days_count": late_days_count,
         "total_late_minutes": total_late_minutes,
-        "approved_overtime_minutes": approved_overtime_minutes,
-        "total_rewards": _round2(total_rewards),
-        "total_penalties": _round2(total_penalties),
-        "total_advances": _round2(total_advances),
+        "approved_ot_minutes": approved_ot_minutes,
+        "total_penalties": round_half_up_2(total_penalties),
+        "total_rewards": round_half_up_2(total_rewards),
+        "total_advances": round_half_up_2(total_advances),
     }
