@@ -203,6 +203,13 @@ def main() -> None:
 
         st.divider()
         if st.button("🔄 تحديث البيانات", use_container_width=True):
+            for k in [
+                "live_org_patch",
+                "local_regulations_store",
+                "local_complaints_store",
+                "calculated_leave_days",
+            ]:
+                st.session_state.pop(k, None)
             st.cache_data.clear()
             st.rerun()
         if st.button("تسجيل الخروج", use_container_width=True):
