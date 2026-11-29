@@ -71,30 +71,28 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 ]
 
 
-def _render_button_tabs(tabs_spec: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض تبويبات فرعية على شكل أزرار واضحة متناسقة من اليمين إلى اليسار."""
-    if not tabs_spec:
+def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
+    """عرض التبويبات الفرعية كأزرار بارزة وموحّدة وإرجاع المفتاح النشط."""
+    if not tab_defs:
         return ""
-    valid_keys = [k for k, _ in tabs_spec]
-    cur_key = st.session_state.get(state_key)
-    if cur_key not in valid_keys:
-        cur_key = valid_keys[0]
-        st.session_state[state_key] = cur_key
+    valid_keys = [k for k, _ in tab_defs]
+    if st.session_state.get(state_key) not in valid_keys:
+        st.session_state[state_key] = valid_keys[0]
 
-    cols = st.columns(len(tabs_spec))
-    for idx, (t_key, t_lbl) in enumerate(tabs_spec):
-        is_sel = t_key == cur_key
+    cols = st.columns(len(tab_defs))
+    for idx, (t_key, t_lbl) in enumerate(tab_defs):
+        is_sel = st.session_state[state_key] == t_key
         with cols[idx]:
             if st.button(
                 t_lbl,
-                key=f"{state_key}_{t_key}",
+                key=f"{state_key}_btn_{t_key}",
                 type="primary" if is_sel else "secondary",
                 use_container_width=True,
             ):
-                if st.session_state.get(state_key) != t_key:
-                    st.session_state[state_key] = t_key
-                    st.rerun()
-    return str(st.session_state.get(state_key) or valid_keys[0])
+                st.session_state[state_key] = t_key
+                st.rerun()
+
+    return str(st.session_state[state_key])
 
 
 def _get_fixed_allowance_types(org_settings: Dict[str, Any]) -> List[str]:
@@ -425,7 +423,7 @@ def _build_remaining_schedule_for_employee(
         if str(adv.get("employee_id") or "") != str(emp_id):
             continue
         st_val = (adv.get("status") or "").lower()
-        if st_val in ("rejected", "cancelled", "cancelled_by_employee", "settled"):
+        if st_val in ("rejected", "cancelled", "settled"):
             continue
 
         rem = round_half_up_2(float(adv.get("remaining_amount") or 0))
@@ -1262,7 +1260,7 @@ def render_leaves_module(
 
     can_manage_all_balances = user_role in ("general_manager", "chairman", "vice_chairman", "hr")
     tab_defs: List[Tuple[str, str]] = [
-        ("req", "➕ تقديم طلب إجازة"),
+        ("create", "➕ تقديم طلب إجازة"),
         ("log", "📋 سجل الإجازات"),
         ("bal", "⚖️ الرصيد"),
     ]
@@ -1271,139 +1269,152 @@ def render_leaves_module(
 
     active_sub = _render_button_tabs(tab_defs, "leaves_active_sub_btn")
 
-    if active_sub == "req":
+    if active_sub == "create":
+        st.session_state["show_leave_create_modal"] = True
+
+    if st.session_state.get("show_leave_create_modal"):
         active_types = [lt for lt in leave_types if lt.get("active", True)]
-        if not active_types:
-            st.warning("لا توجد أنواع إجازات مفعّلة حالياً.")
-        else:
-            type_labels = {f"{lt.get('name_ar')} ({lt.get('code')})": lt for lt in active_types}
-            selected_label = st.selectbox("نوع الإجازة", list(type_labels.keys()), key="leave_type_select")
-            chosen_type = type_labels[selected_label]
+        with st.container(border=True):
+            m_head1, m_head2 = st.columns([4.5, 1.2])
+            m_head1.markdown("#### ✍️ نافذة تقديم طلب إجازة (تُغلق تلقائياً بعد الإرسال)")
+            if m_head2.button("✖ إغلاق", key="close_leave_modal_btn", use_container_width=True):
+                st.session_state["show_leave_create_modal"] = False
+                st.session_state["leaves_active_sub_btn"] = "log"
+                st.rerun()
 
-            st.caption(
-                f"القواعد: تنبيه مسبق {chosen_type.get('notice_days', 0)} يوم / {chosen_type.get('notice_hours', 0)} ساعة | "
-                f"حد أقصى للطلب: {chosen_type.get('max_days_per_request') or 'مفتوح'} | "
-                f"حد أقصى شهري: {chosen_type.get('max_days_per_month') or 'مفتوح'} | "
-                f"تفعيل الرصيد بعد: {chosen_type.get('min_tenure_days', 30)} يوم من التعيين"
-            )
+            if not active_types:
+                st.warning("لا توجد أنواع إجازات مفعّلة حالياً.")
+            else:
+                type_labels = {f"{lt.get('name_ar')} ({lt.get('code')})": lt for lt in active_types}
+                selected_label = st.selectbox("نوع الإجازة", list(type_labels.keys()), key="leave_type_select")
+                chosen_type = type_labels[selected_label]
 
-            if "lr_start_date_input" not in st.session_state:
-                st.session_state["lr_start_date_input"] = date.today()
-            if "lr_end_date_input" not in st.session_state:
-                st.session_state["lr_end_date_input"] = date.today()
-            if "calculated_leave_days" not in st.session_state:
-                _sync_leave_days_state()
-
-            d_col1, d_col2, d_col3 = st.columns(3)
-            with d_col1:
-                start_dt = st.date_input(
-                    "تاريخ البداية",
-                    key="lr_start_date_input",
-                    on_change=_sync_leave_days_state,
-                )
-            with d_col2:
-                end_dt = st.date_input(
-                    "تاريخ النهاية",
-                    key="lr_end_date_input",
-                    on_change=_sync_leave_days_state,
+                st.caption(
+                    f"القواعد: تنبيه مسبق {chosen_type.get('notice_days', 0)} يوم / {chosen_type.get('notice_hours', 0)} ساعة | "
+                    f"حد أقصى للطلب: {chosen_type.get('max_days_per_request') or 'مفتوح'} | "
+                    f"حد أقصى شهري: {chosen_type.get('max_days_per_month') or 'مفتوح'} | "
+                    f"تفعيل الرصيد بعد: {chosen_type.get('min_tenure_days', 30)} يوم من التعيين"
                 )
 
-            _sync_leave_days_state()
-            days_int = int(st.session_state.get("calculated_leave_days", 0))
-
-            with d_col3:
-                st.text_input(
-                    "عدد أيام الإجازة",
-                    value=str(days_int),
-                    disabled=True,
-                    key=f"lr_days_box_{days_int}",
-                )
-
-            backup_choices: Dict[str, Any] = {"بدون بديل (اختياري)": None}
-            for e in employees:
-                if str(e.get("id")) == user_id:
-                    continue
-                if (e.get("status") or "active") != "active":
-                    continue
-                b_lbl = f"{e.get('name_ar')} (#{e.get('employee_no')})"
-                backup_choices[b_lbl] = e
-
-            with st.form("submit_leave_form", clear_on_submit=False):
-                backup_lbl = st.selectbox("البديل", list(backup_choices.keys()), key="lr_backup_emp_box")
-                reason_val = st.text_area("السبب / ملاحظات", placeholder="اكتب السبب (مطلوب للإجازة المرضية أو التوضيح)")
-                uploaded_file = st.file_uploader(
-                    "إرفاق تقرير / مستند (مطلوب للتقرير المرضي)",
-                    type=["pdf", "jpg", "jpeg", "png"],
-                )
-
-                submitted = st.form_submit_button("إرسال طلب الإجازة", type="primary")
-                if submitted:
+                if "lr_start_date_input" not in st.session_state:
+                    st.session_state["lr_start_date_input"] = date.today()
+                if "lr_end_date_input" not in st.session_state:
+                    st.session_state["lr_end_date_input"] = date.today()
+                if "calculated_leave_days" not in st.session_state:
                     _sync_leave_days_state()
-                    final_days = float(st.session_state.get("calculated_leave_days", 0))
-                    ok, msg = validate_leave_request(
-                        employee=current_user,
-                        leave_type=chosen_type,
-                        start_date=start_dt,
-                        end_date=end_dt,
-                        days_requested=final_days,
-                        existing_requests=leave_requests,
-                        leave_balance=my_bal,
-                        has_attachment=uploaded_file is not None,
-                        reason_text=reason_val,
+
+                d_col1, d_col2, d_col3 = st.columns(3)
+                with d_col1:
+                    start_dt = st.date_input(
+                        "تاريخ البداية",
+                        key="lr_start_date_input",
+                        on_change=_sync_leave_days_state,
                     )
-                    if not ok:
-                        st.error(f"❌ تعذر قبول الطلب: {msg}")
-                    else:
-                        att_url = ""
-                        if uploaded_file is not None:
-                            att_url = (
-                                upload_attachment(
-                                    uploaded_file.getvalue(),
-                                    uploaded_file.name,
-                                    uploaded_file.type or "application/octet-stream",
-                                )
-                                or ""
-                            )
+                with d_col2:
+                    end_dt = st.date_input(
+                        "تاريخ النهاية",
+                        key="lr_end_date_input",
+                        on_change=_sync_leave_days_state,
+                    )
 
-                        chosen_backup = backup_choices.get(backup_lbl)
-                        route = determine_initial_approval_route(current_user, employees, backup_employee=chosen_backup)
-                        backup_target_id = str(chosen_backup.get("id")) if chosen_backup else None
-                        payload = {
-                            "employee_id": current_user.get("id"),
-                            "employee_user_id": current_user.get("team_user_id") or current_user.get("id"),
-                            "employee_name": current_user.get("name_ar"),
-                            "department_id": current_user.get("department_id"),
-                            "shift_id": current_user.get("shift_id"),
-                            "backup_employee_id": backup_target_id,
-                            "backup_employee_name": chosen_backup.get("name_ar") if chosen_backup else "",
-                            "type_code": chosen_type.get("code"),
-                            "type_name": chosen_type.get("name_ar"),
-                            "start_date": start_dt.isoformat(),
-                            "end_date": end_dt.isoformat(),
-                            "days": final_days,
-                            "reason": reason_val.strip(),
-                            "attachment_url": att_url,
-                            "deducts": bool(chosen_type.get("deducts")),
-                            "balance_field": chosen_type.get("balance_field"),
-                            "status": route["status"],
-                            "senior_id": route["senior_id"],
-                            "direct_manager_id": route["direct_manager_id"],
-                            "approvals": [],
-                            "created_by": current_user.get("id"),
-                        }
-                        insert_record("leave_requests", payload)
-                        write_audit_log(
-                            "leave_requests",
-                            "create_leave_request",
-                            "إضافة",
-                            f"تقديم طلب {chosen_type.get('name_ar')} ({int(final_days)} يوم) للموظف {current_user.get('name_ar')}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
+                _sync_leave_days_state()
+                days_int = int(st.session_state.get("calculated_leave_days", 0))
+
+                with d_col3:
+                    st.text_input(
+                        "عدد أيام الإجازة",
+                        value=str(days_int),
+                        disabled=True,
+                        key=f"lr_days_box_{days_int}",
+                    )
+
+                backup_choices: Dict[str, Any] = {"بدون بديل (اختياري)": None}
+                for e in employees:
+                    if str(e.get("id")) == user_id:
+                        continue
+                    if (e.get("status") or "active") != "active":
+                        continue
+                    b_lbl = f"{e.get('name_ar')} (#{e.get('employee_no')})"
+                    backup_choices[b_lbl] = e
+
+                with st.form("submit_leave_form", clear_on_submit=False):
+                    backup_lbl = st.selectbox("البديل", list(backup_choices.keys()), key="lr_backup_emp_box")
+                    reason_val = st.text_area("السبب / ملاحظات", placeholder="اكتب السبب (مطلوب للإجازة المرضية أو التوضيح)")
+                    uploaded_file = st.file_uploader(
+                        "إرفاق تقرير / مستند (مطلوب للتقرير المرضي)",
+                        type=["pdf", "jpg", "jpeg", "png"],
+                    )
+
+                    submitted = st.form_submit_button("إرسال طلب الإجازة", type="primary")
+                    if submitted:
+                        _sync_leave_days_state()
+                        final_days = float(st.session_state.get("calculated_leave_days", 0))
+                        ok, msg = validate_leave_request(
+                            employee=current_user,
+                            leave_type=chosen_type,
+                            start_date=start_dt,
+                            end_date=end_dt,
+                            days_requested=final_days,
+                            existing_requests=leave_requests,
+                            leave_balance=my_bal,
+                            has_attachment=uploaded_file is not None,
+                            reason_text=reason_val,
                         )
-                        st.success("✅ تم إرسال طلب الإجازة بنجاح وإدراجه في مسار الموافقات.")
-                        st.rerun()
+                        if not ok:
+                            st.error(f"❌ تعذر قبول الطلب: {msg}")
+                        else:
+                            att_url = ""
+                            if uploaded_file is not None:
+                                att_url = (
+                                    upload_attachment(
+                                        uploaded_file.getvalue(),
+                                        uploaded_file.name,
+                                        uploaded_file.type or "application/octet-stream",
+                                    )
+                                    or ""
+                                )
 
-    elif active_sub == "log":
+                            chosen_backup = backup_choices.get(backup_lbl)
+                            route = determine_initial_approval_route(current_user, employees, backup_employee=chosen_backup)
+                            backup_target_id = str(chosen_backup.get("id")) if chosen_backup else None
+                            payload = {
+                                "employee_id": current_user.get("id"),
+                                "employee_user_id": current_user.get("team_user_id") or current_user.get("id"),
+                                "employee_name": current_user.get("name_ar"),
+                                "department_id": current_user.get("department_id"),
+                                "shift_id": current_user.get("shift_id"),
+                                "backup_employee_id": backup_target_id,
+                                "backup_employee_name": chosen_backup.get("name_ar") if chosen_backup else "",
+                                "type_code": chosen_type.get("code"),
+                                "type_name": chosen_type.get("name_ar"),
+                                "start_date": start_dt.isoformat(),
+                                "end_date": end_dt.isoformat(),
+                                "days": final_days,
+                                "reason": reason_val.strip(),
+                                "attachment_url": att_url,
+                                "deducts": bool(chosen_type.get("deducts")),
+                                "balance_field": chosen_type.get("balance_field"),
+                                "status": route["status"],
+                                "senior_id": route["senior_id"],
+                                "direct_manager_id": route["direct_manager_id"],
+                                "approvals": [],
+                                "created_by": current_user.get("id"),
+                            }
+                            insert_record("leave_requests", payload)
+                            write_audit_log(
+                                "leave_requests",
+                                "create_leave_request",
+                                "إضافة",
+                                f"تقديم طلب {chosen_type.get('name_ar')} ({int(final_days)} يوم) للموظف {current_user.get('name_ar')}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.session_state["show_leave_create_modal"] = False
+                            st.session_state["leaves_active_sub_btn"] = "log"
+                            st.success("✅ تم إرسال طلب الإجازة بنجاح وإغلاق نافذة الإدخال.")
+                            st.rerun()
+
+    if active_sub == "log":
         visible_requests = _filter_visible_leave_requests(current_user, employees, leave_requests)
         if visible_requests:
             enriched_rows = []
@@ -1613,75 +1624,87 @@ def render_penalties_rewards_advances(
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
 
     if active_sub == "add_pr" and can_create_pr:
+        st.session_state["show_pr_create_modal"] = True
+
+    if st.session_state.get("show_pr_create_modal") and can_create_pr:
         subordinate_emps = _get_subordinate_employees(current_user, employees)
         emp_options = {
             f"{e.get('name_ar')} (#{e.get('employee_no')})": e
             for e in subordinate_emps
         }
-        st.markdown("#### إنشاء جزاء أو مكافأة جديدة")
-        if not emp_options:
-            st.info("لا يوجد موظفون تابعون تحت سلطتك لإضافة جزاء أو مكافأة لهم.")
-        else:
-            with st.form("add_pr_form", clear_on_submit=True):
-                c1, c2, c3 = st.columns(3)
-                with c1:
-                    sel_emp_lbl = st.selectbox("الموظف (التابع لسلطتك فقط)", list(emp_options.keys()))
-                with c2:
-                    entry_type = st.selectbox(
-                        "النوع",
-                        ["penalty", "reward"],
-                        format_func=lambda x: "جزاء" if x == "penalty" else "مكافأة",
-                    )
-                with c3:
-                    calc_mode = st.selectbox(
-                        "طريقة الحساب",
-                        ["amount", "days"],
-                        format_func=lambda x: "مبلغ مالي (جنيه)" if x == "amount" else "بعدد الأيام",
-                    )
+        with st.container(border=True):
+            p_h1, p_h2 = st.columns([4.5, 1.2])
+            p_h1.markdown("#### ✍️ نافذة إنشاء جزاء أو مكافأة (تُغلق تلقائياً بعد الحفظ)")
+            if p_h2.button("✖ إغلاق", key="close_pr_modal_btn", use_container_width=True):
+                st.session_state["show_pr_create_modal"] = False
+                st.session_state["pr_adv_active_sub_btn"] = "track_pr"
+                st.rerun()
 
-                c4, c5, c6 = st.columns(3)
-                with c4:
-                    val_inp = st.number_input("القيمة (جنيه أو عدد أيام)", min_value=0.5, value=100.0, step=10.0)
-                with c5:
-                    issue_dt = st.date_input("تاريخ الصدور", value=date.today())
-                with c6:
-                    pay_month = st.text_input("شهر الخصم/الإضافة (YYYY-MM)", value=cur_cycle_ym)
+            if not emp_options:
+                st.info("لا يوجد موظفون تابعون تحت سلطتك لإضافة جزاء أو مكافأة لهم.")
+            else:
+                with st.form("add_pr_form", clear_on_submit=True):
+                    c1, c2, c3 = st.columns(3)
+                    with c1:
+                        sel_emp_lbl = st.selectbox("الموظف (التابع لسلطتك فقط)", list(emp_options.keys()))
+                    with c2:
+                        entry_type = st.selectbox(
+                            "النوع",
+                            ["penalty", "reward"],
+                            format_func=lambda x: "جزاء" if x == "penalty" else "مكافأة",
+                        )
+                    with c3:
+                        calc_mode = st.selectbox(
+                            "طريقة الحساب",
+                            ["amount", "days"],
+                            format_func=lambda x: "مبلغ مالي (جنيه)" if x == "amount" else "بعدد الأيام",
+                        )
 
-                title_inp = st.text_input("عنوان مختصر", placeholder="مثال: تأخير متكرر أو تميز في الأداء")
-                reason_inp = st.text_area("السبب", placeholder="اكتب السبب باختصار", height=80)
+                    c4, c5, c6 = st.columns(3)
+                    with c4:
+                        val_inp = st.number_input("القيمة (جنيه أو عدد أيام)", min_value=0.5, value=100.0, step=10.0)
+                    with c5:
+                        issue_dt = st.date_input("تاريخ الصدور", value=date.today())
+                    with c6:
+                        pay_month = st.text_input("شهر الخصم/الإضافة (YYYY-MM)", value=cur_cycle_ym)
 
-                if st.form_submit_button("حفظ وإرسال للموافقات", type="primary"):
-                    target_emp = emp_options[sel_emp_lbl]
-                    calc_amt = calculate_penalty_or_reward_amount(
-                        float(target_emp.get("base_salary") or 0),
-                        calc_mode,
-                        float(val_inp),
-                    )
-                    insert_record("penalties_rewards", {
-                        "employee_id": target_emp["id"],
-                        "entry_type": entry_type,
-                        "calc_mode": calc_mode,
-                        "issue_date": issue_dt.isoformat(),
-                        "payroll_month": pay_month.strip()[:7],
-                        "value": float(val_inp),
-                        "calculated_amount": calc_amt,
-                        "title": title_inp.strip(),
-                        "reason": reason_inp.strip(),
-                        "status": "pending",
-                        "created_by": user_id,
-                    })
-                    write_audit_log(
-                        "penalties_rewards",
-                        f"create_{entry_type}",
-                        "إضافة",
-                        f"إضافة {'جزاء' if entry_type == 'penalty' else 'مكافأة'} ({calc_amt} ج) للموظف {target_emp.get('name_ar')}",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
-                    st.success("✅ تم تسجيل الطلب وإرساله إلى صندوق الموافقات الموحّد.")
-                    st.rerun()
+                    title_inp = st.text_input("عنوان مختصر", placeholder="مثال: تأخير متكرر أو تميز في الأداء")
+                    reason_inp = st.text_area("السبب", placeholder="اكتب السبب باختصار", height=80)
 
-    elif active_sub == "track_pr":
+                    if st.form_submit_button("حفظ وإرسال للموافقات", type="primary"):
+                        target_emp = emp_options[sel_emp_lbl]
+                        calc_amt = calculate_penalty_or_reward_amount(
+                            float(target_emp.get("base_salary") or 0),
+                            calc_mode,
+                            float(val_inp),
+                        )
+                        insert_record("penalties_rewards", {
+                            "employee_id": target_emp["id"],
+                            "entry_type": entry_type,
+                            "calc_mode": calc_mode,
+                            "issue_date": issue_dt.isoformat(),
+                            "payroll_month": pay_month.strip()[:7],
+                            "value": float(val_inp),
+                            "calculated_amount": calc_amt,
+                            "title": title_inp.strip(),
+                            "reason": reason_inp.strip(),
+                            "status": "pending",
+                            "created_by": user_id,
+                        })
+                        write_audit_log(
+                            "penalties_rewards",
+                            f"create_{entry_type}",
+                            "إضافة",
+                            f"إضافة {'جزاء' if entry_type == 'penalty' else 'مكافأة'} ({calc_amt} ج) للموظف {target_emp.get('name_ar')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.session_state["show_pr_create_modal"] = False
+                        st.session_state["pr_adv_active_sub_btn"] = "track_pr"
+                        st.success("✅ تم حفظ الطلب وإغلاق نافذة الإدخال.")
+                        st.rerun()
+
+    if active_sub == "track_pr":
         st.markdown("#### سجل تتبع الجزاءات والمكافآت")
         visible_pr = _filter_visible_penalties_rewards(current_user, employees, penalties_rewards)
         if visible_pr:
@@ -2761,8 +2784,6 @@ def render_attendance_and_payroll(
                 use_container_width=True,
                 hide_index=True,
             )
-
-
 # =====================================================================
 # 6. التقارير المستقلة
 # =====================================================================
