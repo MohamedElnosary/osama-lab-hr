@@ -72,7 +72,7 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض التبويبات الفرعية كأزرار بارزة وموحّدة وإرجاع المفتاح النشط."""
+    """عرض التبويبات الفرعية كأزرار متناسقة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
@@ -87,7 +87,6 @@ def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
                 t_lbl,
                 key=f"{state_key}_btn_{t_key}",
                 type="primary" if is_sel else "secondary",
-                use_container_width=True,
             ):
                 st.session_state[state_key] = t_key
                 st.rerun()
@@ -783,6 +782,99 @@ def _filter_visible_leave_requests(
         ):
             visible.append(lr)
     return visible
+
+
+# =====================================================================
+# البيانات الأساسية للموظف (تغيير الباسورد وتحديث البيانات)
+# =====================================================================
+def render_basic_employee_profile(
+    current_user: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+) -> None:
+    apply_full_rtl_styles()
+    st.markdown("### 🪪 البيانات الأساسية للموظف")
+
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    for e in employees:
+        for k in _emp_identifiers(e):
+            emp_by_any[k] = e
+
+    sen_ref = str(current_user.get("senior_id") or "").strip()
+    mgr_ref = str(current_user.get("direct_manager_id") or "").strip()
+    senior_name = emp_by_any.get(sen_ref, {}).get("name_ar") or "لا يوجد"
+    manager_name = emp_by_any.get(mgr_ref, {}).get("name_ar") or "لا يوجد"
+
+    w_start_disp = str(current_user.get("work_start_time") or "09:00")[:5]
+    w_end_disp = str(current_user.get("work_end_time") or "17:00")[:5]
+    w_hrs_val = current_user.get("work_hours")
+    if w_hrs_val is None:
+        w_hrs_val = _calculate_work_hours(
+            _parse_time_safe(current_user.get("work_start_time"), time(9, 0)),
+            _parse_time_safe(current_user.get("work_end_time"), time(17, 0)),
+        )
+    base_sal_val = float(current_user.get("base_salary") or 0)
+
+    with st.container(border=True):
+        c1, c2 = st.columns(2)
+        c1.markdown(f"**اسم الموظف:** {current_user.get('name_ar') or '—'}")
+        c2.markdown(f"**الدرجة الوظيفية:** {current_user.get('job_title') or current_user.get('role') or '—'}")
+
+        c3, c4 = st.columns(2)
+        c3.markdown(f"**السينيور:** {senior_name}")
+        c4.markdown(f"**المدير المباشر:** {manager_name}")
+
+        c5, c6 = st.columns(2)
+        c5.markdown(f"**وقت العمل:** من `{w_start_disp}` إلى `{w_end_disp}`")
+        c6.markdown(f"**عدد ساعات العمل:** `{float(w_hrs_val):g}` ساعات")
+
+        st.markdown(f"**المرتب الأساسي:** `{base_sal_val:,.2f}` جنيه")
+
+    st.divider()
+    st.markdown("#### 🔑 تغيير الباسورد وتحديث البيانات")
+    with st.form("profile_pwd_update_form", clear_on_submit=True):
+        old_p = st.text_input("الباسورد الحالي", type="password")
+        new_p = st.text_input("الباسورد الجديد", type="password")
+        conf_p = st.text_input("تأكيد الباسورد الجديد", type="password")
+
+        b_upd, b_pwd = st.columns([1.4, 1.4])
+        do_refresh_btn = b_upd.form_submit_button("🔄 تحديث البيانات")
+        do_save_pwd_btn = b_pwd.form_submit_button("💾 تغيير الباسورد", type="primary")
+
+        if do_refresh_btn:
+            for k in [
+                "live_org_patch",
+                "local_regulations_store",
+                "local_complaints_store",
+                "calculated_leave_days",
+                "show_leave_create_modal",
+                "show_pr_create_modal",
+            ]:
+                st.session_state.pop(k, None)
+            st.cache_data.clear()
+            st.success("✅ تم تحديث البيانات.")
+            st.rerun()
+
+        if do_save_pwd_btn:
+            cur_saved = str(current_user.get("pin_code") or "").strip()
+            if cur_saved and old_p.strip() != cur_saved:
+                st.error("❌ الباسورد الحالي غير صحيح.")
+            elif len(new_p.strip()) < 3:
+                st.error("❌ يرجى إدخال باسورد جديد لا يقل عن 3 أحرف/أرقام.")
+            elif new_p.strip() != conf_p.strip():
+                st.error("❌ الباسورد الجديد غير متطابق مع التأكيد.")
+            else:
+                update_record("employees", current_user["id"], {"pin_code": new_p.strip()})
+                st.session_state["current_user"] = {**current_user, "pin_code": new_p.strip()}
+                write_audit_log(
+                    "employees",
+                    "change_password",
+                    "تعديل",
+                    f"تغيير الباسورد للموظف {current_user.get('name_ar')}",
+                    by_name=current_user.get("name_ar", ""),
+                    by_user_id=str(current_user.get("id") or ""),
+                )
+                st.success("✅ تم تغيير الباسورد بنجاح.")
+                st.rerun()
 
 
 # =====================================================================
@@ -1635,7 +1727,7 @@ def render_penalties_rewards_advances(
         with st.container(border=True):
             p_h1, p_h2 = st.columns([4.5, 1.2])
             p_h1.markdown("#### ✍️ نافذة إنشاء جزاء أو مكافأة (تُغلق تلقائياً بعد الحفظ)")
-            if p_h2.button("✖ إغلاق", key="close_pr_modal_btn", use_container_width=True):
+            if p_h2.button("✖ إغلاق", key="close_pr_modal_btn"):
                 st.session_state["show_pr_create_modal"] = False
                 st.session_state["pr_adv_active_sub_btn"] = "track_pr"
                 st.rerun()
@@ -2232,7 +2324,7 @@ def render_attendance_and_payroll(
                 if col_name in ("تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"):
                     styles.append(bg + " text-align: center;")
                 else:
-                    styles.append(bg)
+                    styles.append(bg + " text-align: center;")
             return styles
 
         st.dataframe(df_my_sheet.style.apply(_style_my_sheet, axis=1), use_container_width=True, hide_index=True)
@@ -2416,28 +2508,23 @@ def render_attendance_and_payroll(
                     bg = "background-color: #fef9c3; color: #854d0e; font-weight: 600;"
                 else:
                     bg = ""
-                styles = []
-                for col_name in row.index:
-                    if col_name in ("دخول", "انصراف", "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"):
-                        styles.append(bg + " text-align: center;")
-                    else:
-                        styles.append(bg)
-                return styles
+                return [bg + " text-align: center;" for _ in row.index]
 
             edited_df = st.data_editor(
                 df_man_seed.style.apply(_style_man_grid, axis=1),
-                use_container_width=True,
+                use_container_width=False,
+                width=980,
                 hide_index=True,
                 disabled=["التاريخ", "الحالة / الإجازة", "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"],
                 column_config={
-                    "التاريخ": st.column_config.TextColumn("التاريخ", width="small"),
-                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width="medium"),
-                    "دخول": st.column_config.TextColumn("دخول (09:00)", width="small"),
-                    "انصراف": st.column_config.TextColumn("انصراف (17:00)", width="small"),
-                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width="small"),
-                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width="small"),
-                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width="small"),
-                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width="small"),
+                    "التاريخ": st.column_config.TextColumn("التاريخ", width=110),
+                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width=165),
+                    "دخول": st.column_config.TextColumn("دخول", width=85),
+                    "انصراف": st.column_config.TextColumn("انصراف", width=85),
+                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width=95),
+                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width=95),
+                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width=95),
+                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width=155),
                 },
                 key=f"manual_att_editor_{man_emp_id}_{man_ym}",
             )
