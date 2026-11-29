@@ -1906,7 +1906,7 @@ def render_penalties_rewards_advances(
     tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
     tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if can_view_hr_settle:
-        tab_defs.append(("settle_adv", "🏦 تجميع وسداد السلف (HR)"))
+        tab_defs.append(("settle_adv", "🏦 سداد السلف"))
 
     st.markdown(
         """
@@ -2407,7 +2407,7 @@ def render_penalties_rewards_advances(
 
         if user_role == "general_manager" and advances:
             st.divider()
-            st.markdown('<div class="pr-adv-sec-bold">إدارة السلف (تعديل أو حذف — صلاحية المدير العام فقط)</div>', unsafe_allow_html=True)
+            st.markdown('<div class="pr-adv-title-center">إدارة السلفة</div>', unsafe_allow_html=True)
             gm_adv_map: Dict[str, Dict[str, Any]] = {}
             for idx_ga, ga in enumerate(advances):
                 e_ga = emp_by_id.get(str(ga.get("employee_id") or ""), {})
@@ -2418,40 +2418,53 @@ def render_penalties_rewards_advances(
                 )
                 gm_adv_map[lbl_ga] = ga
 
-            sel_gm_adv_lbl = st.selectbox("اختر السلفة للتعديل أو الحذف", list(gm_adv_map.keys()), key="gm_edit_del_adv_sel")
+            st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
+            st.markdown('<div class="pr-adv-lbl-center">اختيار السلفة</div>', unsafe_allow_html=True)
+            sel_gm_adv_lbl = st.selectbox("اختيار السلفة", list(gm_adv_map.keys()), key="gm_edit_del_adv_sel", label_visibility="collapsed")
             picked_ga = gm_adv_map[sel_gm_adv_lbl]
 
             with st.form("gm_edit_advance_form"):
                 ge1, ge2, ge3, ge4 = st.columns(4)
                 with ge1:
-                    ed_tot = st.number_input("الإجمالي (ج)", min_value=0.0, value=float(picked_ga.get("total_amount") or 0), step=50.0)
+                    st.markdown('<div class="pr-adv-lbl-center">الإجمالي</div>', unsafe_allow_html=True)
+                    ed_tot = st.number_input("الإجمالي", min_value=0.0, value=float(picked_ga.get("total_amount") or 0), step=50.0, label_visibility="collapsed")
                 with ge2:
-                    ed_rem = st.number_input("المتبقي (ج)", min_value=0.0, value=float(picked_ga.get("remaining_amount") or 0), step=50.0)
+                    st.markdown('<div class="pr-adv-lbl-center">المتبقي</div>', unsafe_allow_html=True)
+                    ed_rem = st.number_input("المتبقي", min_value=0.0, value=float(picked_ga.get("remaining_amount") or 0), step=50.0, label_visibility="collapsed")
                 with ge3:
-                    ed_start_m = st.text_input("شهر بداية الخصم", value=str(picked_ga.get("start_payroll_month") or cur_cycle_ym))
+                    st.markdown('<div class="pr-adv-lbl-center">بداية الخصم</div>', unsafe_allow_html=True)
+                    ed_start_m = st.text_input("بداية الخصم", value=str(picked_ga.get("start_payroll_month") or cur_cycle_ym), label_visibility="collapsed")
                 with ge4:
+                    st.markdown('<div class="pr-adv-lbl-center">الحالة</div>', unsafe_allow_html=True)
                     st_choices = ["pending", "manager_approved", "gm_approved", "settled", "rejected", "cancelled_by_employee"]
                     cur_st_ga = str(picked_ga.get("status") or "pending").strip().lower()
                     st_idx_ga = st_choices.index(cur_st_ga) if cur_st_ga in st_choices else 0
-                    ed_status_ga = st.selectbox("الحالة", st_choices, index=st_idx_ga)
+                    ed_status_ga = st.selectbox("الحالة", st_choices, index=st_idx_ga, label_visibility="collapsed")
 
                 ge5, ge6 = st.columns(2)
                 with ge5:
+                    st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
+                    mode_choices_ga = ["single_month", "installments_count"]
                     ed_mode_ga = st.selectbox(
                         "نظام السداد",
-                        ["single_month", "installments_count"],
+                        mode_choices_ga,
+                        format_func=lambda m: "خصم كامل في نفس الشهر" if m == "single_month" else "تقسيط على عدد الشهور",
                         index=0 if str(picked_ga.get("repayment_mode") or "single_month") == "single_month" else 1,
+                        label_visibility="collapsed",
                     )
                 with ge6:
-                    ed_cnt_ga = st.number_input("عدد الشهور", min_value=1, max_value=36, value=max(1, int(picked_ga.get("installments_count") or 1)), step=1)
+                    st.markdown('<div class="pr-adv-lbl-center">عدد الشهور</div>', unsafe_allow_html=True)
+                    ed_cnt_ga = st.number_input("عدد الشهور", min_value=1, max_value=36, value=max(1, int(picked_ga.get("installments_count") or 1)), step=1, label_visibility="collapsed")
 
-                ed_reason_ga = st.text_input("السبب", value=str(picked_ga.get("reason") or ""))
+                st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
+                ed_reason_ga = st.text_input("السبب", value=str(picked_ga.get("reason") or ""), label_visibility="collapsed")
 
-                b_col_save, b_col_del = st.columns([1.5, 1.5])
+                st.write("")
+                _, b_col_save, b_col_gap, b_col_del, _ = st.columns([0.6, 1.5, 0.5, 1.5, 1.4])
                 with b_col_save:
-                    save_ga_btn = st.form_submit_button("💾 حفظ تعديل السلفة", type="primary")
+                    save_ga_btn = st.form_submit_button("💾 حفظ تعديل السلفة", type="primary", use_container_width=True)
                 with b_col_del:
-                    del_ga_btn = st.form_submit_button("🗑️ حذف السلفة نهائياً")
+                    del_ga_btn = st.form_submit_button("🗑️ حذف السلفة نهائياً", use_container_width=True)
 
                 if save_ga_btn:
                     recalc = calculate_advance_schedule(float(ed_tot), ed_mode_ga, int(ed_cnt_ga), 0.0)
@@ -2489,19 +2502,23 @@ def render_penalties_rewards_advances(
                     )
                     st.success("✅ تم حذف السلفة نهائياً.")
                     st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "settle_adv" and can_view_hr_settle:
-        st.markdown('<div class="pr-adv-title-center">تجميع سلف الموظف المستحقة للشهر وتأكيد السداد</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
         fc1, fc2 = st.columns(2)
         with fc1:
-            settle_month = st.text_input("الشهر المستهدف (YYYY-MM)", value=cur_cycle_ym, key="hr_adv_ym")
+            st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
+            settle_month = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="hr_adv_ym", label_visibility="collapsed")
         with fc2:
+            st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
             hr_emp_filter_opts = ["الكل"] + [
                 f"{e.get('name_ar')} (#{e.get('employee_no')})"
                 for e in employees
                 if (e.get("status") or "active") == "active"
             ]
-            sel_hr_emp = st.selectbox("اسم الموظف", hr_emp_filter_opts, key="hr_adv_emp_filter")
+            sel_hr_emp = st.selectbox("اسم الموظف", hr_emp_filter_opts, key="hr_adv_emp_filter", label_visibility="collapsed")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         can_settle = perms.get("manage_payroll") or user_role in ("hr", "general_manager")
 
@@ -2521,36 +2538,36 @@ def render_penalties_rewards_advances(
                 emp = item["emp"]
                 summ = item["summ"]
                 with st.container(border=True):
-                    st.write(
-                        f"**{emp.get('name_ar')} (#{emp.get('employee_no')})** — "
-                        f"إجمالي المستحق للشهر: **`{summ['total_due']} ج`** "
-                        f"(عدد البنود المجمّعة: {len(summ['items'])})"
-                    )
-                    for sub in summ["items"]:
-                        st.caption(f"• سلفة `{sub['advance_id'][:8]}` — قسط {sub['installment_no']}/{sub['installments_count']}: {sub['due_amount']} ج")
-
-                    if can_settle and st.button("✔️ تم التسديد في السلف", key=f"settle_btn_{emp['id']}_{settle_month}", type="primary"):
+                    # في RTL العمود الأول يمين والعمود الثاني أقصى اليسار
+                    info_col, act_left_col = st.columns([4.2, 1.5])
+                    with info_col:
+                        st.markdown(f"**{emp.get('name_ar')} (#{emp.get('employee_no')})** — إجمالي المستحق شهرياً: **`{summ['total_due']} ج`**")
                         for sub in summ["items"]:
-                            adv_rec = next((a for a in advances if str(a["id"]) == str(sub["advance_id"])), None)
-                            if adv_rec:
-                                new_rem = round_half_up_2(max(0.0, float(adv_rec.get("remaining_amount") or 0) - float(sub["due_amount"])))
-                                new_status = "settled" if new_rem <= 0 else adv_rec.get("status")
-                                update_record("advances", adv_rec["id"], {
-                                    "remaining_amount": new_rem,
-                                    "status": new_status,
-                                    "settled_at": datetime.utcnow().isoformat() + "Z" if new_rem <= 0 else adv_rec.get("settled_at"),
-                                    "settled_by": user_id if new_rem <= 0 else adv_rec.get("settled_by"),
-                                })
-                        write_audit_log(
-                            "advances",
-                            "settle_monthly_advances",
-                            "سداد",
-                            f"تأكيد سداد سلف شهر {settle_month} بقيمة {summ['total_due']} ج للموظف {emp.get('name_ar')}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.success(f"✅ تم تسجيل سداد سلف {emp.get('name_ar')} للشهر.")
-                        st.rerun()
+                            st.caption(f"• سلفة `{sub['advance_id'][:8]}` — قسط {sub['installment_no']}/{sub['installments_count']}: {sub['due_amount']} ج")
+                    with act_left_col:
+                        st.write("")
+                        if can_settle and st.button("سداد السلفة", key=f"settle_btn_{emp['id']}_{settle_month}", type="primary", use_container_width=True):
+                            for sub in summ["items"]:
+                                adv_rec = next((a for a in advances if str(a["id"]) == str(sub["advance_id"])), None)
+                                if adv_rec:
+                                    new_rem = round_half_up_2(max(0.0, float(adv_rec.get("remaining_amount") or 0) - float(sub["due_amount"])))
+                                    new_status = "settled" if new_rem <= 0 else adv_rec.get("status")
+                                    update_record("advances", adv_rec["id"], {
+                                        "remaining_amount": new_rem,
+                                        "status": new_status,
+                                        "settled_at": datetime.utcnow().isoformat() + "Z" if new_rem <= 0 else adv_rec.get("settled_at"),
+                                        "settled_by": user_id if new_rem <= 0 else adv_rec.get("settled_by"),
+                                    })
+                            write_audit_log(
+                                "advances",
+                                "settle_monthly_advances",
+                                "سداد",
+                                f"تأكيد سداد سلف شهر {settle_month} بقيمة {summ['total_due']} ج للموظف {emp.get('name_ar')}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.success(f"✅ تم تسجيل سداد سلف {emp.get('name_ar')} للشهر.")
+                            st.rerun()
 # =====================================================================
 # 5. البصمة والـ Payroll
 # =====================================================================
