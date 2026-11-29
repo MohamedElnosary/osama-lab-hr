@@ -530,6 +530,9 @@ def _filter_visible_penalties_rewards(
     ]
 
 
+# =====================================================================
+# تجميع كافة الموافقات المعلقة في مكان واحد (تسلسل صارم: بديل -> سينيور -> مدير مباشر -> مدير عام)
+# =====================================================================
 def get_pending_items_bundle(
     current_user: Dict[str, Any],
     leave_requests: List[Dict[str, Any]],
@@ -552,20 +555,35 @@ def get_pending_items_bundle(
 
     pending_leaves: List[Dict[str, Any]] = []
     for lr in leave_requests:
-        st_val = (lr.get("status") or "").lower()
-        backup_id = str(lr.get("backup_employee_id") or "")
+        st_val = (lr.get("status") or "").strip().lower()
+        backup_id = str(lr.get("backup_employee_id") or "").strip()
+
+        req_emp_obj = emp_by_any_id.get(str(lr.get("employee_id") or "").strip()) or emp_by_any_id.get(
+            str(lr.get("employee_user_id") or "").strip()
+        ) or {}
+        eff_senior_id = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip()
+        eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
 
         if st_val == "pending_backup":
             if backup_id and backup_id in user_ids:
                 pending_leaves.append(lr)
             elif not backup_id and user_role == "general_manager":
                 pending_leaves.append(lr)
-        elif perms.get("approve_leaves"):
-            if user_role == "general_manager" and st_val in ("pending_senior", "pending_manager", "pending_gm", "pending"):
+        elif st_val == "pending_senior":
+            # تظهر للـ Senior المعني فقط؛ وإذا لم يكن هناك Senior محدد أو كان الـ Senior هو المستخدم الحالي
+            if eff_senior_id and eff_senior_id in user_ids:
                 pending_leaves.append(lr)
-            elif st_val == "pending_senior" and str(lr.get("senior_id") or "") in user_ids:
+            elif not eff_senior_id and user_role == "general_manager":
                 pending_leaves.append(lr)
-            elif st_val == "pending_manager" and str(lr.get("direct_manager_id") or "") in user_ids:
+        elif st_val == "pending_manager":
+            # تظهر للمدير المباشر المعني فقط
+            if eff_mgr_id and eff_mgr_id in user_ids:
+                pending_leaves.append(lr)
+            elif not eff_mgr_id and user_role == "general_manager":
+                pending_leaves.append(lr)
+        elif st_val in ("pending_gm", "pending"):
+            # تظهر للمدير العام فقط بعد انتهاء مراحل السينيور والمدير المباشر
+            if user_role == "general_manager" and perms.get("approve_leaves"):
                 pending_leaves.append(lr)
 
     pending_pr: List[Dict[str, Any]] = []
@@ -843,10 +861,18 @@ def render_approvals_inbox(
     if bundle["leaves"]:
         st.markdown("#### 🗓️ موافقات الإجازات")
         for lr in bundle["leaves"]:
-            st_val = (lr.get("status") or "").lower()
+            st_val = (lr.get("status") or "").strip().lower()
+            req_emp_obj = emp_by_id.get(str(lr.get("employee_id") or "").strip(), {})
+            eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+
             with st.container(border=True):
                 backup_txt = f" | البديل: **{lr.get('backup_employee_name')}**" if lr.get("backup_employee_name") else ""
-                stage_badge = "موافقة الموظف البديل" if st_val == "pending_backup" else st_val
+                stage_badge = {
+                    "pending_backup": "موافقة الموظف البديل",
+                    "pending_senior": "في انتظار موافقة السينيور",
+                    "pending_manager": "في انتظار موافقة المدير المباشر",
+                    "pending_gm": "في انتظار اعتماد المدير العام",
+                }.get(st_val, st_val)
                 st.write(
                     f"**{lr.get('employee_name')}** — {lr.get('type_name')} | "
                     f"من `{str(lr.get('start_date'))[:10]}` إلى `{str(lr.get('end_date'))[:10]}` "
@@ -866,15 +892,15 @@ def render_approvals_inbox(
                         approvals = list(lr.get("approvals") or [])
                         if st_val == "pending_backup":
                             stage = "backup"
-                            if lr.get("senior_id"):
+                            if lr.get("senior_id") or req_emp_obj.get("senior_id"):
                                 next_status = "pending_senior"
-                            elif lr.get("direct_manager_id"):
+                            elif eff_mgr_id:
                                 next_status = "pending_manager"
                             else:
                                 next_status = "pending_gm"
                         elif st_val == "pending_senior":
                             stage = "senior"
-                            next_status = "pending_manager" if lr.get("direct_manager_id") else "pending_gm"
+                            next_status = "pending_manager" if eff_mgr_id else "pending_gm"
                         elif st_val == "pending_manager":
                             stage = "manager"
                             next_status = "pending_gm"
