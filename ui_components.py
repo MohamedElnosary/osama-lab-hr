@@ -456,10 +456,11 @@ def _get_advance_eligible_targets(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
+    """تحديد الموظفين المسموح بتقديم طلب سلفة لهم وإرجاع أسمائهم مباشرة دون بادئات."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
 
-    if user_role == "general_manager":
+    if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
         return [e for e in employees if (e.get("status") or "active") == "active"]
 
     targets: List[Dict[str, Any]] = []
@@ -530,9 +531,6 @@ def _filter_visible_penalties_rewards(
     ]
 
 
-# =====================================================================
-# تجميع كافة الموافقات المعلقة في مكان واحد (تسلسل صارم: بديل -> سينيور -> مدير مباشر -> مدير عام)
-# =====================================================================
 def get_pending_items_bundle(
     current_user: Dict[str, Any],
     leave_requests: List[Dict[str, Any]],
@@ -570,19 +568,16 @@ def get_pending_items_bundle(
             elif not backup_id and user_role == "general_manager":
                 pending_leaves.append(lr)
         elif st_val == "pending_senior":
-            # تظهر للـ Senior المعني فقط؛ وإذا لم يكن هناك Senior محدد أو كان الـ Senior هو المستخدم الحالي
             if eff_senior_id and eff_senior_id in user_ids:
                 pending_leaves.append(lr)
             elif not eff_senior_id and user_role == "general_manager":
                 pending_leaves.append(lr)
         elif st_val == "pending_manager":
-            # تظهر للمدير المباشر المعني فقط
             if eff_mgr_id and eff_mgr_id in user_ids:
                 pending_leaves.append(lr)
             elif not eff_mgr_id and user_role == "general_manager":
                 pending_leaves.append(lr)
         elif st_val in ("pending_gm", "pending"):
-            # تظهر للمدير العام فقط بعد انتهاء مراحل السينيور والمدير المباشر
             if user_role == "general_manager" and perms.get("approve_leaves"):
                 pending_leaves.append(lr)
 
@@ -599,24 +594,34 @@ def get_pending_items_bundle(
             elif etype == "penalty" and perms.get("approve_penalties"):
                 pending_pr.append(pr)
 
+    # موافقات السلف: موظف -> مدير مباشر -> مدير عام (السينيور غير معني بالسلف نهائياً)
     pending_adv: List[Dict[str, Any]] = []
     if perms.get("approve_advances") and user_role in ("manager", "general_manager"):
         for adv in advances:
-            st_val = (adv.get("status") or "").lower()
-            req_emp_id = str(adv.get("employee_id") or "")
-            req_emp_obj = emp_by_any_id.get(req_emp_id, {})
-            req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "")
-            same_dept = (
-                bool(current_user.get("department_id"))
-                and bool(req_emp_obj.get("department_id"))
-                and str(req_emp_obj.get("department_id")) == str(current_user.get("department_id"))
-            )
-            is_my_subordinate = (req_mgr_id in user_ids) or same_dept
+            st_val = (adv.get("status") or "").strip().lower()
+            if st_val in ("rejected", "cancelled", "settled", "gm_approved"):
+                continue
 
-            if user_role == "general_manager" and st_val in ("pending", "manager_approved"):
-                pending_adv.append(adv)
-            elif user_role == "manager" and st_val == "pending" and is_my_subordinate:
-                pending_adv.append(adv)
+            req_emp_id = str(adv.get("employee_id") or "").strip()
+            req_emp_obj = emp_by_any_id.get(req_emp_id, {})
+            req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
+            req_role = str(req_emp_obj.get("role") or "employee").strip().lower()
+
+            has_direct_mgr = bool(req_mgr_id) and (req_role != "manager")
+
+            if st_val == "pending":
+                if has_direct_mgr:
+                    # يظهر للمدير المباشر فقط، وليس للسينيور ولا للمدير العام قبل موافقة المدير المباشر
+                    if user_role == "manager" and req_mgr_id in user_ids:
+                        pending_adv.append(adv)
+                else:
+                    # إذا لم يكن للموظف مدير مباشر أو كان مقدم الطلب هو المدير المباشر نفسه، يذهب للمدير العام مباشرة
+                    if user_role == "general_manager":
+                        pending_adv.append(adv)
+            elif st_val == "manager_approved":
+                # بعد موافقة المدير المباشر ينتقل للمدير العام فقط
+                if user_role == "general_manager":
+                    pending_adv.append(adv)
 
     pending_ot: List[Dict[str, Any]] = []
     for att in attendance_logs:
@@ -1013,20 +1018,21 @@ def render_approvals_inbox(
                         st.rerun()
 
     if bundle["advances"]:
-        st.markdown("#### 💳 موافقات السلف")
+        st.markdown("#### 💳 موافقات السلف (مدير مباشر -> مدير عام)")
         for adv in bundle["advances"]:
             emp_o = emp_by_id.get(str(adv.get("employee_id") or ""), {})
-            st_val = (adv.get("status") or "").lower()
+            st_val = (adv.get("status") or "").strip().lower()
             with st.container(border=True):
                 mode_ar = (
                     "خصم كامل في نفس الشهر"
                     if adv.get("repayment_mode") == "single_month"
                     else f"تقسيط على {adv.get('installments_count')} شهر"
                 )
+                stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" else "في انتظار اعتماد المدير العام"
                 st.write(
                     f"**{emp_o.get('name_ar', '')}** — الإجمالي: `{adv.get('total_amount')} ج` | "
                     f"النظام: `{mode_ar}` (قسط `{adv.get('monthly_installment')} ج`) | "
-                    f"بداية الخصم: `{adv.get('start_payroll_month')}` | الحالة: `{st_val}`"
+                    f"بداية الخصم: `{adv.get('start_payroll_month')}` | المرحلة: `{stage_adv_ar}`"
                 )
                 if adv.get("reason"):
                     st.caption(f"السبب: {adv.get('reason')}")
@@ -1038,6 +1044,14 @@ def render_approvals_inbox(
                                 "status": "manager_approved",
                                 "manager_approved_at": datetime.utcnow().isoformat() + "Z",
                             })
+                            write_audit_log(
+                                "advances",
+                                "manager_approved_advance",
+                                "اعتماد",
+                                f"موافقة المدير المباشر على سلفة {emp_o.get('name_ar', '')} -> manager_approved",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
                             st.rerun()
                     elif user_role == "general_manager":
                         if st.button("✅ اعتماد مدير عام", key=f"unif_gm_adv_{adv['id']}", type="primary"):
@@ -1045,6 +1059,14 @@ def render_approvals_inbox(
                                 "status": "gm_approved",
                                 "gm_approved_at": datetime.utcnow().isoformat() + "Z",
                             })
+                            write_audit_log(
+                                "advances",
+                                "gm_approved_advance",
+                                "اعتماد",
+                                f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
                             st.rerun()
                 with cr:
                     if st.button("❌ رفض", key=f"unif_rej_adv_{adv['id']}"):
@@ -1602,15 +1624,11 @@ def render_penalties_rewards_advances(
         eligible_targets = _get_advance_eligible_targets(current_user, employees)
         target_map: Dict[str, Dict[str, Any]] = {}
         for te in eligible_targets:
-            t_lbl = (
-                f"نفسي — {te.get('name_ar')} (#{te.get('employee_no')})"
-                if str(te.get("id")) == user_id
-                else f"{te.get('name_ar')} (#{te.get('employee_no')})"
-            )
+            t_lbl = f"{te.get('name_ar')} (#{te.get('employee_no')})"
             target_map[t_lbl] = te
 
         chosen_adv_target_lbl = st.selectbox(
-            "مقدم السلفة / المستفيد من السلفة",
+            "اسم الموظف",
             list(target_map.keys()),
             key="adv_target_emp_sel",
         )
@@ -1687,7 +1705,7 @@ def render_penalties_rewards_advances(
                     by_name=current_user.get("name_ar", ""),
                     by_user_id=user_id,
                 )
-                st.success("✅ تم إرسال طلب السلفة إلى صندوق الموافقات الموحّد.")
+                st.success("✅ تم إرسال طلب السلفة.")
                 st.rerun()
     t_idx += 1
 
@@ -1697,7 +1715,9 @@ def render_penalties_rewards_advances(
 
         visible_advances = _filter_visible_advances(current_user, employees, advances)
         adv_emp_ids_avail = sorted({str(a.get("employee_id") or "") for a in visible_advances if a.get("employee_id")})
-        adv_emp_labels_map: Dict[str, str] = {"سلفاتي الشخصية": user_id}
+        adv_emp_labels_map: Dict[str, str] = {}
+        cur_emp_lbl = f"{current_user.get('name_ar')} (#{current_user.get('employee_no')})"
+        adv_emp_labels_map[cur_emp_lbl] = user_id
         for eid_a in adv_emp_ids_avail:
             if eid_a == user_id:
                 continue
