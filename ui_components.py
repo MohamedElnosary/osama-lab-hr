@@ -72,7 +72,7 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض التبويبات الفرعية كأزرار متناسقة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
+    """عرض التبويبات الفرعية كأزرار متقاربة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
@@ -83,6 +83,8 @@ def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
     for idx, (t_key, t_lbl) in enumerate(tab_defs):
         is_sel = st.session_state[state_key] == t_key
         with cols[idx]:
+            if idx == 0:
+                st.markdown('<span class="compact-subtab-marker"></span>', unsafe_allow_html=True)
             if st.button(
                 t_lbl,
                 key=f"{state_key}_btn_{t_key}",
@@ -2314,33 +2316,41 @@ def render_attendance_and_payroll(
                 "التاريخ": d_disp,
             })
 
-        df_my_sheet = pd.DataFrame(sheet_rows)
-
-        def _style_my_sheet(row: pd.Series) -> List[str]:
-            st_txt = str(row.get("الحالة / الإجازة") or "")
+        cols_order = [
+            "التاريخ",
+            "الحالة / الإجازة",
+            "دخول",
+            "انصراف",
+            "تأخير دخول",
+            "إضافي دخول",
+            "انصراف مبكر",
+            "إضافي الحضور والانصراف",
+        ]
+        th_cells = "".join(f"<th>{c}</th>" for c in cols_order)
+        body_rows_html = []
+        for r_item in sheet_rows:
+            st_txt = str(r_item.get("الحالة / الإجازة") or "")
             if st_txt == "جمعة" or st_txt.startswith("إجازة رسمية"):
-                bg = "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
+                row_bg = "background-color: #fee2e2; color: #991b1b; font-weight: 700;"
             elif st_txt.startswith("إجازة"):
-                bg = "background-color: #fef9c3; color: #854d0e; font-weight: 600;"
+                row_bg = "background-color: #fef9c3; color: #854d0e; font-weight: 700;"
             else:
-                bg = ""
-            return [bg + " text-align: center;" for _ in row.index]
+                row_bg = "background-color: #ffffff; color: #0f172a;"
+            tds = "".join(f"<td style='{row_bg}'>{r_item.get(c)}</td>" for c in cols_order)
+            body_rows_html.append(f"<tr>{tds}</tr>")
 
-        st.dataframe(
-            df_my_sheet.style.apply(_style_my_sheet, axis=1),
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width="medium"),
-                "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width="small"),
-                "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width="small"),
-                "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width="small"),
-                "انصراف": st.column_config.TextColumn("انصراف", width="small"),
-                "دخول": st.column_config.TextColumn("دخول", width="small"),
-                "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width="medium"),
-                "التاريخ": st.column_config.TextColumn("التاريخ", width="medium"),
-            },
+        att_html_table = (
+            "<style>"
+            ".att-rtl-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;margin-top:6px;}"
+            ".att-rtl-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14px;padding:9px 8px;border:1px solid #cbd5e1;text-align:center !important;}"
+            ".att-rtl-tbl td{padding:8px 8px;border:1px solid #e2e8f0;font-size:14px;text-align:center !important;white-space:nowrap;}"
+            ".att-rtl-tbl tr:hover td{filter:brightness(0.97);}"
+            "</style>"
+            "<div style='overflow-x:auto;width:100%;'>"
+            f"<table class='att-rtl-tbl'><thead><tr>{th_cells}</tr></thead><tbody>{''.join(body_rows_html)}</tbody></table>"
+            "</div>"
         )
+        st.markdown(att_html_table, unsafe_allow_html=True)
 
     elif active_sub == "upload" and can_upload_att:
         st.markdown("#### رفع وإدخال البصمة (للمدير العام و HR فقط)")
