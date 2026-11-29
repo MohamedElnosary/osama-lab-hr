@@ -45,7 +45,7 @@ st.markdown(
         .main .block-container {
             padding-top: 1.0rem !important;
             padding-bottom: 2.2rem !important;
-            max-width: 1160px !important;
+            max-width: 1180px !important;
             margin: 0 auto !important;
         }
 
@@ -67,17 +67,6 @@ st.markdown(
             display: block !important;
         }
 
-        .top-slim-bar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            background: #f8fafc;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
-            padding: 8px 14px;
-            margin-bottom: 14px;
-        }
-
         .top-user-right {
             font-size: 15px !important;
             font-weight: 700 !important;
@@ -94,19 +83,28 @@ st.markdown(
             line-height: 1.25 !important;
         }
 
+        [data-testid="stDataFrame"], [data-testid="stDataEditor"],
+        [data-testid="stDataFrame"] > div, [data-testid="stDataEditor"] > div {
+            direction: rtl !important;
+        }
+
         [data-testid="stDataFrame"] th,
-        [data-testid="stDataFrame"] [role="columnheader"] {
+        [data-testid="stDataFrame"] [role="columnheader"],
+        [data-testid="stDataEditor"] th,
+        [data-testid="stDataEditor"] [role="columnheader"] {
             text-align: center !important;
             justify-content: center !important;
             font-weight: 800 !important;
             font-size: 14px !important;
-            background-color: #e2e8f0 !important;
+            background-color: #dbeafe !important;
             color: #0f172a !important;
             border-bottom: 2px solid #0f4c5c !important;
         }
 
         [data-testid="stDataFrame"] td,
-        [data-testid="stDataFrame"] [role="gridcell"] {
+        [data-testid="stDataFrame"] [role="gridcell"],
+        [data-testid="stDataEditor"] td,
+        [data-testid="stDataEditor"] [role="gridcell"] {
             text-align: center !important;
             justify-content: center !important;
             font-size: 14px !important;
@@ -211,7 +209,7 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    bar_left_spacer, bar_right_user, bar_left_home, bar_left_exit = st.columns([4.4, 3.0, 1.3, 1.2])
+    _, bar_right_user, bar_left_home, bar_left_exit = st.columns([4.4, 3.0, 1.3, 1.2])
     with bar_right_user:
         st.markdown(f'<div class="top-user-right">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
     with bar_left_home:
