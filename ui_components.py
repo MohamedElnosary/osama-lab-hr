@@ -1410,13 +1410,13 @@ def render_leaves_module(
                 min-height: 38px !important;
             }
             .lv-center-heading {
-                font-size: 17px !important;
+                font-size: 18px !important;
                 font-weight: 800 !important;
                 color: #0f4c5c !important;
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 8px 0 12px 0 !important;
+                margin: 8px 0 14px 0 !important;
             }
             .lv-field-label-center {
                 font-size: 14px !important;
@@ -1425,7 +1425,17 @@ def render_leaves_module(
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 6px 0 4px 0 !important;
+                margin: 8px 0 5px 0 !important;
+            }
+            .lv-compact-box-col {
+                max-width: 320px !important;
+                margin: 0 auto !important;
+            }
+            .lv-dates-row-wrap [data-testid="stHorizontalBlock"] {
+                max-width: 560px !important;
+                margin: 0 auto 8px auto !important;
+                gap: 10px !important;
+                justify-content: center !important;
             }
             .lv-narrow-form-wrap {
                 max-width: 560px !important;
@@ -1435,27 +1445,11 @@ def render_leaves_module(
             .lv-narrow-form-wrap select,
             .lv-narrow-form-wrap textarea,
             .lv-narrow-form-wrap [data-baseweb="select"] > div,
+            .lv-narrow-form-wrap [data-baseweb="select"] span,
             .lv-narrow-form-wrap [data-testid="stDateInput"] input {
                 text-align: center !important;
+                justify-content: center !important;
                 font-weight: 700 !important;
-            }
-            .lv-stat-pill-btn button {
-                width: 100% !important;
-                min-height: 76px !important;
-                border-radius: 12px !important;
-                border: 1.5px solid #93c5fd !important;
-                background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%) !important;
-                color: #0f172a !important;
-                font-weight: 800 !important;
-                font-size: 15px !important;
-                line-height: 1.5 !important;
-                box-shadow: 0 2px 6px rgba(15, 76, 92, 0.06) !important;
-                pointer-events: none !important;
-            }
-            .lv-stat-pill-btn button p {
-                text-align: center !important;
-                font-weight: 800 !important;
-                color: #0f172a !important;
             }
         </style>
         """,
@@ -1476,7 +1470,6 @@ def render_leaves_module(
                 key=f"leaves_sub_btn_{t_key}",
                 type="primary" if is_sel else "secondary",
             ):
-                # عند الانتقال لأي تبويب آخر يُغلق نموذج تقديم الإجازة تلقائياً
                 st.session_state["leaves_active_sub_btn"] = t_key
                 st.session_state["show_leave_create_modal"] = (t_key == "create")
                 st.rerun()
@@ -1500,12 +1493,14 @@ def render_leaves_module(
                 type_labels = {f"{lt.get('name_ar')} ({lt.get('code')})": lt for lt in active_types}
 
                 st.markdown('<div class="lv-field-label-center">نوع الإجازة</div>', unsafe_allow_html=True)
+                st.markdown('<div class="lv-compact-box-col">', unsafe_allow_html=True)
                 selected_label = st.selectbox(
                     "نوع الإجازة",
                     list(type_labels.keys()),
                     key="leave_type_select",
                     label_visibility="collapsed",
                 )
+                st.markdown("</div>", unsafe_allow_html=True)
                 chosen_type = type_labels[selected_label]
 
                 if "lr_start_date_input" not in st.session_state:
@@ -1515,6 +1510,7 @@ def render_leaves_module(
                 if "calculated_leave_days" not in st.session_state:
                     _sync_leave_days_state()
 
+                st.markdown('<div class="lv-dates-row-wrap">', unsafe_allow_html=True)
                 d_col1, d_col2, d_col3 = st.columns(3)
                 with d_col1:
                     st.markdown('<div class="lv-field-label-center">تاريخ البداية</div>', unsafe_allow_html=True)
@@ -1545,6 +1541,7 @@ def render_leaves_module(
                         key=f"lr_days_box_{days_int}",
                         label_visibility="collapsed",
                     )
+                st.markdown("</div>", unsafe_allow_html=True)
 
                 backup_choices: Dict[str, Any] = {"بدون بديل (اختياري)": None}
                 for e in employees:
@@ -1557,12 +1554,14 @@ def render_leaves_module(
 
                 with st.form("submit_leave_form", clear_on_submit=False):
                     st.markdown('<div class="lv-field-label-center">البديل</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="lv-compact-box-col">', unsafe_allow_html=True)
                     backup_lbl = st.selectbox(
                         "البديل",
                         list(backup_choices.keys()),
                         key="lr_backup_emp_box",
                         label_visibility="collapsed",
                     )
+                    st.markdown("</div>", unsafe_allow_html=True)
 
                     st.markdown('<div class="lv-field-label-center">السبب / ملاحظات</div>', unsafe_allow_html=True)
                     reason_val = st.text_area(
@@ -1654,7 +1653,6 @@ def render_leaves_module(
     if active_sub == "log":
         visible_requests = _filter_visible_leave_requests(current_user, employees, leave_requests)
         if visible_requests:
-            # الترتيب من اليمين إلى اليسار بحيث تكون "الموافقة / الحالة" في أقصى اليسار
             log_cols_rtl = [
                 "الموظف",
                 "الفرع",
@@ -1752,61 +1750,64 @@ def render_leaves_module(
     elif active_sub == "bal":
         st.markdown('<div class="lv-center-heading">رصيد إجازاتي الحالي</div>', unsafe_allow_html=True)
 
-        row1_cards = [
-            ("الاعتيادي / السنوي المستحق", int(round(ann_total))),
-            ("المستخدم من الاعتيادي / السنوي", int(round(ann_used))),
-            ("المتبقي من الاعتيادي / السنوي", int(round(annual_rem))),
+        bal_summary_cols = [
+            "الاعتيادي / السنوي المستحق",
+            "المستخدم من الاعتيادي / السنوي",
+            "المتبقي من الاعتيادي / السنوي",
+            "العارضة المستحق",
+            "المستخدم من العارضة",
+            "المتبقي من العارضة",
         ]
-        r1_cols = st.columns(3)
-        for idx_c, (c_title, c_val) in enumerate(row1_cards):
-            with r1_cols[idx_c]:
-                st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
-                st.button(f"{c_title}\n\n{c_val}", key=f"bal_pill_r1_{idx_c}", disabled=True)
-                st.markdown("</div>", unsafe_allow_html=True)
-
-        st.write("")
-        row2_cards = [
-            ("العارضة المستحق", int(round(cas_total))),
-            ("المستخدم من العارضة", int(round(cas_used))),
-            ("المتبقي من العارضة", int(round(casual_rem))),
-        ]
-        r2_cols = st.columns(3)
-        for idx_c2, (c_title2, c_val2) in enumerate(row2_cards):
-            with r2_cols[idx_c2]:
-                st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
-                st.button(f"{c_title2}\n\n{c_val2}", key=f"bal_pill_r2_{idx_c2}", disabled=True)
-                st.markdown("</div>", unsafe_allow_html=True)
+        bal_summary_row = [{
+            "الاعتيادي / السنوي المستحق": int(round(ann_total)),
+            "المستخدم من الاعتيادي / السنوي": int(round(ann_used)),
+            "المتبقي من الاعتيادي / السنوي": int(round(annual_rem)),
+            "العارضة المستحق": int(round(cas_total)),
+            "المستخدم من العارضة": int(round(cas_used)),
+            "المتبقي من العارضة": int(round(casual_rem)),
+        }]
+        _render_centered_html_table(bal_summary_row, bal_summary_cols)
 
     elif active_sub == "all_bal" and can_manage_all_balances:
         admin_yr = str(org_settings.get("admin_year") or date.today().year)
         def_ann = float(org_settings.get("default_annual") or 15)
         def_cas = float(org_settings.get("default_casual") or 6)
 
-        c_r1, c_r2, c_r3 = st.columns([2.2, 1.4, 2.0])
+        c_r1, c_r2, c_r3, c_r4 = st.columns([2.2, 1.3, 1.3, 1.8])
         with c_r1:
             is_reset_mode = st.checkbox("تفعيل وضع (تصفير/تجديد بداية السنة للجميع بالتساوي)", value=False)
         with c_r2:
-            new_yr_bal_val = st.number_input(
-                "رصيد الإجازات للسنة الجديدة",
+            new_ann_bal_val = st.number_input(
+                "الاعتيادي للسنة الجديدة",
                 min_value=0.0,
                 max_value=90.0,
                 value=float(def_ann),
                 step=1.0,
-                key="new_year_leave_balance_inp",
+                key="new_year_ann_balance_inp",
             )
         with c_r3:
+            new_cas_bal_val = st.number_input(
+                "العارضة للسنة الجديدة",
+                min_value=0.0,
+                max_value=30.0,
+                value=float(def_cas),
+                step=1.0,
+                key="new_year_cas_balance_inp",
+            )
+        with c_r4:
             st.write("")
             if perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
                 if st.button("⚡ تحديث أرصدة الإجازات", type="primary"):
                     for emp in employees:
                         if (emp.get("status") or "active") != "active":
                             continue
-                        eff_ann_base = float(new_yr_bal_val) if is_reset_mode else def_ann
+                        eff_ann_base = float(new_ann_bal_val) if is_reset_mode else def_ann
+                        eff_cas_base = float(new_cas_bal_val) if is_reset_mode else def_cas
                         ann_ent, cas_ent, _ = calculate_prorated_leave_entitlement(
                             emp.get("hire_date"),
                             admin_year=admin_yr,
                             annual_base=eff_ann_base,
-                            casual_base=def_cas,
+                            casual_base=eff_cas_base,
                             is_annual_reset=is_reset_mode,
                         )
                         existing_b = bal_by_emp.get(str(emp["id"])) or bal_by_emp.get(str(emp.get("team_user_id") or ""))
@@ -1818,8 +1819,8 @@ def render_leaves_module(
                                 "admin_year": admin_yr,
                                 "annual": ann_ent,
                                 "casual": cas_ent,
-                                "used_annual": 0 if is_reset_mode else float(existing_b.get("used_annual") or 0),
-                                "used_casual": 0 if is_reset_mode else float(existing_b.get("used_casual") or 0),
+                                "used_annual": 0.0 if is_reset_mode else float(existing_b.get("used_annual") or 0),
+                                "used_casual": 0.0 if is_reset_mode else float(existing_b.get("used_casual") or 0),
                             }
                             upsert_record("leave_balances", payload_b, on_conflict="id")
                         else:
@@ -1829,18 +1830,18 @@ def render_leaves_module(
                                 "admin_year": admin_yr,
                                 "annual": ann_ent,
                                 "casual": cas_ent,
-                                "used_annual": 0,
-                                "used_casual": 0,
+                                "used_annual": 0.0,
+                                "used_casual": 0.0,
                             })
                     write_audit_log(
                         "leave_balances",
                         "sync_leave_balances",
                         "تحديث",
-                        f"تحديث أرصدة الإجازات للسنة {admin_yr} (وضع التجديد السنوي: {is_reset_mode})",
+                        f"تحديث أرصدة الإجازات للسنة {admin_yr} (اعتيادي: {new_ann_bal_val:g}، عارضة: {new_cas_bal_val:g}، تصفير: {is_reset_mode})",
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
-                    st.success("✅ تم تحديث أرصدة الإجازات بنجاح.")
+                    st.success("✅ تم تحديث وتصفير أرصدة الإجازات (الاعتيادي والعارضة) بنجاح.")
                     st.rerun()
 
         bal_cols_rtl = [
