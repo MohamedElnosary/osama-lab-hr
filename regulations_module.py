@@ -4,8 +4,6 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
-from theme import apply_global_theme
-
 from db import delete_record, fetch_table, insert_record, update_record, write_audit_log
 from rules_engine import get_effective_permissions, parse_date_safe
 
@@ -13,8 +11,28 @@ BASE_REG_COLUMNS: List[str] = ["مسلسل", "البند", "المقدار"]
 
 
 def _apply_regulations_rtl_styles() -> None:
-    """Apply the shared application-wide RTL visual system."""
-    apply_global_theme()
+    st.markdown(
+        """
+        <style>
+            .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+            [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+            [data-testid="stText"], [data-testid="stTextInput"], [data-testid="stTextArea"],
+            [data-testid="stDateInput"], [data-testid="stExpander"], [data-testid="stForm"],
+            [data-testid="stDataFrame"], [data-testid="stTable"],
+            .stMarkdown, .stCaption, .stText, p, span, div, label, h1, h2, h3, h4, h5, h6 {
+                direction: rtl !important;
+                text-align: right !important;
+            }
+            [data-testid="stDataFrame"] th, [data-testid="stDataFrame"] td,
+            [data-testid="stTable"] th, [data-testid="stTable"] td {
+                text-align: right !important;
+                direction: rtl !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 def _can_manage_regulations(current_user: Dict[str, Any]) -> bool:
     perms = get_effective_permissions(current_user)
