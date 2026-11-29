@@ -237,7 +237,6 @@ def _compute_approved_unpaid_leave_deduction_in_cycle(
     if not leave_requests or day_rate <= 0:
         return {"unpaid_days": 0.0, "deduction_days": 0.0, "deduction_amount": 0.0}
 
-    # ترتيب طلبات الإجازة بالخصم المعتمدة زمنياً لتطبيق التدرج بدقة
     unpaid_approved: List[Dict[str, Any]] = []
     for lr in leave_requests:
         req_emp = str(lr.get("employee_id") or "")
@@ -249,7 +248,7 @@ def _compute_approved_unpaid_leave_deduction_in_cycle(
 
         t_code = str(lr.get("type_code") or "").strip().lower()
         t_name = str(lr.get("type_name") or "").strip()
-        if t_code not in ("unpaid", "deduction") and ("بالخصم" not in t_name):
+        if t_code not in ("unpaid", "deduction", "unpaid_leave") and ("بالخصم" not in t_name):
             continue
 
         s_dt = parse_date_safe(lr.get("start_date"))
@@ -257,7 +256,6 @@ def _compute_approved_unpaid_leave_deduction_in_cycle(
         if not s_dt or not e_dt or e_dt < s_dt:
             continue
 
-        # حساب الأيام الواقعة داخل دورة المرتب
         overlap_days = 0.0
         cur = s_dt
         while cur <= e_dt:
@@ -327,7 +325,7 @@ def compute_employee_monthly_payroll(
     holiday_bonus = round_half_up_2(holiday_days_count * day_rate)
 
     variable_rewards_total = 0.0
-    penalties_from_pr = 0.0
+    penalties_deduction = 0.0
 
     for pr in penalties_rewards:
         if str(pr.get("employee_id") or "") not in emp_ids:
@@ -345,7 +343,7 @@ def compute_employee_monthly_payroll(
         if etype == "reward":
             variable_rewards_total = round_half_up_2(variable_rewards_total + amt)
         elif etype == "penalty":
-            penalties_from_pr = round_half_up_2(penalties_from_pr + amt)
+            penalties_deduction = round_half_up_2(penalties_deduction + amt)
 
     active_fixed_allowances = extract_active_fixed_allowances(employee)
     fixed_allowances_total = round_half_up_2(sum(active_fixed_allowances.values()))
@@ -361,7 +359,7 @@ def compute_employee_monthly_payroll(
         day_rate=day_rate,
         leave_requests=leave_requests,
     )
-    penalties_deduction = round_half_up_2(penalties_from_pr + unpaid_info["deduction_amount"])
+    unpaid_leave_deduction = round_half_up_2(unpaid_info["deduction_amount"])
 
     total_late_mins = 0
     total_early_mins = 0
@@ -392,6 +390,7 @@ def compute_employee_monthly_payroll(
         + overtime_pay
         - advances_deduction
         - penalties_deduction
+        - unpaid_leave_deduction
         - late_deduction
     )
 
@@ -415,7 +414,7 @@ def compute_employee_monthly_payroll(
         "advances_deduction": advances_deduction,
         "unpaid_leave_days": unpaid_info["unpaid_days"],
         "unpaid_leave_deduction_days": unpaid_info["deduction_days"],
-        "unpaid_leave_deduction_amount": unpaid_info["deduction_amount"],
+        "unpaid_leave_deduction": unpaid_leave_deduction,
         "penalties_deduction": penalties_deduction,
         "late_minutes": total_late_mins,
         "early_leave_minutes": total_early_mins,
