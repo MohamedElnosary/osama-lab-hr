@@ -1932,6 +1932,41 @@ def render_penalties_rewards_advances(
                 padding: 0.36rem 0.78rem !important;
                 min-height: 38px !important;
             }
+            .pr-adv-title-center {
+                font-size: 18px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 12px 0 !important;
+            }
+            .pr-adv-lbl-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .pr-adv-box-narrow {
+                max-width: 340px !important;
+                margin: 0 auto !important;
+            }
+            .pr-adv-form-wrap {
+                max-width: 680px !important;
+                margin: 0 auto !important;
+            }
+            .pr-adv-form-wrap input,
+            .pr-adv-form-wrap textarea,
+            .pr-adv-form-wrap [data-baseweb="select"] > div,
+            .pr-adv-form-wrap [data-baseweb="select"] span,
+            .pr-adv-form-wrap [data-testid="stDateInput"] input {
+                text-align: center !important;
+                justify-content: center !important;
+                font-weight: 700 !important;
+            }
         </style>
         """,
         unsafe_allow_html=True,
@@ -1971,40 +2006,56 @@ def render_penalties_rewards_advances(
             for e in subordinate_emps
         }
         with st.container(border=True):
-            st.markdown('<div class="lv-center-heading">إنشاء جزاء أو مكافأة</div>', unsafe_allow_html=True)
-
             if not emp_options:
                 st.info("لا يوجد موظفون تابعون تحت سلطتك لإضافة جزاء أو مكافأة لهم.")
             else:
+                st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
                 with st.form("add_pr_form", clear_on_submit=True):
                     c1, c2, c3 = st.columns(3)
                     with c1:
-                        sel_emp_lbl = st.selectbox("الموظف (التابع لسلطتك فقط)", list(emp_options.keys()))
+                        st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
+                        sel_emp_lbl = st.selectbox("اسم الموظف", list(emp_options.keys()), label_visibility="collapsed")
                     with c2:
+                        st.markdown('<div class="pr-adv-lbl-center">النوع</div>', unsafe_allow_html=True)
                         entry_type = st.selectbox(
                             "النوع",
                             ["penalty", "reward"],
                             format_func=lambda x: "جزاء" if x == "penalty" else "مكافأة",
+                            label_visibility="collapsed",
                         )
                     with c3:
+                        st.markdown('<div class="pr-adv-lbl-center">طريقة الحساب</div>', unsafe_allow_html=True)
                         calc_mode = st.selectbox(
                             "طريقة الحساب",
                             ["amount", "days"],
                             format_func=lambda x: "مبلغ مالي (جنيه)" if x == "amount" else "بعدد الأيام",
+                            label_visibility="collapsed",
                         )
 
                     c4, c5, c6 = st.columns(3)
                     with c4:
-                        val_inp = st.number_input("القيمة (جنيه أو عدد أيام)", min_value=0.5, value=100.0, step=10.0)
+                        st.markdown('<div class="pr-adv-lbl-center">القيمة جنيه أو عدد أيام</div>', unsafe_allow_html=True)
+                        val_inp = st.number_input("القيمة جنيه أو عدد أيام", min_value=0.5, value=100.0, step=10.0, label_visibility="collapsed")
                     with c5:
-                        issue_dt = st.date_input("تاريخ الصدور", value=date.today())
+                        st.markdown('<div class="pr-adv-lbl-center">تاريخ الصدور</div>', unsafe_allow_html=True)
+                        issue_dt = st.date_input("تاريخ الصدور", value=date.today(), label_visibility="collapsed")
                     with c6:
-                        pay_month = st.text_input("شهر الخصم/الإضافة (YYYY-MM)", value=cur_cycle_ym)
+                        st.markdown('<div class="pr-adv-lbl-center">شهر الخصم الإضافة</div>', unsafe_allow_html=True)
+                        pay_month = st.text_input("شهر الخصم الإضافة", value=cur_cycle_ym, label_visibility="collapsed")
 
-                    title_inp = st.text_input("عنوان مختصر", placeholder="مثال: تأخير متكرر أو تميز في الأداء")
-                    reason_inp = st.text_area("السبب", placeholder="اكتب السبب باختصار", height=80)
+                    _, mid_title_col, _ = st.columns([1.0, 2.0, 1.0])
+                    with mid_title_col:
+                        st.markdown('<div class="pr-adv-lbl-center">عنوان مختصر</div>', unsafe_allow_html=True)
+                        title_inp = st.text_input("عنوان مختصر", placeholder="عنوان مختصر", label_visibility="collapsed")
 
-                    if st.form_submit_button("حفظ وإرسال للموافقات", type="primary"):
+                    st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
+                    reason_inp = st.text_area("السبب", placeholder="اكتب السبب باختصار", height=80, label_visibility="collapsed")
+
+                    _, mid_btn_col, _ = st.columns([1.0, 2.0, 1.0])
+                    with mid_btn_col:
+                        sub_pr_btn = st.form_submit_button("حفظ وإرسال للموافقات", type="primary", use_container_width=True)
+
+                    if sub_pr_btn:
                         target_emp = emp_options[sel_emp_lbl]
                         calc_amt = calculate_penalty_or_reward_amount(
                             float(target_emp.get("base_salary") or 0),
@@ -2036,26 +2087,38 @@ def render_penalties_rewards_advances(
                         st.session_state["pr_adv_active_sub_btn"] = "track_pr"
                         st.success("✅ تم حفظ الطلب وإغلاق نافذة الإدخال.")
                         st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
 
     if active_sub == "track_pr":
-        st.markdown("#### سجل تتبع الجزاءات والمكافآت")
+        st.markdown('<div class="pr-adv-title-center">سجل تتبع الجزاءات والمكافآت</div>', unsafe_allow_html=True)
         visible_pr = _filter_visible_penalties_rewards(current_user, employees, penalties_rewards)
         if visible_pr:
+            pr_cols_rtl = [
+                "الموظف",
+                "النوع",
+                "الشهر",
+                "القيمة",
+                "طريقة الحساب",
+                "الإجمالي (ج)",
+                "العنوان",
+                "السبب",
+                "الحالة",
+            ]
             pr_rows = []
             for pr in visible_pr:
                 emp_o = emp_by_id.get(str(pr.get("employee_id") or ""), {})
                 kind_ar = "جزاء" if (pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
                 month_val = str(pr.get("payroll_month") or pr.get("issue_date") or "")[:7]
                 pr_rows.append({
-                    "الحالة": pr.get("status"),
-                    "السبب": pr.get("reason") or "—",
-                    "العنوان": pr.get("title") or "—",
-                    "الإجمالي (ج)": pr.get("calculated_amount"),
-                    "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
-                    "القيمة": pr.get("value"),
-                    "الشهر": month_val or "—",
-                    "النوع": kind_ar,
                     "الموظف": emp_o.get("name_ar") or "غير محدد",
+                    "النوع": kind_ar,
+                    "الشهر": month_val or "—",
+                    "القيمة": pr.get("value"),
+                    "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
+                    "الإجمالي (ج)": pr.get("calculated_amount"),
+                    "العنوان": pr.get("title") or "—",
+                    "السبب": pr.get("reason") or "—",
+                    "الحالة": pr.get("status"),
                 })
 
             f1, f2, f3 = st.columns(3)
@@ -2076,27 +2139,33 @@ def render_penalties_rewards_advances(
 
             st.caption(f"عدد السجلات المعروضة: {len(filtered_pr)} من {len(pr_rows)}")
             if filtered_pr:
-                st.dataframe(filtered_pr, use_container_width=True, hide_index=True)
+                _render_centered_html_table(filtered_pr, pr_cols_rtl)
             else:
                 st.info("لا توجد سجلات مطابقة للفلاتر المختارة.")
         else:
             st.info("لا توجد سجلات جزاءات أو مكافآت ضمن نطاق صلاحياتك حالياً.")
 
     elif active_sub == "req_adv":
-        st.markdown("#### تقديم طلب سلفة")
+        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
         eligible_targets = _get_advance_eligible_targets(current_user, employees)
         target_map: Dict[str, Dict[str, Any]] = {}
         for te in eligible_targets:
             t_lbl = f"{te.get('name_ar')} (#{te.get('employee_no')})"
             target_map[t_lbl] = te
 
+        st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
         chosen_adv_target_lbl = st.selectbox(
             "اسم الموظف",
             list(target_map.keys()),
             key="adv_target_emp_sel",
+            label_visibility="collapsed",
         )
+        st.markdown("</div>", unsafe_allow_html=True)
         chosen_adv_emp = target_map[chosen_adv_target_lbl]
 
+        st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
         rep_mode = st.selectbox(
             "نظام السداد",
             ["single_month", "installments_count"],
@@ -2105,30 +2174,39 @@ def render_penalties_rewards_advances(
                 "installments_count": "تقسيط على عدد الشهور",
             }[x],
             key="adv_repayment_mode_sel",
+            label_visibility="collapsed",
         )
+        st.markdown("</div>", unsafe_allow_html=True)
 
         if rep_mode == "installments_count":
             c1, c2, c3, c4 = st.columns(4)
             with c1:
-                tot_amt = st.number_input("إجمالي السلفة (جنيه)", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_inp")
+                st.markdown('<div class="pr-adv-lbl-center">إجمالي السلف</div>', unsafe_allow_html=True)
+                tot_amt = st.number_input("إجمالي السلف", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_inp", label_visibility="collapsed")
             with c2:
-                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=cur_cycle_ym, key="adv_start_ym_inp")
+                st.markdown('<div class="pr-adv-lbl-center">شهر بداية الخصم</div>', unsafe_allow_html=True)
+                start_ym = st.text_input("شهر بداية الخصم", value=cur_cycle_ym, key="adv_start_ym_inp", label_visibility="collapsed")
             with c3:
-                inst_cnt = st.number_input("عدد الشهور", min_value=2, max_value=36, value=2, step=1, key="adv_inst_cnt_inp")
+                st.markdown('<div class="pr-adv-lbl-center">عدد الشهور</div>', unsafe_allow_html=True)
+                inst_cnt = st.number_input("عدد الشهور", min_value=2, max_value=36, value=2, step=1, key="adv_inst_cnt_inp", label_visibility="collapsed")
             sched = calculate_advance_schedule(tot_amt, "installments_count", int(inst_cnt), 0.0)
             with c4:
+                st.markdown('<div class="pr-adv-lbl-center">قيمة القسط الشهري</div>', unsafe_allow_html=True)
                 st.text_input(
                     "قيمة القسط الشهري",
                     value=f"{sched['monthly_installment']:g} ج",
                     disabled=True,
                     key=f"adv_monthly_preview_{sched['monthly_installment']}",
+                    label_visibility="collapsed",
                 )
         else:
             c1, c2 = st.columns(2)
             with c1:
-                tot_amt = st.number_input("إجمالي السلفة (جنيه)", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_single")
+                st.markdown('<div class="pr-adv-lbl-center">إجمالي السلف</div>', unsafe_allow_html=True)
+                tot_amt = st.number_input("إجمالي السلف", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_single", label_visibility="collapsed")
             with c2:
-                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=cur_cycle_ym, key="adv_start_ym_single")
+                st.markdown('<div class="pr-adv-lbl-center">شهر بداية الخصم</div>', unsafe_allow_html=True)
+                start_ym = st.text_input("شهر بداية الخصم", value=cur_cycle_ym, key="adv_start_ym_single", label_visibility="collapsed")
             sched = calculate_advance_schedule(tot_amt, "single_month", 1, 0.0)
 
         preview_rows = _build_advance_installments_preview(
@@ -2140,12 +2218,17 @@ def render_penalties_rewards_advances(
         )
         if rep_mode == "installments_count":
             st.caption("جدول تقسيم الأقساط بالترتيب على الشهور:")
-            st.dataframe(preview_rows, use_container_width=True, hide_index=True)
+            _render_centered_html_table(preview_rows, ["رقم القسط", "الشهر", "قيمة القسط (ج)"])
 
         with st.form("add_advance_form", clear_on_submit=True):
-            adv_reason = st.text_input("سبب السلفة (اختياري)")
+            st.markdown('<div class="pr-adv-lbl-center">سبب السلفة (اختياري)</div>', unsafe_allow_html=True)
+            adv_reason = st.text_input("سبب السلفة (اختياري)", placeholder="سبب السلفة (اختياري)", label_visibility="collapsed")
 
-            if st.form_submit_button("إرسال طلب السلفة", type="primary"):
+            _, mid_adv_btn, _ = st.columns([1.0, 2.0, 1.0])
+            with mid_adv_btn:
+                sub_adv_btn = st.form_submit_button("إرسال طلب السلفة", type="primary", use_container_width=True)
+
+            if sub_adv_btn:
                 m_ok, m_err = validate_advance_start_month(start_ym, ref_date=date.today())
                 if not m_ok:
                     st.error(f"❌ {m_err}")
@@ -2174,9 +2257,10 @@ def render_penalties_rewards_advances(
                     )
                     st.success("✅ تم إرسال طلب السلفة.")
                     st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "track_adv":
-        st.markdown("#### تتبع السلف والأقساط المتبقية")
+        st.markdown('<div class="pr-adv-title-center">تتبع السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
         track_ym = st.text_input("الشهر المستهدف (YYYY-MM)", value=cur_cycle_ym, key="adv_track_ym")
 
         visible_advances = _filter_visible_advances(current_user, employees, advances)
@@ -2218,16 +2302,15 @@ def render_penalties_rewards_advances(
                 )
 
         if month_summ["items"]:
-            st.dataframe(
+            _render_centered_html_table(
                 [
                     {
-                        "قيمة المستحق في الشهر (ج)": sub["due_amount"],
                         "رقم القسط": f"{sub['installment_no']}/{sub['installments_count']}",
+                        "قيمة المستحق في الشهر (ج)": sub["due_amount"],
                     }
                     for sub in month_summ["items"]
                 ],
-                use_container_width=True,
-                hide_index=True,
+                ["رقم القسط", "قيمة المستحق في الشهر (ج)"],
             )
         else:
             st.info(f"لا توجد سلف مستحقة في شهر {track_ym} للمحدد.")
@@ -2239,7 +2322,7 @@ def render_penalties_rewards_advances(
         rm2.metric("تاريخ الانتهاء المتوقع من السلف", rem_info["end_month"])
 
         if rem_info["schedule_rows"]:
-            st.dataframe(rem_info["schedule_rows"], use_container_width=True, hide_index=True)
+            _render_centered_html_table(rem_info["schedule_rows"], ["الشهر", "قيمة القسط / السلفة (ج)"])
         else:
             st.success("لا توجد أقساط سلف متبقية.")
 
@@ -2273,22 +2356,21 @@ def render_penalties_rewards_advances(
         st.divider()
         st.markdown("#### سجل السلف وحالاتها")
         if visible_advances:
-            st.dataframe(
+            _render_centered_html_table(
                 [
                     {
-                        "الحالة": adv.get("status"),
-                        "بداية الخصم": adv.get("start_payroll_month"),
-                        "القسط الشهري": adv.get("monthly_installment"),
-                        "عدد الشهور": adv.get("installments_count"),
-                        "نظام السداد": "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور",
-                        "المتبقي (ج)": adv.get("remaining_amount"),
-                        "الإجمالي (ج)": adv.get("total_amount"),
                         "الموظف": emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar", ""),
+                        "الإجمالي (ج)": adv.get("total_amount"),
+                        "المتبقي (ج)": adv.get("remaining_amount"),
+                        "نظام السداد": "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور",
+                        "عدد الشهور": adv.get("installments_count"),
+                        "القسط الشهري": adv.get("monthly_installment"),
+                        "بداية الخصم": adv.get("start_payroll_month"),
+                        "الحالة": adv.get("status"),
                     }
                     for adv in visible_advances
                 ],
-                use_container_width=True,
-                hide_index=True,
+                ["الموظف", "الإجمالي (ج)", "المتبقي (ج)", "نظام السداد", "عدد الشهور", "القسط الشهري", "بداية الخصم", "الحالة"],
             )
         else:
             st.info("لا توجد طلبات سلف مسجلة ضمن نطاق صلاحياتك حالياً.")
@@ -2379,7 +2461,7 @@ def render_penalties_rewards_advances(
                     st.rerun()
 
     elif active_sub == "settle_adv" and can_view_hr_settle:
-        st.markdown("#### تجميع سلف الموظف المستحقة للشهر وتأكيد السداد")
+        st.markdown('<div class="pr-adv-title-center">تجميع سلف الموظف المستحقة للشهر وتأكيد السداد</div>', unsafe_allow_html=True)
         fc1, fc2 = st.columns(2)
         with fc1:
             settle_month = st.text_input("الشهر المستهدف (YYYY-MM)", value=cur_cycle_ym, key="hr_adv_ym")
@@ -2439,8 +2521,6 @@ def render_penalties_rewards_advances(
                         )
                         st.success(f"✅ تم تسجيل سداد سلف {emp.get('name_ar')} للشهر.")
                         st.rerun()
-
-
 # =====================================================================
 # 5. البصمة والـ Payroll
 # =====================================================================
