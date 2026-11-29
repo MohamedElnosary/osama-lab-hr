@@ -2,7 +2,8 @@ from typing import Any, Dict, List
 import streamlit as st
 
 from complaints_module import render_complaints_module
-from db import fetch_table, insert_record, write_audit_log
+from db import fetch_table, insert_record, update_record, write_audit_log
+from kpi_module import apply_full_rtl_styles
 from regulations_module import render_regulations_module
 from ui_components import (
     get_pending_approvals_count,
@@ -17,7 +18,7 @@ from ui_components import (
 )
 
 st.set_page_config(
-    page_title="نظام HR — معامل ا.د أسامة عبد المتعال منصور",
+    page_title="معامل ا.د أسامة عبد المتعال منصور",
     page_icon="🏥",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -36,41 +37,95 @@ st.markdown(
         }
 
         .main .block-container {
-            padding-top: 1.1rem;
+            padding-top: 1rem;
             padding-bottom: 2rem;
-            max-width: 1360px;
+            max-width: 1380px;
         }
 
-        .top-banner {
-            background: linear-gradient(135deg, #0f4c5c 0%, #1c7285 100%);
+        .centered-brand-banner {
+            background: linear-gradient(135deg, #0b3c49 0%, #156073 60%, #1d788c 100%);
             color: #ffffff;
-            padding: 16px 22px;
-            border-radius: 12px;
-            margin-bottom: 14px;
+            padding: 16px 24px;
+            border-radius: 14px;
+            margin-bottom: 16px;
+            text-align: center !important;
+            box-shadow: 0 6px 18px rgba(11, 60, 73, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.14);
         }
 
-        .top-banner h3 {
-            margin: 0 0 4px 0;
-            font-size: 20px;
-            font-weight: 700;
-            color: #ffffff;
-        }
-
-        .top-banner p {
+        .centered-brand-banner h2 {
             margin: 0;
-            font-size: 13.5px;
-            opacity: 0.92;
+            font-size: 21px;
+            font-weight: 700;
+            color: #ffffff !important;
+            text-align: center !important;
+            letter-spacing: 0.2px;
         }
 
-        .stButton > button {
-            border-radius: 8px;
-            font-weight: 600;
+        [data-testid="stSidebar"] {
+            background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+            border-left: 1px solid #cbd5e1;
+        }
+
+        .sidebar-user-card {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-right: 5px solid #0f4c5c;
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 12px;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+        }
+
+        .sidebar-user-name {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f172a;
+            margin: 0 0 4px 0;
+        }
+
+        .sidebar-user-meta {
+            font-size: 13px;
+            color: #475569;
+            margin: 0;
+        }
+
+        .sidebar-menu-heading {
+            font-size: 16px;
+            font-weight: 700;
+            color: #0f4c5c;
+            margin: 6px 0 10px 0;
+            padding-bottom: 6px;
+            border-bottom: 2px solid #cbd5e1;
+        }
+
+        [data-testid="stSidebar"] .stButton > button {
+            width: 100%;
+            border-radius: 10px;
+            font-size: 16px !important;
+            font-weight: 700 !important;
+            padding: 0.55rem 0.9rem !important;
+            margin-bottom: 6px;
+            text-align: right !important;
+            justify-content: flex-start !important;
+            transition: all 0.16s ease;
+        }
+
+        .main .stButton > button {
+            border-radius: 9px;
+            font-weight: 700;
             font-size: 14px;
-            padding: 0.35rem 0.85rem;
+            padding: 0.4rem 0.9rem;
+        }
+
+        [data-testid="stTextInput"] > div > div > input,
+        [data-testid="stNumberInput"] > div > div > input {
+            max-width: 340px;
+            font-size: 14px;
         }
 
         @media (max-width: 768px) {
-            .top-banner h3 {
+            .centered-brand-banner h2 {
                 font-size: 17px;
             }
             .main .block-container {
@@ -106,6 +161,7 @@ def _ensure_bootstrap_gm(employees: List[Dict[str, Any]]) -> List[Dict[str, Any]
 
 
 def main() -> None:
+    apply_full_rtl_styles()
     try:
         employees = _ensure_bootstrap_gm(fetch_table("employees", order_by="employee_no", limit=1500))
         departments = fetch_table("departments", order_by="code", limit=200)
@@ -132,12 +188,13 @@ def main() -> None:
         st.code(str(exc), language="text")
         return
 
+    brand_title = str(org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور").strip()
+
     if "current_user" not in st.session_state:
         st.markdown(
-            """
-            <div class="top-banner">
-                <h3>معامل ا.د أسامة عبد المتعال منصور</h3>
-                <p>نظام الموارد البشرية (HR) والمرتبات — تسجيل الدخول</p>
+            f"""
+            <div class="centered-brand-banner">
+                <h2>{brand_title}</h2>
             </div>
             """,
             unsafe_allow_html=True,
@@ -176,30 +233,79 @@ def main() -> None:
     )
     approvals_btn_label = f"🔔 الموافقات ({pending_cnt})" if pending_cnt > 0 else "🔔 الموافقات"
 
+    main_menu_items = [
+        ("الداش بورد", "📊 الداش بورد"),
+        ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
+        ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف"),
+        ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"),
+        ("التقارير", "📑 التقارير"),
+        ("الـ KPIs", "🎯 الـ KPIs"),
+        ("الموظفون والفروع والصلاحيات", "👥 الموظفون والصلاحيات"),
+        ("اللوائح", "📜 اللوائح"),
+        ("الشكاوى", "📩 الشكاوى"),
+    ]
+
     with st.sidebar:
-        st.markdown(f"### 👤 {current_user.get('name_ar')}")
-        st.caption(f"الدور: `{current_user.get('role')}` | رقم: `{current_user.get('employee_no')}`")
+        st.markdown(
+            f"""
+            <div class="sidebar-user-card">
+                <p class="sidebar-user-name">👤 {current_user.get('name_ar') or ''}</p>
+                <p class="sidebar-user-meta">الوظيفة: {current_user.get('job_title') or current_user.get('role') or ''} | رقم: {current_user.get('employee_no') or ''}</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-        main_menu = [
-            "الداش بورد",
-            "الإجازات والأرصدة",
-            "الجزاءات والمكافآت والسلف",
-            "البصمة والـ Payroll",
-            "التقارير",
-            "الـ KPIs",
-            "الموظفون والفروع والصلاحيات",
-            "اللوائح",
-            "الشكاوى",
-        ]
-        current_radio_val = st.session_state["active_page"] if st.session_state["active_page"] in main_menu else "الداش بورد"
-        picked_menu = st.radio("القائمة الرئيسية", main_menu, index=main_menu.index(current_radio_val))
-        if picked_menu != current_radio_val:
-            st.session_state["active_page"] = picked_menu
-            st.rerun()
+        st.markdown('<div class="sidebar-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
 
-        if st.button(approvals_btn_label, key="nav_approvals_btn", use_container_width=True):
+        active_pg_cur = st.session_state["active_page"]
+        for page_key, page_btn_lbl in main_menu_items:
+            is_cur_pg = active_pg_cur == page_key
+            btn_txt = f"▸ {page_btn_lbl}" if is_cur_pg else page_btn_lbl
+            if st.button(
+                btn_txt,
+                key=f"side_nav_btn_{page_key}",
+                type="primary" if is_cur_pg else "secondary",
+                use_container_width=True,
+            ):
+                st.session_state["active_page"] = page_key
+                st.rerun()
+
+        if st.button(
+            approvals_btn_label,
+            key="nav_approvals_btn",
+            type="primary" if active_pg_cur == "الموافقات" else "secondary",
+            use_container_width=True,
+        ):
             st.session_state["active_page"] = "الموافقات"
             st.rerun()
+
+        with st.expander("🔑 تغيير كلمة السر (PIN)", expanded=False):
+            with st.form("change_my_pin_form", clear_on_submit=True):
+                old_pin_inp = st.text_input("كلمة السر الحالية", type="password")
+                new_pin_inp = st.text_input("كلمة السر الجديدة", type="password")
+                confirm_pin_inp = st.text_input("تأكيد كلمة السر الجديدة", type="password")
+                if st.form_submit_button("💾 حفظ كلمة السر", type="primary"):
+                    cur_saved_pin = str(current_user.get("pin_code") or "").strip()
+                    if cur_saved_pin and old_pin_inp.strip() != cur_saved_pin:
+                        st.error("كلمة السر الحالية غير صحيحة.")
+                    elif len(new_pin_inp.strip()) < 4:
+                        st.error("كلمة السر الجديدة يجب ألا تقل عن 4 أحرف/أرقام.")
+                    elif new_pin_inp.strip() != confirm_pin_inp.strip():
+                        st.error("تأكيد كلمة السر غير مطابق.")
+                    else:
+                        update_record("employees", current_user["id"], {"pin_code": new_pin_inp.strip()})
+                        st.session_state["current_user"] = {**current_user, "pin_code": new_pin_inp.strip()}
+                        write_audit_log(
+                            "employees",
+                            "change_pin",
+                            "تعديل",
+                            f"تغيير كلمة السر للحساب {current_user.get('name_ar')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=str(current_user.get("id") or ""),
+                        )
+                        st.success("✅ تم تغيير كلمة السر بنجاح.")
+                        st.rerun()
 
         st.divider()
         if st.button("🔄 تحديث البيانات", use_container_width=True):
@@ -221,9 +327,8 @@ def main() -> None:
 
     st.markdown(
         f"""
-        <div class="top-banner">
-            <h3>{org_settings.get('org_name') or 'معامل ا.د أسامة عبد المتعال منصور'}</h3>
-            <p>نظام HR متكامل (الإجازات، الجزاءات والمكافآت، السلف، البصمة والمرتبات، التقارير، اللوائح، الشكاوى والـ KPIs)</p>
+        <div class="centered-brand-banner">
+            <h2>{brand_title}</h2>
         </div>
         """,
         unsafe_allow_html=True,
