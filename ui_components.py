@@ -1885,7 +1885,6 @@ def render_penalties_rewards_advances(
     advances: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 💰 الجزاءات والمكافآت والسلف")
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
@@ -1903,31 +1902,76 @@ def render_penalties_rewards_advances(
     tab_defs: List[Tuple[str, str]] = []
     if can_create_pr:
         tab_defs.append(("add_pr", "➕ إنشاء الجزاءات والمكافآت"))
-    tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
     tab_defs.append(("req_adv", "💳 طلب سلفة"))
+    tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
     tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if can_view_hr_settle:
         tab_defs.append(("settle_adv", "🏦 تجميع وسداد السلف (HR)"))
 
-    active_sub = _render_button_tabs(tab_defs, "pr_adv_active_sub_btn")
+    st.markdown(
+        """
+        <style>
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                justify-content: center !important;
+                align-items: center !important;
+                margin: 6px auto 14px auto !important;
+            }
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .pr-subtabs-box .stButton > button {
+                font-weight: 800 !important;
+                font-size: 14.5px !important;
+                padding: 0.36rem 0.78rem !important;
+                min-height: 38px !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    valid_pr_keys = [k for k, _ in tab_defs]
+    if st.session_state.get("pr_adv_active_sub_btn") not in valid_pr_keys:
+        st.session_state["pr_adv_active_sub_btn"] = valid_pr_keys[0]
+
+    st.markdown('<div class="pr-subtabs-box">', unsafe_allow_html=True)
+    pr_cols = st.columns(len(tab_defs))
+    for idx_pt, (t_key, t_lbl) in enumerate(tab_defs):
+        is_sel = st.session_state["pr_adv_active_sub_btn"] == t_key
+        with pr_cols[idx_pt]:
+            if st.button(
+                t_lbl,
+                key=f"pr_adv_active_sub_btn_btn_{t_key}",
+                type="primary" if is_sel else "secondary",
+            ):
+                st.session_state["pr_adv_active_sub_btn"] = t_key
+                st.session_state["show_pr_create_modal"] = (t_key == "add_pr")
+                st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    active_sub = str(st.session_state.get("pr_adv_active_sub_btn") or valid_pr_keys[0])
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
 
     if active_sub == "add_pr" and can_create_pr:
         st.session_state["show_pr_create_modal"] = True
+    else:
+        st.session_state["show_pr_create_modal"] = False
 
-    if st.session_state.get("show_pr_create_modal") and can_create_pr:
+    if active_sub == "add_pr" and st.session_state.get("show_pr_create_modal") and can_create_pr:
         subordinate_emps = _get_subordinate_employees(current_user, employees)
         emp_options = {
             f"{e.get('name_ar')} (#{e.get('employee_no')})": e
             for e in subordinate_emps
         }
         with st.container(border=True):
-            p_h1, p_h2 = st.columns([4.5, 1.2])
-            p_h1.markdown("#### ✍️ نافذة إنشاء جزاء أو مكافأة (تُغلق تلقائياً بعد الحفظ)")
-            if p_h2.button("✖ إغلاق", key="close_pr_modal_btn"):
-                st.session_state["show_pr_create_modal"] = False
-                st.session_state["pr_adv_active_sub_btn"] = "track_pr"
-                st.rerun()
+            st.markdown('<div class="lv-center-heading">إنشاء جزاء أو مكافأة</div>', unsafe_allow_html=True)
 
             if not emp_options:
                 st.info("لا يوجد موظفون تابعون تحت سلطتك لإضافة جزاء أو مكافأة لهم.")
