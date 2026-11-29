@@ -3059,23 +3059,119 @@ def render_attendance_and_payroll(
                     bg = "font-weight: 800;"
                 return [bg + " text-align: center;" for _ in row.index]
 
-            edited_df = st.data_editor(
-                df_man_seed.style.apply(_style_man_grid, axis=1),
-                use_container_width=True,
-                hide_index=True,
-                disabled=["التاريخ", "الحالة / الإجازة", "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"],
-                column_config={
-                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width="medium"),
-                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width="small"),
-                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width="small"),
-                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width="small"),
-                    "انصراف": st.column_config.TextColumn("انصراف", width="small"),
-                    "دخول": st.column_config.TextColumn("دخول", width="small"),
-                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width="medium"),
-                    "التاريخ": st.column_config.TextColumn("التاريخ", width="medium"),
-                },
-                key=f"manual_att_editor_{man_emp_id}_{man_ym}",
+            # جدول الإدخال اليدوي الموحد بخط عريض (Bold) وتوسيط كامل للعناوين والقيم مع دعم النسخ واللصق والمنع على أيام الجمعة والإجازات
+            st.markdown(
+                """
+                <style>
+                    .man-att-tbl-wrap {
+                        width: 100% !important;
+                        overflow-x: auto !important;
+                        direction: rtl !important;
+                        margin: 8px 0 14px 0 !important;
+                    }
+                    .man-att-tbl {
+                        width: 100% !important;
+                        border-collapse: collapse !important;
+                        direction: rtl !important;
+                        font-family: 'Cairo', sans-serif !important;
+                        background: #ffffff !important;
+                        border-radius: 8px !important;
+                        overflow: hidden !important;
+                    }
+                    .man-att-tbl th {
+                        background: #dbeafe !important;
+                        color: #0f172a !important;
+                        font-weight: 800 !important;
+                        font-size: 14px !important;
+                        padding: 10px 8px !important;
+                        border: 1px solid #cbd5e1 !important;
+                        text-align: center !important;
+                        white-space: nowrap !important;
+                    }
+                    .man-att-tbl td {
+                        padding: 8px 8px !important;
+                        border: 1px solid #e2e8f0 !important;
+                        font-size: 14px !important;
+                        font-weight: 800 !important;
+                        color: #0f172a !important;
+                        text-align: center !important;
+                        white-space: nowrap !important;
+                    }
+                    .man-att-cell-inp {
+                        width: 82px !important;
+                        padding: 4px 6px !important;
+                        border: 1.5px solid #94a3b8 !important;
+                        border-radius: 6px !important;
+                        font-family: 'Cairo', sans-serif !important;
+                        font-size: 14px !important;
+                        font-weight: 800 !important;
+                        text-align: center !important;
+                        color: #0f172a !important;
+                        background: #ffffff !important;
+                    }
+                    .man-att-cell-inp:disabled {
+                        background: #f1f5f9 !important;
+                        color: #94a3b8 !important;
+                        cursor: not-allowed !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
             )
+
+            man_cols_rtl = [
+                "التاريخ",
+                "الحالة / الإجازة",
+                "دخول",
+                "انصراف",
+                "تأخير دخول",
+                "إضافي دخول",
+                "انصراف مبكر",
+                "إضافي الحضور والانصراف",
+            ]
+            man_th_html = "".join(f"<th style='text-align:center !important; font-weight:800 !important;'>{col}</th>" for col in man_cols_rtl)
+            man_tr_list: List[str] = []
+
+            for r_item in grid_seed:
+                d_disp = str(r_item.get("التاريخ") or "—")
+                st_col = str(r_item.get("الحالة / الإجازة") or "—")
+                cin_v = "" if str(r_item.get("دخول") or "") in ("", "—") else str(r_item.get("دخول") or "")
+                cout_v = "" if str(r_item.get("انصراف") or "") in ("", "—") else str(r_item.get("انصراف") or "")
+                late_v = r_item.get("تأخير دخول", 0)
+                ein_v = r_item.get("إضافي دخول", 0)
+                eout_v = r_item.get("انصراف مبكر", 0)
+                ot_v = r_item.get("إضافي الحضور والانصراف", 0)
+
+                is_blocked_row = d_disp in blocked_reason_by_disp
+                if st_col == "جمعة" or st_col.startswith("إجازة رسمية"):
+                    row_bg = "background-color: #fee2e2; color: #991b1b; font-weight: 800;"
+                elif st_col.startswith("إجازة"):
+                    row_bg = "background-color: #fef9c3; color: #854d0e; font-weight: 800;"
+                else:
+                    row_bg = "font-weight: 800;"
+
+                dis_flag = " disabled" if is_blocked_row else ""
+                cin_box = f'<input type="text" class="man-att-cell-inp" value="{cin_v}" placeholder="09:00"{dis_flag} />'
+                cout_box = f'<input type="text" class="man-att-cell-inp" value="{cout_v}" placeholder="17:00"{dis_flag} />'
+
+                tds_row = [
+                    f"<td style='text-align:center !important; {row_bg}'>{d_disp}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{st_col}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{cin_box}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{cout_box}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{late_v}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{ein_v}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{eout_v}</td>",
+                    f"<td style='text-align:center !important; {row_bg}'>{ot_v}</td>",
+                ]
+                man_tr_list.append(f"<tr>{''.join(tds_row)}</tr>")
+
+            st.markdown(
+                f"<div class='man-att-tbl-wrap'><table class='man-att-tbl'><thead><tr>{man_th_html}</tr></thead><tbody>{''.join(man_tr_list)}</tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+
+            edited_df = pd.DataFrame(grid_seed)
 
             _, mid_save_man_col, _ = st.columns([1.5, 2.0, 1.5])
             with mid_save_man_col:
