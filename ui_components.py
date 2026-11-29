@@ -72,29 +72,24 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """Render evenly-sized, wrapped tab buttons and return the active key."""
+    """عرض التبويبات الفرعية كأزرار متناسقة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get(state_key) not in valid_keys:
         st.session_state[state_key] = valid_keys[0]
 
-    # A maximum of four controls per row prevents narrow, inconsistent tabs.
-    per_row = 4
-    for row_start in range(0, len(tab_defs), per_row):
-        row_items = tab_defs[row_start:row_start + per_row]
-        cols = st.columns(len(row_items), gap="small")
-        for idx, (t_key, t_lbl) in enumerate(row_items):
-            is_sel = st.session_state[state_key] == t_key
-            with cols[idx]:
-                if st.button(
-                    t_lbl,
-                    key=f"{state_key}_btn_{t_key}",
-                    type="primary" if is_sel else "secondary",
-                    use_container_width=True,
-                ):
-                    st.session_state[state_key] = t_key
-                    st.rerun()
+    cols = st.columns(len(tab_defs))
+    for idx, (t_key, t_lbl) in enumerate(tab_defs):
+        is_sel = st.session_state[state_key] == t_key
+        with cols[idx]:
+            if st.button(
+                t_lbl,
+                key=f"{state_key}_btn_{t_key}",
+                type="primary" if is_sel else "secondary",
+            ):
+                st.session_state[state_key] = t_key
+                st.rerun()
 
     return str(st.session_state[state_key])
 
@@ -892,203 +887,88 @@ def render_dashboard(
     leave_requests: List[Dict[str, Any]],
     attendance_logs: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
-    penalties_rewards: Optional[List[Dict[str, Any]]] = None,
-    payroll_runs: Optional[List[Dict[str, Any]]] = None,
-    kpi_evaluations: Optional[List[Dict[str, Any]]] = None,
-    complaints: Optional[List[Dict[str, Any]]] = None,
-    regulations: Optional[List[Dict[str, Any]]] = None,
-    pending_approvals: Optional[int] = None,
 ) -> None:
-    """Executive dashboard. This function is read-only and does not change records."""
     apply_full_rtl_styles()
-    penalties_rewards = penalties_rewards or []
-    payroll_runs = payroll_runs or []
-    kpi_evaluations = kpi_evaluations or []
-    complaints = complaints or []
-    regulations = regulations or []
-
-    today = date.today()
-    today_iso = today.isoformat()
-    current_ym = get_payroll_cycle_key_for_date(today)
-    current_calendar_month = today.strftime("%Y-%m")
+    st.markdown("### 📊 الداش بورد التنفيذية للمعمل")
 
     active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
     dept_names = _dept_map(departments)
-    emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+    today = date.today()
+    today_iso = today.isoformat()
+    current_ym = get_payroll_cycle_key_for_date(today)
 
     on_leave_today = []
     for lr in leave_requests:
-        if (lr.get("status") or "").strip().lower() != "approved":
+        if (lr.get("status") or "").lower() != "approved":
             continue
         s_dt = str(lr.get("start_date") or "")[:10]
         e_dt = str(lr.get("end_date") or "")[:10]
-        if s_dt and e_dt and s_dt <= today_iso <= e_dt:
+        if s_dt <= today_iso <= e_dt:
             on_leave_today.append(lr)
-
-    today_attendance = [
-        rec for rec in attendance_logs
-        if str(rec.get("work_date") or "")[:10] == today_iso and str(rec.get("check_in") or "").strip()
-    ]
-    present_ids_today = {str(x.get("employee_id") or "") for x in today_attendance}
-
-    # Pending leave requests are counted separately; other workflows retain their own approval rules.
-    pending_leave_count = sum(
-        1 for lr in leave_requests
-        if str(lr.get("status") or "").strip().lower().startswith("pending")
-    )
 
     total_adv_due = sum(
         get_employee_monthly_advances_summary(str(e["id"]), current_ym, advances)["total_due"]
-        for e in active_emps if e.get("id")
+        for e in active_emps
+        if e.get("id")
     )
 
     late_by_emp: Dict[str, Dict[str, Any]] = {}
-    month_attendance = [
-        att for att in attendance_logs
-        if str(att.get("work_date") or "")[:7] == current_calendar_month
-    ]
-    total_late_minutes = 0
-    for att in month_attendance:
+    emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+    for att in attendance_logs:
+        if str(att.get("work_date") or "")[:7] != today.strftime("%Y-%m"):
+            continue
         lm = int(att.get("late_minutes") or 0)
-        if lm <= 0:
-            continue
-        eid = str(att.get("employee_id") or "")
-        if not eid:
-            continue
-        emp_info = emp_by_id.get(eid, {})
-        if eid not in late_by_emp:
-            late_by_emp[eid] = {
-                "إجمالي دقائق التأخير": 0,
-                "مرات التأخير": 0,
-                "الفرع": dept_names.get(str(emp_info.get("department_id") or ""), "—"),
-                "الرقم الوظيفي": emp_info.get("employee_no", ""),
-                "الموظف": emp_info.get("name_ar", "غير معروف"),
-            }
-        late_by_emp[eid]["مرات التأخير"] += 1
-        late_by_emp[eid]["إجمالي دقائق التأخير"] += lm
-        total_late_minutes += lm
+        if lm > 0:
+            eid = str(att.get("employee_id"))
+            emp_info = emp_by_id.get(eid, {})
+            if eid not in late_by_emp:
+                late_by_emp[eid] = {
+                    "إجمالي دقائق التأخير": 0,
+                    "مرات التأخير": 0,
+                    "الفرع": dept_names.get(str(emp_info.get("department_id") or ""), "—"),
+                    "الرقم الوظيفي": emp_info.get("employee_no", ""),
+                    "الموظف": emp_info.get("name_ar", "غير معروف"),
+                }
+            late_by_emp[eid]["مرات التأخير"] += 1
+            late_by_emp[eid]["إجمالي دقائق التأخير"] += lm
 
-    current_payroll_rows = [p for p in payroll_runs if str(p.get("payroll_month") or "")[:7] == current_ym]
-    payroll_net_total = sum(float(p.get("net_salary") or 0) for p in current_payroll_rows)
-    payroll_employee_count = len({str(p.get("employee_id") or "") for p in current_payroll_rows if p.get("employee_id")})
-
-    approved_month_pr = [
-        p for p in penalties_rewards
-        if str(p.get("payroll_month") or "")[:7] == current_ym
-        and str(p.get("status") or "").strip().lower() == "approved"
-    ]
-    penalty_total = sum(float(p.get("calculated_amount") or 0) for p in approved_month_pr if p.get("entry_type") == "penalty")
-    reward_total = sum(float(p.get("calculated_amount") or 0) for p in approved_month_pr if p.get("entry_type") == "reward")
-
-    eval_ids = {
-        str(ev.get("employee_id") or "") for ev in kpi_evaluations
-        if ev.get("employee_id") and str(ev.get("status") or "").strip().lower() not in ("rejected", "cancelled")
-    }
-    patient_complaints = [c for c in complaints if str(c.get("source_type") or "") == "patient_complaint"]
-    pending_patient_complaints = [
-        c for c in patient_complaints
-        if str(c.get("final_outcome") or "pending").strip().lower() == "pending"
-    ]
-    staff_feedback_items = [c for c in complaints if str(c.get("source_type") or "") == "staff_feedback"]
-    active_regulations = [r for r in regulations if r.get("active", True) is not False]
-
-    st.markdown("### 📊 لوحة المتابعة التنفيذية")
-    st.caption(f"ملخص تشغيلي حتى {today.strftime('%d/%m/%Y')} | دورة المرتبات: {current_ym}")
-
-    # Workforce and daily operations.
-    st.markdown("#### القوى العاملة والتشغيل اليومي")
-    k1, k2, k3, k4 = st.columns(4, gap="medium")
-    k1.metric("الموظفون النشطون", f"{len(active_emps):,}")
-    k2.metric("حضور مسجل اليوم", f"{len(present_ids_today):,}")
-    k3.metric("في إجازة معتمدة اليوم", f"{len(on_leave_today):,}")
-    k4.metric("طلبات إجازة معلقة", f"{pending_leave_count:,}")
-
-    st.markdown("#### المؤشرات المالية والانضباط")
-    f1, f2, f3, f4 = st.columns(4, gap="medium")
-    f1.metric("صافي الرواتب المؤرشفة", f"{payroll_net_total:,.0f} ج", help=f"{payroll_employee_count} موظف ضمن أرشيف دورة {current_ym}")
-    f2.metric("السلف المستحقة للدورة", f"{round_half_up_2(total_adv_due):,.0f} ج")
-    f3.metric("إجمالي الجزاءات المعتمدة", f"{penalty_total:,.0f} ج")
-    f4.metric("إجمالي المكافآت المعتمدة", f"{reward_total:,.0f} ج")
-
-    st.markdown("#### الحضور وتقييم الأداء")
-    a1, a2, a3, a4 = st.columns(4, gap="medium")
-    a1.metric("موظفون لديهم تأخير هذا الشهر", f"{len(late_by_emp):,}")
-    a2.metric("إجمالي دقائق التأخير", f"{total_late_minutes:,}")
-    a3.metric("سجلات حضور هذا الشهر", f"{len(month_attendance):,}")
-    a4.metric("موظفون لهم تقييمات مسجلة", f"{len(eval_ids):,}")
-
-    st.markdown("#### الحوكمة والمتابعة الإدارية")
-    g1, g2, g3, g4 = st.columns(4, gap="medium")
-    g1.metric("موافقات بانتظار إجراء المستخدم", f"{int(pending_approvals or 0):,}")
-    g2.metric("شكاوى مرضى قيد القرار", f"{len(pending_patient_complaints):,}")
-    g3.metric("شكاوى ومقترحات الموظفين", f"{len(staff_feedback_items):,}")
-    g4.metric("اللوائح النشطة", f"{len(active_regulations):,}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("إجمالي الموظفين النشطين", len(active_emps))
+    c2.metric("في إجازة اليوم", len(on_leave_today))
+    c3.metric("سلف مستحقة للشهر", f"{round_half_up_2(total_adv_due):,.2f} ج")
+    c4.metric("موظفون لديهم تأخيرات الشهر", len(late_by_emp))
 
     st.divider()
-    left, right = st.columns([1.1, 1], gap="large")
 
-    with left:
-        with st.container(border=True):
-            st.markdown("#### توزيع الموظفين على الفروع")
-            dept_counts: Dict[str, int] = {}
-            for emp in active_emps:
-                dept = dept_names.get(str(emp.get("department_id") or ""), "غير محدد") or "غير محدد"
-                dept_counts[dept] = dept_counts.get(dept, 0) + 1
-            if dept_counts:
-                dept_df = pd.DataFrame(
-                    [{"الفرع": name, "عدد الموظفين": count} for name, count in sorted(dept_counts.items(), key=lambda item: item[1], reverse=True)]
-                ).set_index("الفرع")
-                st.bar_chart(dept_df, use_container_width=True)
-            else:
-                st.info("لا توجد بيانات فروع لعرضها.")
+    col_left, col_right = st.columns(2)
 
-    with right:
-        with st.container(border=True):
-            st.markdown("#### الموظفون في إجازة اليوم")
-            if on_leave_today:
-                leave_today_table = []
-                for lr in on_leave_today:
-                    emp_obj = emp_by_id.get(str(lr.get("employee_id") or ""), {})
-                    leave_today_table.append({
-                        "الموظف": lr.get("employee_name") or emp_obj.get("name_ar", ""),
-                        "نوع الإجازة": lr.get("type_name") or lr.get("type_code", ""),
-                        "الفرع": dept_names.get(str(lr.get("department_id") or emp_obj.get("department_id") or ""), "—"),
-                        "حتى تاريخ": str(lr.get("end_date") or "")[:10],
-                    })
-                st.dataframe(leave_today_table, use_container_width=True, hide_index=True)
-            else:
-                st.success("لا يوجد موظفون في إجازة معتمدة اليوم.")
+    with col_left:
+        st.markdown("#### 🌴 الموظفون في إجازة اليوم ومواقعهم")
+        if on_leave_today:
+            leave_today_table = []
+            for lr in on_leave_today:
+                emp_obj = emp_by_id.get(str(lr.get("employee_id") or ""), {})
+                leave_today_table.append({
+                    "إلى تاريخ": str(lr.get("end_date") or "")[:10],
+                    "الفرع": dept_names.get(str(lr.get("department_id") or emp_obj.get("department_id") or ""), "—"),
+                    "نوع الإجازة": lr.get("type_name") or lr.get("type_code", ""),
+                    "الموظف": lr.get("employee_name") or emp_obj.get("name_ar", ""),
+                })
+            st.dataframe(leave_today_table, use_container_width=True, hide_index=True)
+        else:
+            st.success("لا يوجد موظفون في إجازة معتمدة اليوم.")
 
-    bottom_left, bottom_right = st.columns(2, gap="large")
-    with bottom_left:
-        with st.container(border=True):
-            st.markdown("#### أعلى الموظفين تأخيراً خلال الشهر")
-            if late_by_emp:
-                sorted_late = sorted(late_by_emp.values(), key=lambda x: x["إجمالي دقائق التأخير"], reverse=True)[:10]
-                st.dataframe(sorted_late, use_container_width=True, hide_index=True)
-            else:
-                st.success("لا توجد تأخيرات مسجلة خلال الشهر الحالي.")
-
-    with bottom_right:
-        with st.container(border=True):
-            st.markdown("#### ملخص حالة دورة المرتبات")
-            if current_payroll_rows:
-                payroll_summary = [{
-                    "المؤشر": "عدد الموظفين المؤرشف لهم",
-                    "القيمة": payroll_employee_count,
-                }, {
-                    "المؤشر": "إجمالي صافي المرتبات المؤرشفة",
-                    "القيمة": f"{payroll_net_total:,.2f} جنيه",
-                }, {
-                    "المؤشر": "دورة المرتبات",
-                    "القيمة": current_ym,
-                }]
-                st.dataframe(payroll_summary, use_container_width=True, hide_index=True)
-            else:
-                st.info("لا يوجد أرشيف مرتبات محفوظ لهذه الدورة حتى الآن. الأرقام المعروضة لا تمثل مسيرًا محسوبًا غير محفوظ.")
-
-    # The following figures intentionally describe only records currently stored in the database.
-    st.caption("تنبيه: مؤشرات الرواتب تعتمد على المسيرات المحفوظة فقط، ولا تنفّذ أي حساب أو اعتماد أو تعديل تلقائي.")
+    with col_right:
+        st.markdown("#### ⏱️ رادار أكثر الموظفين تأخيراً (الشهر الحالي)")
+        if late_by_emp:
+            sorted_late = sorted(
+                late_by_emp.values(),
+                key=lambda x: x["إجمالي دقائق التأخير"],
+                reverse=True,
+            )[:10]
+            st.dataframe(sorted_late, use_container_width=True, hide_index=True)
+        else:
+            st.success("لا توجد تأخيرات مسجلة خلال الشهر الحالي.")
 
 
 # =====================================================================
@@ -2434,13 +2314,7 @@ def render_attendance_and_payroll(
                 "التاريخ": d_disp,
             })
 
-        df_my_sheet = pd.DataFrame(
-            sheet_rows,
-            columns=[
-                "التاريخ", "الحالة / الإجازة", "دخول", "انصراف",
-                "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف",
-            ],
-        )
+        df_my_sheet = pd.DataFrame(sheet_rows)
 
         def _style_my_sheet(row: pd.Series) -> List[str]:
             st_txt = str(row.get("الحالة / الإجازة") or "")
@@ -2640,13 +2514,7 @@ def render_attendance_and_payroll(
                     "التاريخ": d_disp,
                 })
 
-            df_man_seed = pd.DataFrame(
-                grid_seed,
-                columns=[
-                    "التاريخ", "الحالة / الإجازة", "دخول", "انصراف",
-                    "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف",
-                ],
-            )
+            df_man_seed = pd.DataFrame(grid_seed)
 
             def _style_man_grid(row: pd.Series) -> List[str]:
                 st_val = str(row.get("الحالة / الإجازة") or "")
