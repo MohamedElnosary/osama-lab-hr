@@ -91,10 +91,10 @@ def _dept_map(departments: List[Dict[str, Any]]) -> Dict[str, str]:
 def _emp_identifiers(emp: Dict[str, Any]) -> set:
     ids = set()
     if emp.get("id"):
-        ids.add(str(emp["id"]))
+        ids.add(str(emp["id"]).strip())
     if emp.get("team_user_id"):
-        ids.add(str(emp["team_user_id"]))
-    return ids
+        ids.add(str(emp["team_user_id"]).strip())
+    return {x for x in ids if x}
 
 
 def _calculate_work_hours(start_t: time, end_t: time) -> float:
@@ -527,11 +527,13 @@ def _filter_visible_advances(
         return [
             adv for adv in advances
             if str(adv.get("employee_id") or "") in allowed_ids
+            or str(adv.get("created_by") or "") in my_ids
         ]
 
     return [
         adv for adv in advances
         if str(adv.get("employee_id") or "") in my_ids
+        or str(adv.get("created_by") or "") in my_ids
     ]
 
 
@@ -624,39 +626,51 @@ def get_pending_items_bundle(
             elif etype == "penalty" and perms.get("approve_penalties"):
                 pending_pr.append(pr)
 
-    # موافقات السلف: موظف -> مدير مباشر (إن وُجد وكان غير المدير العام) -> مدير عام
+    # موافقات السلف (السينيور غير معني نهائياً):
+    # - إذا أنشأ المدير المباشر سلفة لموظف تحته -> يذهب للمدير العام مباشرة في حالة pending
+    # - إذا قدم الموظف نفسه السلفة وكان له مدير مباشر -> يذهب للمدير المباشر أولاً في حالة pending، ثم للمدير العام بعد موافقة المدير المباشر (manager_approved)
+    # - إذا لم يكن هناك مدير مباشر للموظف -> يذهب للمدير العام مباشرة في حالة pending
     pending_adv: List[Dict[str, Any]] = []
-    if perms.get("approve_advances") and user_role in ("manager", "general_manager"):
+    if user_role in ("manager", "general_manager"):
         for adv in advances:
             st_val = (adv.get("status") or "").strip().lower()
-            if st_val in ("rejected", "cancelled", "settled", "gm_approved"):
+            if st_val in ("rejected", "cancelled", "cancelled_by_employee", "settled", "gm_approved"):
                 continue
 
             req_emp_id = str(adv.get("employee_id") or "").strip()
             req_emp_obj = emp_by_any_id.get(req_emp_id, {})
-            req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
-            req_role = str(req_emp_obj.get("role") or "employee").strip().lower()
+            req_emp_ids = _emp_identifiers(req_emp_obj) if req_emp_obj else ({req_emp_id} if req_emp_id else set())
 
+            created_by_str = str(adv.get("created_by") or "").strip()
+            created_by_emp = emp_by_any_id.get(created_by_str, {})
+            created_by_role = str(created_by_emp.get("role") or "").strip().lower()
+
+            created_by_manager_for_sub = (
+                created_by_role == "manager"
+                and bool(created_by_str)
+                and created_by_str not in req_emp_ids
+            )
+
+            req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
             mgr_emp_obj = emp_by_any_id.get(req_mgr_id, {}) if req_mgr_id else {}
+            mgr_ids = _emp_identifiers(mgr_emp_obj) if mgr_emp_obj else ({req_mgr_id} if req_mgr_id else set())
             mgr_role = str(mgr_emp_obj.get("role") or "").strip().lower()
 
-            has_separate_direct_mgr = (
-                bool(req_mgr_id)
-                and req_role != "manager"
+            has_direct_mgr_step = (
+                not created_by_manager_for_sub
+                and bool(mgr_ids)
                 and mgr_role != "general_manager"
+                and not (req_emp_ids & mgr_ids)
             )
 
             if st_val == "pending":
-                if has_separate_direct_mgr:
-                    # يظهر للمدير المباشر فقط أولاً (ولا يظهر للمدير العام قبل موافقة المدير المباشر)
-                    if user_role == "manager" and req_mgr_id in user_ids:
+                if has_direct_mgr_step:
+                    if user_role == "manager" and (user_ids & mgr_ids):
                         pending_adv.append(adv)
                 else:
-                    # إذا لم يكن هناك مدير مباشر منفصل (أو كان المدير المباشر هو المدير العام أو مقدم الطلب مدير مباشر)، يذهب للمدير العام مباشرة
                     if user_role == "general_manager":
                         pending_adv.append(adv)
             elif st_val == "manager_approved":
-                # بعد موافقة المدير المباشر ينتقل للمدير العام
                 if user_role == "general_manager":
                     pending_adv.append(adv)
 
@@ -774,7 +788,7 @@ def render_dashboard(
     dept_names = _dept_map(departments)
     today = date.today()
     today_iso = today.isoformat()
-    current_ym = today.strftime("%Y-%m")
+    current_ym = get_payroll_cycle_key_for_date(today)
 
     on_leave_today = []
     for lr in leave_requests:
@@ -794,7 +808,7 @@ def render_dashboard(
     late_by_emp: Dict[str, Dict[str, Any]] = {}
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
     for att in attendance_logs:
-        if str(att.get("work_date") or "")[:7] != current_ym:
+        if str(att.get("work_date") or "")[:7] != today.strftime("%Y-%m"):
             continue
         lm = int(att.get("late_minutes") or 0)
         if lm > 0:
@@ -1055,7 +1069,7 @@ def render_approvals_inbox(
                         st.rerun()
 
     if bundle["advances"]:
-        st.markdown("#### 💳 موافقات السلف (مدير مباشر -> مدير عام)")
+        st.markdown("#### 💳 موافقات السلف")
         for adv in bundle["advances"]:
             emp_o = emp_by_id.get(str(adv.get("employee_id") or ""), {})
             st_val = (adv.get("status") or "").strip().lower()
@@ -1065,7 +1079,7 @@ def render_approvals_inbox(
                     if adv.get("repayment_mode") == "single_month"
                     else f"تقسيط على {adv.get('installments_count')} شهر"
                 )
-                stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" else "في انتظار اعتماد المدير العام"
+                stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" and user_role == "manager" else "في انتظار اعتماد المدير العام"
                 st.write(
                     f"**{emp_o.get('name_ar', '')}** — الإجمالي: `{adv.get('total_amount')} ج` | "
                     f"النظام: `{mode_ar}` (قسط `{adv.get('monthly_installment')} ج`) | "
@@ -1100,7 +1114,7 @@ def render_approvals_inbox(
                                 "advances",
                                 "gm_approved_advance",
                                 "اعتماد",
-                                f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')}",
+                                f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')} (إشعار للموظف بالاعتماد)",
                                 by_name=current_user.get("name_ar", ""),
                                 by_user_id=user_id,
                             )
@@ -1207,6 +1221,7 @@ def render_leaves_module(
     perms = get_effective_permissions(current_user)
     dept_names = _dept_map(departments)
     user_id = str(current_user.get("id"))
+    my_ids = _emp_identifiers(current_user)
     user_team_id = str(current_user.get("team_user_id") or "")
     user_role = (current_user.get("role") or "employee").lower()
 
@@ -1410,6 +1425,43 @@ def render_leaves_module(
                 st.dataframe(filtered_table, use_container_width=True, hide_index=True)
             else:
                 st.info("لا توجد نتائج مطابقة للفلاتر المختارة.")
+
+            # إمكانية إلغاء طلب الإجازة من قِبل صاحب الطلب طالما لم يتم اعتماده من الأعلى
+            cancellable_leaves = [
+                lr for lr in visible_requests
+                if (
+                    str(lr.get("employee_id") or "") in my_ids
+                    or str(lr.get("employee_user_id") or "") in my_ids
+                    or str(lr.get("created_by") or "") in my_ids
+                )
+                and str(lr.get("status") or "").strip().lower() in (
+                    "pending",
+                    "pending_backup",
+                    "pending_senior",
+                    "pending_manager",
+                )
+            ]
+            if cancellable_leaves:
+                st.divider()
+                st.markdown("##### إلغاء طلبات الإجازة المعلقة (قبل موافقة الأعلى)")
+                for lr in cancellable_leaves:
+                    lc1, lc2 = st.columns([4.0, 1.5])
+                    lc1.write(
+                        f"**{lr.get('type_name')}** — من `{str(lr.get('start_date'))[:10]}` إلى `{str(lr.get('end_date'))[:10]}` "
+                        f"(`{lr.get('days')} يوم`) | الحالة: `{lr.get('status')}`"
+                    )
+                    if lc2.button("❌ إلغاء الطلب", key=f"cancel_lr_btn_{lr['id']}"):
+                        update_record("leave_requests", lr["id"], {"status": "cancelled_by_employee"})
+                        write_audit_log(
+                            "leave_requests",
+                            "cancel_leave",
+                            "إلغاء",
+                            f"إلغاء طلب إجازة ({lr.get('type_name')}) بواسطة {current_user.get('name_ar')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.success("✅ تم إلغاء طلب الإجازة.")
+                        st.rerun()
         else:
             st.info("لا توجد طلبات إجازات ضمن نطاق صلاحياتك حالياً.")
 
@@ -1516,6 +1568,7 @@ def render_penalties_rewards_advances(
     st.markdown("### 💰 الجزاءات والمكافآت والسلف")
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
+    my_ids = _emp_identifiers(current_user)
     user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
@@ -1781,6 +1834,19 @@ def render_penalties_rewards_advances(
         month_summ = get_employee_monthly_advances_summary(inspected_emp_id, track_ym, advances)
         st.metric(f"مستحق السلف لشهر {track_ym} ({inspected_emp_name})", f"{round_half_up_2(month_summ['total_due']):,.2f} ج")
 
+        # إشعارات السلف المعتمدة للموظف
+        approved_my_advs = [
+            a for a in advances
+            if str(a.get("employee_id") or "") in my_ids
+            and str(a.get("status") or "").strip().lower() == "gm_approved"
+        ]
+        if approved_my_advs:
+            for a_item in approved_my_advs:
+                st.success(
+                    f"🔔 إشعار سلفة معتمدة: تم اعتماد سلفة بقيمة **{float(a_item.get('total_amount') or 0):,.2f} ج** "
+                    f"(بداية الخصم: `{a_item.get('start_payroll_month')}`)."
+                )
+
         if month_summ["items"]:
             st.dataframe(
                 [
@@ -1807,6 +1873,34 @@ def render_penalties_rewards_advances(
         else:
             st.success("لا توجد أقساط سلف متبقية.")
 
+        # إلغاء السلفة من قِبل الموظف طالما لم يوافق عليها الأعلى منه بعد (status == "pending")
+        my_cancellable_advs = [
+            a for a in advances
+            if str(a.get("employee_id") or "") in my_ids
+            and str(a.get("created_by") or "") in my_ids
+            and str(a.get("status") or "").strip().lower() == "pending"
+        ]
+        if my_cancellable_advs:
+            st.divider()
+            st.markdown("##### إلغاء طلبات السلفة المعلقة (قبل موافقة الأعلى)")
+            for idx_ca, a_can in enumerate(my_cancellable_advs):
+                ac1, ac2 = st.columns([4.0, 1.5])
+                ac1.write(
+                    f"سلفة بقيمة **`{a_can.get('total_amount')} ج`** | بداية الخصم: `{a_can.get('start_payroll_month')}` | الحالة: `{a_can.get('status')}`"
+                )
+                if ac2.button("❌ إلغاء السلفة", key=f"cancel_my_adv_{a_can.get('id') or idx_ca}_{idx_ca}"):
+                    update_record("advances", a_can["id"], {"status": "cancelled_by_employee"})
+                    write_audit_log(
+                        "advances",
+                        "cancel_advance",
+                        "إلغاء",
+                        f"إلغاء طلب سلفة بقيمة {a_can.get('total_amount')} ج بواسطة {current_user.get('name_ar')}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تم إلغاء طلب السلفة.")
+                    st.rerun()
+
         st.divider()
         st.markdown("#### سجل السلف وحالاتها")
         if visible_advances:
@@ -1829,6 +1923,92 @@ def render_penalties_rewards_advances(
             )
         else:
             st.info("لا توجد طلبات سلف مسجلة ضمن نطاق صلاحياتك حالياً.")
+
+        # صلاحية المدير العام وحدها لتعديل أو حذف أي سلفة
+        if user_role == "general_manager" and advances:
+            st.divider()
+            st.markdown("#### 🛠️ إدارة السلف (تعديل أو حذف — صلاحية المدير العام فقط)")
+            gm_adv_map: Dict[str, Dict[str, Any]] = {}
+            for idx_ga, ga in enumerate(advances):
+                e_ga = emp_by_id.get(str(ga.get("employee_id") or ""), {})
+                lbl_ga = (
+                    f"{e_ga.get('name_ar') or ga.get('employee_id')} | "
+                    f"إجمالي: {ga.get('total_amount')} ج | متبقي: {ga.get('remaining_amount')} ج | "
+                    f"بداية: {ga.get('start_payroll_month')} | حالة: {ga.get('status')} (#{idx_ga + 1})"
+                )
+                gm_adv_map[lbl_ga] = ga
+
+            sel_gm_adv_lbl = st.selectbox("اختر السلفة للتعديل أو الحذف", list(gm_adv_map.keys()), key="gm_edit_del_adv_sel")
+            picked_ga = gm_adv_map[sel_gm_adv_lbl]
+
+            with st.form("gm_edit_advance_form"):
+                ge1, ge2, ge3, ge4 = st.columns(4)
+                with ge1:
+                    ed_tot = st.number_input("الإجمالي (ج)", min_value=0.0, value=float(picked_ga.get("total_amount") or 0), step=50.0)
+                with ge2:
+                    ed_rem = st.number_input("المتبقي (ج)", min_value=0.0, value=float(picked_ga.get("remaining_amount") or 0), step=50.0)
+                with ge3:
+                    ed_start_m = st.text_input("شهر بداية الخصم", value=str(picked_ga.get("start_payroll_month") or cur_cycle_ym))
+                with ge4:
+                    st_choices = ["pending", "manager_approved", "gm_approved", "settled", "rejected", "cancelled_by_employee"]
+                    cur_st_ga = str(picked_ga.get("status") or "pending").strip().lower()
+                    st_idx_ga = st_choices.index(cur_st_ga) if cur_st_ga in st_choices else 0
+                    ed_status_ga = st.selectbox("الحالة", st_choices, index=st_idx_ga)
+
+                ge5, ge6 = st.columns(2)
+                with ge5:
+                    ed_mode_ga = st.selectbox(
+                        "نظام السداد",
+                        ["single_month", "installments_count"],
+                        index=0 if str(picked_ga.get("repayment_mode") or "single_month") == "single_month" else 1,
+                    )
+                with ge6:
+                    ed_cnt_ga = st.number_input("عدد الشهور", min_value=1, max_value=36, value=max(1, int(picked_ga.get("installments_count") or 1)), step=1)
+
+                ed_reason_ga = st.text_input("السبب", value=str(picked_ga.get("reason") or ""))
+
+                b_col_save, b_col_del = st.columns([1.5, 1.5])
+                with b_col_save:
+                    save_ga_btn = st.form_submit_button("💾 حفظ تعديل السلفة", type="primary")
+                with b_col_del:
+                    del_ga_btn = st.form_submit_button("🗑️ حذف السلفة نهائياً")
+
+                if save_ga_btn:
+                    recalc = calculate_advance_schedule(float(ed_tot), ed_mode_ga, int(ed_cnt_ga), 0.0)
+                    update_record("advances", picked_ga["id"], {
+                        "total_amount": float(ed_tot),
+                        "remaining_amount": float(ed_rem),
+                        "start_payroll_month": str(ed_start_m).strip()[:7],
+                        "status": ed_status_ga,
+                        "repayment_mode": ed_mode_ga,
+                        "installments_count": int(recalc["installments_count"]),
+                        "monthly_installment": float(recalc["monthly_installment"]),
+                        "last_installment_amount": float(recalc["last_installment_amount"]),
+                        "reason": ed_reason_ga.strip(),
+                    })
+                    write_audit_log(
+                        "advances",
+                        "gm_update_advance",
+                        "تعديل",
+                        f"تعديل سلفة بواسطة المدير العام (إجمالي: {ed_tot} ج، متبقي: {ed_rem} ج، حالة: {ed_status_ga})",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تم تعديل السلفة بنجاح.")
+                    st.rerun()
+
+                if del_ga_btn:
+                    delete_record("advances", picked_ga["id"])
+                    write_audit_log(
+                        "advances",
+                        "gm_delete_advance",
+                        "حذف",
+                        f"حذف سلفة بواسطة المدير العام (إجمالي: {picked_ga.get('total_amount')} ج)",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تم حذف السلفة نهائياً.")
+                    st.rerun()
     t_idx += 1
 
     if can_view_hr_settle and t_idx < len(tabs):
