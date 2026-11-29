@@ -1316,6 +1316,33 @@ def render_approvals_inbox(
 # =====================================================================
 # 3. منظومة الإجازات والأرصدة
 # =====================================================================
+def _render_centered_html_table(rows: List[Dict[str, Any]], columns_rtl: List[str]) -> None:
+    if not rows:
+        return
+    th_html = "".join(f"<th>{col}</th>" for col in columns_rtl)
+    body_html: List[str] = []
+    for r in rows:
+        tds = []
+        for col in columns_rtl:
+            val = r.get(col)
+            disp = "—" if val is None or val == "" else str(val)
+            tds.append(f"<td>{disp}</td>")
+        body_html.append(f"<tr>{''.join(tds)}</tr>")
+
+    tbl_html = (
+        "<style>"
+        ".lv-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:8px 0 14px 0;}"
+        ".lv-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:8px;overflow:hidden;}"
+        ".lv-tbl th{background:#dbeafe;color:#0f172a;font-weight:800 !important;font-size:14px !important;padding:10px 8px;border:1px solid #cbd5e1;text-align:center !important;white-space:nowrap;}"
+        ".lv-tbl td{padding:9px 8px;border:1px solid #e2e8f0;font-size:14px !important;font-weight:600;color:#0f172a;text-align:center !important;white-space:nowrap;}"
+        ".lv-tbl tbody tr:nth-child(even) td{background:#f8fafc;}"
+        ".lv-tbl tbody tr:hover td{background:#eff6ff;}"
+        "</style>"
+        f"<div class='lv-tbl-wrap'><table class='lv-tbl'><thead><tr>{th_html}</tr></thead><tbody>{''.join(body_html)}</tbody></table></div>"
+    )
+    st.markdown(tbl_html, unsafe_allow_html=True)
+
+
 def render_leaves_module(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -1326,7 +1353,6 @@ def render_leaves_module(
     org_settings: Dict[str, Any],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 🗓️ نظام الإجازات والأرصدة")
     perms = get_effective_permissions(current_user)
     dept_names = _dept_map(departments)
     user_id = str(current_user.get("id"))
@@ -1357,36 +1383,130 @@ def render_leaves_module(
         ("bal", "⚖️ الرصيد"),
     ]
     if can_manage_all_balances:
-        tab_defs.append(("all_bal", "⚖️ أرصدة جميع الموظفين والتجديد"))
+        tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
 
-    active_sub = _render_button_tabs(tab_defs, "leaves_active_sub_btn")
+    st.markdown(
+        """
+        <style>
+            .leaves-subtabs-box [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                justify-content: center !important;
+                align-items: center !important;
+                margin: 6px auto 14px auto !important;
+            }
+            .leaves-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .leaves-subtabs-box .stButton > button {
+                font-weight: 800 !important;
+                font-size: 14.5px !important;
+                padding: 0.36rem 0.78rem !important;
+                min-height: 38px !important;
+            }
+            .lv-center-heading {
+                font-size: 17px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 12px 0 !important;
+            }
+            .lv-field-label-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 6px 0 4px 0 !important;
+            }
+            .lv-narrow-form-wrap {
+                max-width: 560px !important;
+                margin: 0 auto !important;
+            }
+            .lv-narrow-form-wrap input,
+            .lv-narrow-form-wrap select,
+            .lv-narrow-form-wrap textarea,
+            .lv-narrow-form-wrap [data-baseweb="select"] > div,
+            .lv-narrow-form-wrap [data-testid="stDateInput"] input {
+                text-align: center !important;
+                font-weight: 700 !important;
+            }
+            .lv-stat-pill-btn button {
+                width: 100% !important;
+                min-height: 76px !important;
+                border-radius: 12px !important;
+                border: 1.5px solid #93c5fd !important;
+                background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%) !important;
+                color: #0f172a !important;
+                font-weight: 800 !important;
+                font-size: 15px !important;
+                line-height: 1.5 !important;
+                box-shadow: 0 2px 6px rgba(15, 76, 92, 0.06) !important;
+                pointer-events: none !important;
+            }
+            .lv-stat-pill-btn button p {
+                text-align: center !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
+    valid_keys = [k for k, _ in tab_defs]
+    if st.session_state.get("leaves_active_sub_btn") not in valid_keys:
+        st.session_state["leaves_active_sub_btn"] = valid_keys[0]
+
+    st.markdown('<div class="leaves-subtabs-box">', unsafe_allow_html=True)
+    sub_cols = st.columns(len(tab_defs))
+    for idx_t, (t_key, t_lbl) in enumerate(tab_defs):
+        is_sel = st.session_state["leaves_active_sub_btn"] == t_key
+        with sub_cols[idx_t]:
+            if st.button(
+                t_lbl,
+                key=f"leaves_sub_btn_{t_key}",
+                type="primary" if is_sel else "secondary",
+            ):
+                # عند الانتقال لأي تبويب آخر يُغلق نموذج تقديم الإجازة تلقائياً
+                st.session_state["leaves_active_sub_btn"] = t_key
+                st.session_state["show_leave_create_modal"] = (t_key == "create")
+                st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    active_sub = str(st.session_state.get("leaves_active_sub_btn") or "create")
     if active_sub == "create":
         st.session_state["show_leave_create_modal"] = True
+    else:
+        st.session_state["show_leave_create_modal"] = False
 
-    if st.session_state.get("show_leave_create_modal"):
+    if active_sub == "create" and st.session_state.get("show_leave_create_modal"):
         active_types = [lt for lt in leave_types if lt.get("active", True)]
         with st.container(border=True):
-            m_head1, m_head2 = st.columns([4.5, 1.2])
-            m_head1.markdown("#### ✍️ نافذة تقديم طلب إجازة (تُغلق تلقائياً بعد الإرسال)")
-            if m_head2.button("✖ إغلاق", key="close_leave_modal_btn"):
-                st.session_state["show_leave_create_modal"] = False
-                st.session_state["leaves_active_sub_btn"] = "log"
-                st.rerun()
+            st.markdown('<div class="lv-center-heading">طلب إجازة</div>', unsafe_allow_html=True)
 
             if not active_types:
                 st.warning("لا توجد أنواع إجازات مفعّلة حالياً.")
             else:
+                st.markdown('<div class="lv-narrow-form-wrap">', unsafe_allow_html=True)
                 type_labels = {f"{lt.get('name_ar')} ({lt.get('code')})": lt for lt in active_types}
-                selected_label = st.selectbox("نوع الإجازة", list(type_labels.keys()), key="leave_type_select")
-                chosen_type = type_labels[selected_label]
 
-                st.caption(
-                    f"القواعد: تنبيه مسبق {chosen_type.get('notice_days', 0)} يوم / {chosen_type.get('notice_hours', 0)} ساعة | "
-                    f"حد أقصى للطلب: {chosen_type.get('max_days_per_request') or 'مفتوح'} | "
-                    f"حد أقصى شهري: {chosen_type.get('max_days_per_month') or 'مفتوح'} | "
-                    f"تفعيل الرصيد بعد: {chosen_type.get('min_tenure_days', 30)} يوم من التعيين"
+                st.markdown('<div class="lv-field-label-center">نوع الإجازة</div>', unsafe_allow_html=True)
+                selected_label = st.selectbox(
+                    "نوع الإجازة",
+                    list(type_labels.keys()),
+                    key="leave_type_select",
+                    label_visibility="collapsed",
                 )
+                chosen_type = type_labels[selected_label]
 
                 if "lr_start_date_input" not in st.session_state:
                     st.session_state["lr_start_date_input"] = date.today()
@@ -1397,27 +1517,33 @@ def render_leaves_module(
 
                 d_col1, d_col2, d_col3 = st.columns(3)
                 with d_col1:
+                    st.markdown('<div class="lv-field-label-center">تاريخ البداية</div>', unsafe_allow_html=True)
                     start_dt = st.date_input(
                         "تاريخ البداية",
                         key="lr_start_date_input",
                         on_change=_sync_leave_days_state,
+                        label_visibility="collapsed",
                     )
                 with d_col2:
+                    st.markdown('<div class="lv-field-label-center">تاريخ النهاية</div>', unsafe_allow_html=True)
                     end_dt = st.date_input(
                         "تاريخ النهاية",
                         key="lr_end_date_input",
                         on_change=_sync_leave_days_state,
+                        label_visibility="collapsed",
                     )
 
                 _sync_leave_days_state()
                 days_int = int(st.session_state.get("calculated_leave_days", 0))
 
                 with d_col3:
+                    st.markdown('<div class="lv-field-label-center">عدد أيام الإجازة</div>', unsafe_allow_html=True)
                     st.text_input(
                         "عدد أيام الإجازة",
                         value=str(days_int),
                         disabled=True,
                         key=f"lr_days_box_{days_int}",
+                        label_visibility="collapsed",
                     )
 
                 backup_choices: Dict[str, Any] = {"بدون بديل (اختياري)": None}
@@ -1430,14 +1556,32 @@ def render_leaves_module(
                     backup_choices[b_lbl] = e
 
                 with st.form("submit_leave_form", clear_on_submit=False):
-                    backup_lbl = st.selectbox("البديل", list(backup_choices.keys()), key="lr_backup_emp_box")
-                    reason_val = st.text_area("السبب / ملاحظات", placeholder="اكتب السبب (مطلوب للإجازة المرضية أو التوضيح)")
+                    st.markdown('<div class="lv-field-label-center">البديل</div>', unsafe_allow_html=True)
+                    backup_lbl = st.selectbox(
+                        "البديل",
+                        list(backup_choices.keys()),
+                        key="lr_backup_emp_box",
+                        label_visibility="collapsed",
+                    )
+
+                    st.markdown('<div class="lv-field-label-center">السبب / ملاحظات</div>', unsafe_allow_html=True)
+                    reason_val = st.text_area(
+                        "السبب / ملاحظات",
+                        placeholder="اكتب السبب (مطلوب للإجازة المرضية أو التوضيح)",
+                        label_visibility="collapsed",
+                    )
+
+                    st.markdown('<div class="lv-field-label-center">إرفاق تقرير / مستند</div>', unsafe_allow_html=True)
                     uploaded_file = st.file_uploader(
                         "إرفاق تقرير / مستند (مطلوب للتقرير المرضي)",
                         type=["pdf", "jpg", "jpeg", "png"],
+                        label_visibility="collapsed",
                     )
 
-                    submitted = st.form_submit_button("إرسال طلب الإجازة", type="primary")
+                    _, btn_mid, _ = st.columns([1.0, 2.0, 1.0])
+                    with btn_mid:
+                        submitted = st.form_submit_button("إرسال طلب الإجازة", type="primary", use_container_width=True)
+
                     if submitted:
                         _sync_leave_days_state()
                         final_days = float(st.session_state.get("calculated_leave_days", 0))
@@ -1503,12 +1647,25 @@ def render_leaves_module(
                             )
                             st.session_state["show_leave_create_modal"] = False
                             st.session_state["leaves_active_sub_btn"] = "log"
-                            st.success("✅ تم إرسال طلب الإجازة بنجاح وإغلاق نافذة الإدخال.")
+                            st.success("✅ تم إرسال طلب الإجازة بنجاح.")
                             st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
 
     if active_sub == "log":
         visible_requests = _filter_visible_leave_requests(current_user, employees, leave_requests)
         if visible_requests:
+            # الترتيب من اليمين إلى اليسار بحيث تكون "الموافقة / الحالة" في أقصى اليسار
+            log_cols_rtl = [
+                "الموظف",
+                "الفرع",
+                "البديل",
+                "نوع الإجازة",
+                "من",
+                "إلى",
+                "الأيام",
+                "السبب",
+                "الموافقة",
+            ]
             enriched_rows = []
             for lr in visible_requests:
                 branch_label = dept_names.get(str(lr.get("department_id") or ""), "بدون فرع")
@@ -1518,39 +1675,39 @@ def render_leaves_module(
                 s_p = parse_date_safe(lr.get("start_date"))
                 e_p = parse_date_safe(lr.get("end_date"))
                 enriched_rows.append({
-                    "السبب": lr.get("reason") or "—",
-                    "الحالة": status_label,
-                    "الأيام": lr.get("days"),
-                    "إلى": e_p.strftime("%d/%m/%Y") if e_p else str(lr.get("end_date") or "")[:10],
-                    "من": s_p.strftime("%d/%m/%Y") if s_p else str(lr.get("start_date") or "")[:10],
-                    "نوع الإجازة": type_label,
-                    "البديل": lr.get("backup_employee_name") or "—",
-                    "الفرع": branch_label,
                     "الموظف": emp_label,
+                    "الفرع": branch_label,
+                    "البديل": lr.get("backup_employee_name") or "—",
+                    "نوع الإجازة": type_label,
+                    "من": s_p.strftime("%d/%m/%Y") if s_p else str(lr.get("start_date") or "")[:10],
+                    "إلى": e_p.strftime("%d/%m/%Y") if e_p else str(lr.get("end_date") or "")[:10],
+                    "الأيام": lr.get("days"),
+                    "السبب": lr.get("reason") or "—",
+                    "الموافقة": status_label,
                 })
 
             f1, f2, f3, f4 = st.columns(4)
             emp_filter_opts = ["الكل"] + sorted({r["الموظف"] for r in enriched_rows})
             branch_filter_opts = ["الكل"] + sorted({r["الفرع"] for r in enriched_rows})
             type_filter_opts = ["الكل"] + sorted({r["نوع الإجازة"] for r in enriched_rows})
-            status_filter_opts = ["الكل"] + sorted({r["الحالة"] for r in enriched_rows})
+            status_filter_opts = ["الكل"] + sorted({r["الموافقة"] for r in enriched_rows})
 
             sel_emp_f = f1.selectbox("فلتر باسم الموظف", emp_filter_opts, key="lf_emp")
             sel_branch_f = f2.selectbox("فلتر باسم الفرع", branch_filter_opts, key="lf_branch")
             sel_type_f = f3.selectbox("فلتر بنوع الإجازة", type_filter_opts, key="lf_type")
-            sel_status_f = f4.selectbox("فلتر بالحالة", status_filter_opts, key="lf_status")
+            sel_status_f = f4.selectbox("فلتر بالموافقة", status_filter_opts, key="lf_status")
 
             filtered_table = [
                 r for r in enriched_rows
                 if (sel_emp_f == "الكل" or r["الموظف"] == sel_emp_f)
                 and (sel_branch_f == "الكل" or r["الفرع"] == sel_branch_f)
                 and (sel_type_f == "الكل" or r["نوع الإجازة"] == sel_type_f)
-                and (sel_status_f == "الكل" or r["الحالة"] == sel_status_f)
+                and (sel_status_f == "الكل" or r["الموافقة"] == sel_status_f)
             ]
 
             st.caption(f"عدد السجلات المعروضة: {len(filtered_table)} من {len(enriched_rows)}")
             if filtered_table:
-                st.dataframe(filtered_table, use_container_width=True, hide_index=True)
+                _render_centered_html_table(filtered_table, log_cols_rtl)
             else:
                 st.info("لا توجد نتائج مطابقة للفلاتر المختارة.")
 
@@ -1593,38 +1750,66 @@ def render_leaves_module(
             st.info("لا توجد طلبات إجازات ضمن نطاق صلاحياتك حالياً.")
 
     elif active_sub == "bal":
-        st.markdown("#### رصيد إجازاتي الحالي")
-        h_dt_obj = parse_date_safe(current_user.get("hire_date"))
-        st.caption(f"تاريخ التعيين: `{h_dt_obj.strftime('%d/%m/%Y') if h_dt_obj else 'غير محدد'}`")
-        r1, r2, r3 = st.columns(3)
-        r1.metric("الاعتيادي / السنوي المستحق", int(round(ann_total)))
-        r2.metric("المستخدم من الاعتيادي / السنوي", int(round(ann_used)))
-        r3.metric("المتبقي من الاعتيادي / السنوي", int(round(annual_rem)))
+        st.markdown('<div class="lv-center-heading">رصيد إجازاتي الحالي</div>', unsafe_allow_html=True)
 
-        c_r1, c_r2, c_r3 = st.columns(3)
-        c_r1.metric("العارضة المستحق", int(round(cas_total)))
-        c_r2.metric("المستخدم من العارضة", int(round(cas_used)))
-        c_r3.metric("المتبقي من العارضة", int(round(casual_rem)))
+        row1_cards = [
+            ("الاعتيادي / السنوي المستحق", int(round(ann_total))),
+            ("المستخدم من الاعتيادي / السنوي", int(round(ann_used))),
+            ("المتبقي من الاعتيادي / السنوي", int(round(annual_rem))),
+        ]
+        r1_cols = st.columns(3)
+        for idx_c, (c_title, c_val) in enumerate(row1_cards):
+            with r1_cols[idx_c]:
+                st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
+                st.button(f"{c_title}
+
+{c_val}", key=f"bal_pill_r1_{idx_c}", disabled=True)
+                st.markdown("</div>", unsafe_allow_html=True)
+
+        st.write("")
+        row2_cards = [
+            ("العارضة المستحق", int(round(cas_total))),
+            ("المستخدم من العارضة", int(round(cas_used))),
+            ("المتبقي من العارضة", int(round(casual_rem))),
+        ]
+        r2_cols = st.columns(3)
+        for idx_c2, (c_title2, c_val2) in enumerate(row2_cards):
+            with r2_cols[idx_c2]:
+                st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
+                st.button(f"{c_title2}
+
+{c_val2}", key=f"bal_pill_r2_{idx_c2}", disabled=True)
+                st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "all_bal" and can_manage_all_balances:
-        st.markdown("#### أرصدة جميع الموظفين، الاحتساب النسبي، وتجديد بداية السنة")
         admin_yr = str(org_settings.get("admin_year") or date.today().year)
         def_ann = float(org_settings.get("default_annual") or 15)
         def_cas = float(org_settings.get("default_casual") or 6)
 
-        c_r1, c_r2 = st.columns([2, 2])
+        c_r1, c_r2, c_r3 = st.columns([2.2, 1.4, 2.0])
         with c_r1:
             is_reset_mode = st.checkbox("تفعيل وضع (تصفير/تجديد بداية السنة للجميع بالتساوي)", value=False)
         with c_r2:
+            new_yr_bal_val = st.number_input(
+                "رصيد الإجازات للسنة الجديدة",
+                min_value=0.0,
+                max_value=90.0,
+                value=float(def_ann),
+                step=1.0,
+                key="new_year_leave_balance_inp",
+            )
+        with c_r3:
+            st.write("")
             if perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
-                if st.button("⚡ تحديث/توليد أرصدة جميع الموظفين", type="primary"):
+                if st.button("⚡ تحديث أرصدة الإجازات", type="primary"):
                     for emp in employees:
                         if (emp.get("status") or "active") != "active":
                             continue
+                        eff_ann_base = float(new_yr_bal_val) if is_reset_mode else def_ann
                         ann_ent, cas_ent, _ = calculate_prorated_leave_entitlement(
                             emp.get("hire_date"),
                             admin_year=admin_yr,
-                            annual_base=def_ann,
+                            annual_base=eff_ann_base,
                             casual_base=def_cas,
                             is_annual_reset=is_reset_mode,
                         )
@@ -1659,9 +1844,20 @@ def render_leaves_module(
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
-                    st.success("✅ تم تحديث أرصدة الموظفين بنجاح.")
+                    st.success("✅ تم تحديث أرصدة الإجازات بنجاح.")
                     st.rerun()
 
+        bal_cols_rtl = [
+            "الاسم",
+            "الرقم الوظيفي",
+            "تاريخ التعيين",
+            "اعتيادي/سنوي مستحق",
+            "مستخدم",
+            "متبقي",
+            "عارضة مستحق",
+            "مستخدم عارضة",
+            "متبقي عارضة",
+        ]
         bal_rows = []
         for emp in employees:
             b = bal_by_emp.get(str(emp.get("id"))) or bal_by_emp.get(str(emp.get("team_user_id") or "")) or {}
@@ -1671,17 +1867,17 @@ def render_leaves_module(
             cas_u = int(round(float(b.get("used_casual") or 0)))
             h_d = parse_date_safe(emp.get("hire_date"))
             bal_rows.append({
-                "متبقي عارضة": cas_t - cas_u,
-                "مستخدم عارضة": cas_u,
-                "عارضة مستحق": cas_t,
-                "متبقي": ann_t - ann_u,
-                "مستخدم": ann_u,
-                "اعتيادي/سنوي مستحق": ann_t,
-                "تاريخ التعيين": h_d.strftime("%d/%m/%Y") if h_d else str(emp.get("hire_date") or "")[:10],
-                "الرقم الوظيفي": emp.get("employee_no"),
                 "الاسم": emp.get("name_ar"),
+                "الرقم الوظيفي": emp.get("employee_no"),
+                "تاريخ التعيين": h_d.strftime("%d/%m/%Y") if h_d else str(emp.get("hire_date") or "")[:10],
+                "اعتيادي/سنوي مستحق": ann_t,
+                "مستخدم": ann_u,
+                "متبقي": ann_t - ann_u,
+                "عارضة مستحق": cas_t,
+                "مستخدم عارضة": cas_u,
+                "متبقي عارضة": cas_t - cas_u,
             })
-        st.dataframe(bal_rows, use_container_width=True, hide_index=True)
+        _render_centered_html_table(bal_rows, bal_cols_rtl)
 # =====================================================================
 # 4. الجزاءات والمكافآت والسلف
 # =====================================================================
