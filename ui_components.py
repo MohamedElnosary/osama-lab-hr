@@ -154,13 +154,6 @@ def _compute_attendance_breakdown(
     grace_late_minutes: int = 15,
     grace_early_minutes: int = 5,
 ) -> Dict[str, int]:
-    """
-    تفصيل الحضور والانصراف بعد خصم السماح المقرر من الإعدادات:
-    - تأخير دخول: صافي دقائق التأخير بعد خصم سماح الحضور.
-    - إضافي دخول: دقائق الحضور المبكر قبل بداية الدوام.
-    - انصراف مبكر: صافي دقائق الانصراف المبكر بعد خصم سماح الانصراف.
-    - إضافي الحضور والانصراف: دقائق العمل بعد نهاية الدوام.
-    """
     s_start_m = _to_minutes_from_any_time(rec.get("scheduled_start") or emp.get("work_start_time") or "09:00:00")
     if s_start_m is None:
         s_start_m = 9 * 60
@@ -214,7 +207,6 @@ def _compute_attendance_breakdown(
 
 
 def _normalize_time_text(raw_val: Any) -> Optional[str]:
-    """تنظيف وتحويل أي صيغة وقت مقبولة (مثل 9:00 أو 09:00 أو 09:00:00) إلى HH:MM:SS."""
     if raw_val is None:
         return None
     s = str(raw_val).strip()
@@ -235,7 +227,6 @@ def _normalize_time_text(raw_val: Any) -> Optional[str]:
 
 
 def _get_holiday_period_bounds(hol: Dict[str, Any]) -> tuple:
-    """إرجاع (تاريخ البداية، تاريخ النهاية، عدد الأيام) لسجل إجازة رسمية."""
     s_dt = parse_date_safe(hol.get("start_date")) or parse_date_safe(hol.get("holiday_date"))
     e_dt = parse_date_safe(hol.get("end_date")) or s_dt
     if s_dt and e_dt and e_dt >= s_dt:
@@ -246,9 +237,6 @@ def _get_holiday_period_bounds(hol: Dict[str, Any]) -> tuple:
 
 
 def _get_non_payroll_holiday_map(official_holidays: List[Dict[str, Any]]) -> Dict[str, str]:
-    """
-    خريطة {YYYY-MM-DD: 'إجازة رسمية — ...'} للإجازات الرسمية التي لا تُضاف للمرتب (add_day_to_payroll == False).
-    """
     out: Dict[str, str] = {}
     for hol in official_holidays:
         if hol.get("active", True) is False:
@@ -267,7 +255,6 @@ def _get_non_payroll_holiday_map(official_holidays: List[Dict[str, Any]]) -> Dic
 
 
 def _sync_leave_days_state() -> None:
-    """تحديث عدد أيام الإجازة في session_state فوراً عند تغيير تاريخ البداية أو النهاية."""
     s = parse_date_safe(st.session_state.get("lr_start_date_input"))
     e = parse_date_safe(st.session_state.get("lr_end_date_input"))
     if not s or not e or e < s:
@@ -277,7 +264,6 @@ def _sync_leave_days_state() -> None:
 
 
 def _add_months_ym(ym_str: str, offset_months: int) -> str:
-    """إضافة عدد من الشهور إلى شهر بصيغة YYYY-MM وإرجاع النتيجة بصيغة YYYY-MM."""
     try:
         parts = str(ym_str or "").strip()[:7].split("-")
         yr = int(parts[0])
@@ -294,7 +280,6 @@ def _add_months_ym(ym_str: str, offset_months: int) -> str:
 
 
 def _get_cycle_dates_for_month(ym_str: str) -> List[date]:
-    """إرجاع قائمة التواريخ الكاملة للشهر الإداري (من 21 الشهر السابق إلى 20 الشهر المختار)."""
     try:
         parts = str(ym_str or "").strip()[:7].split("-")
         yr = int(parts[0])
@@ -320,7 +305,6 @@ def _get_leave_map_for_employee(
     emp: Dict[str, Any],
     leave_requests: List[Dict[str, Any]],
 ) -> Dict[str, str]:
-    """بناء خريطة {YYYY-MM-DD: وصف الإجازة} للموظف من طلبات الإجازة غير المرفوضة/الملغاة."""
     emp_ids = _emp_identifiers(emp)
     leave_by_day: Dict[str, str] = {}
 
@@ -367,7 +351,6 @@ def _build_advance_installments_preview(
     monthly_installment: float,
     last_installment_amount: float,
 ) -> List[Dict[str, Any]]:
-    """إنشاء جدول معاينة مرتب بالشهور لأقساط السلفة."""
     rows: List[Dict[str, Any]] = []
     for idx in range(1, max(1, int(installments_count)) + 1):
         amt = last_installment_amount if idx == int(installments_count) else monthly_installment
@@ -384,7 +367,6 @@ def _build_remaining_schedule_for_employee(
     target_ym: str,
     advances: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """حساب السلف المتبقية على مدار الشهور لموظف معين بدءاً من الشهر المستهدف."""
     monthly_totals: Dict[str, float] = {}
     total_remaining_all = 0.0
 
@@ -436,7 +418,6 @@ def _get_subordinate_employees(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """إرجاع الموظفين الذين هم تحت سلطة المستخدم الحالي فقط."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
     my_dept = str(current_user.get("department_id") or "")
@@ -475,7 +456,6 @@ def _get_advance_eligible_targets(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تحديد الموظفين المسموح بتقديم طلب سلفة لهم."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
 
@@ -504,7 +484,6 @@ def _filter_visible_advances(
     employees: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تصفية سجل السلف حسب الدور والتبعية."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
         return advances
@@ -530,7 +509,6 @@ def _filter_visible_penalties_rewards(
     employees: List[Dict[str, Any]],
     penalties_rewards: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تصفية سجل الجزاءات والمكافآت حسب الدور والتبعية."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
         return penalties_rewards
@@ -552,9 +530,6 @@ def _filter_visible_penalties_rewards(
     ]
 
 
-# =====================================================================
-# تجميع كافة الموافقات المعلقة في مكان واحد
-# =====================================================================
 def get_pending_items_bundle(
     current_user: Dict[str, Any],
     leave_requests: List[Dict[str, Any]],
@@ -666,7 +641,6 @@ def get_pending_approvals_count(
     attendance_logs: List[Dict[str, Any]],
     employees: Optional[List[Dict[str, Any]]] = None,
 ) -> int:
-    """إجمالي عدد الإشعارات المعلقة على زر الموافقات الرئيسي."""
     bundle = get_pending_items_bundle(
         current_user, leave_requests, penalties_rewards, advances, attendance_logs, employees=employees
     )
@@ -2355,6 +2329,7 @@ def render_attendance_and_payroll(
             f"<tr><td>إضافي الحضور والانصراف</td><td class='pay-plus'>+ {my_res['overtime_pay']:,.2f} ج</td></tr>"
             f"<tr><td>خصم السلف</td><td class='pay-minus'>- {my_res['advances_deduction']:,.2f} ج</td></tr>"
             f"<tr><td>خصم الجزاءات</td><td class='pay-minus'>- {my_res['penalties_deduction']:,.2f} ج</td></tr>"
+            f"<tr><td>إجازة بالخصم</td><td class='pay-minus'>- {my_res['unpaid_leave_deduction']:,.2f} ج</td></tr>"
             f"<tr><td>خصم التأخير / الانصراف</td><td class='pay-minus'>- {my_res['late_deduction']:,.2f} ج</td></tr>"
             "</tbody>"
             "</table>"
@@ -2400,6 +2375,7 @@ def render_attendance_and_payroll(
                         "إضافي الحضور والانصراف": r["overtime_pay"],
                         "خصم السلف": r["advances_deduction"],
                         "خصم الجزاءات": r["penalties_deduction"],
+                        "إجازة بالخصم": r["unpaid_leave_deduction"],
                         "خصم التأخير/الانصراف": r["late_deduction"],
                         "المرتب الفعلي": r["net_salary"],
                     }
@@ -2414,8 +2390,9 @@ def render_attendance_and_payroll(
                 tot_ot = round_half_up_2(sum(float(r["overtime_pay"] or 0) for r in computed_list))
                 tot_adv = round_half_up_2(sum(float(r["advances_deduction"] or 0) for r in computed_list))
                 tot_pen = round_half_up_2(sum(float(r["penalties_deduction"] or 0) for r in computed_list))
+                tot_unpaid_lv = round_half_up_2(sum(float(r["unpaid_leave_deduction"] or 0) for r in computed_list))
                 tot_late = round_half_up_2(sum(float(r["late_deduction"] or 0) for r in computed_list))
-                tot_all_ded = round_half_up_2(tot_adv + tot_pen + tot_late)
+                tot_all_ded = round_half_up_2(tot_adv + tot_pen + tot_unpaid_lv + tot_late)
                 tot_net = round_half_up_2(sum(float(r["net_salary"] or 0) for r in computed_list))
 
                 total_row_dict = {
@@ -2429,6 +2406,7 @@ def render_attendance_and_payroll(
                     "إضافي الحضور والانصراف": tot_ot,
                     "خصم السلف": tot_adv,
                     "خصم الجزاءات": tot_pen,
+                    "إجازة بالخصم": tot_unpaid_lv,
                     "خصم التأخير/الانصراف": tot_late,
                     "المرتب الفعلي": tot_net,
                 }
@@ -2441,7 +2419,7 @@ def render_attendance_and_payroll(
                 g2.metric("إجمالي المكافآت", f"{tot_rew:,.2f} ج")
                 g3.metric("إضافي الحضور والانصراف", f"{tot_ot:,.2f} ج")
                 g4.metric("إجمالي الخصومات", f"{tot_all_ded:,.2f} ج")
-                g5.metric("إجمالي الجزاءات", f"{tot_pen:,.2f} ج")
+                g5.metric("إجازة بالخصم", f"{tot_unpaid_lv:,.2f} ج")
                 g6.metric("إجمالي المرتبات الفعلية", f"{tot_net:,.2f} ج")
 
                 excel_buf = io.BytesIO()
@@ -2468,7 +2446,7 @@ def render_attendance_and_payroll(
                                 "rewards_total": r["rewards_total"],
                                 "overtime_pay": r["overtime_pay"],
                                 "advances_deduction": r["advances_deduction"],
-                                "penalties_deduction": r["penalties_deduction"],
+                                "penalties_deduction": round_half_up_2(float(r["penalties_deduction"] or 0) + float(r["unpaid_leave_deduction"] or 0)),
                                 "late_deduction": r["late_deduction"],
                                 "net_salary": r["net_salary"],
                                 "is_closed": True,
@@ -2502,7 +2480,7 @@ def render_attendance_and_payroll(
                             "مكافآت": p.get("rewards_total"),
                             "إضافي الحضور والانصراف": p.get("overtime_pay"),
                             "سلف": p.get("advances_deduction"),
-                            "جزاءات": p.get("penalties_deduction"),
+                            "جزاءات وإجازات بالخصم": p.get("penalties_deduction"),
                             "تأخيرات": p.get("late_deduction"),
                             "المرتب الفعلي": p.get("net_salary"),
                         }
