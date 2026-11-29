@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 
 def round_half_up_2(val: float) -> float:
@@ -20,6 +20,18 @@ def parse_date_safe(val: Any) -> Optional[date]:
             except ValueError:
                 return None
     return None
+
+
+def get_payroll_cycle_key_for_date(dt: date) -> str:
+    """
+    تحديد مفتاح الشهر الإداري (YYYY-MM) لتاريخ معين علماً بأن الدورة تمتد من 21 الشهر السابق إلى 20 الشهر الحالي.
+    مثال: 2026-11-25 يتبع دورة 2026-12، بينما 2026-12-15 يتبع دورة 2026-12.
+    """
+    if dt.day >= 21:
+        yr = dt.year + 1 if dt.month == 12 else dt.year
+        mo = 1 if dt.month == 12 else dt.month + 1
+        return f"{yr:04d}-{mo:02d}"
+    return f"{dt.year:04d}-{dt.month:02d}"
 
 
 def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
@@ -149,26 +161,71 @@ def validate_leave_request(
         or (r.get("employee_user_id") and str(r.get("employee_user_id")) in emp_ids)
     ]
 
-    # قاعدة الإجازة الاعتيادي: بحد أقصى يومين فقط في الشهر
+    # 1) منع تسجيل أو قبول أي إجازة في يوم يوجد فيه إجازة بالفعل لنفس الموظف (أياً كان نوعها)
+    active_leave_days_map: Dict[date, str] = {}
+    for r in emp_reqs:
+        st_val = str(r.get("status") or "").strip().lower()
+        if st_val.startswith("rejected") or st_val.startswith("cancelled"):
+            continue
+        r_start = parse_date_safe(r.get("start_date"))
+        r_end = parse_date_safe(r.get("end_date")) or r_start
+        if not r_start or not r_end or r_end < r_start:
+            continue
+        r_label = str(r.get("type_name") or r.get("type_code") or "إجازة").strip()
+        cur = r_start
+        while cur <= r_end:
+            active_leave_days_map[cur] = r_label
+            cur += timedelta(days=1)
+
+    req_days_list: List[date] = []
+    cur_req = start_date
+    while cur_req <= end_date:
+        req_days_list.append(cur_req)
+        cur_req += timedelta(days=1)
+
+    overlapping_days: List[str] = []
+    for d_item in req_days_list:
+        if d_item in active_leave_days_map:
+            overlapping_days.append(f"{d_item.isoformat()} ({active_leave_days_map[d_item]})")
+
+    if overlapping_days:
+        return False, f"غير مسموح بعمل أكثر من إجازة في نفس اليوم؛ يوجد إجازة مسجلة بالفعل في: {', '.join(overlapping_days)}."
+
+    # 2) قاعدة الإجازة الاعتيادي: بحد أقصى يومين فقط في الشهر الإداري (من 21 إلى 20)
     if _is_regular_leave_type(leave_type):
-        req_ym = start_date.strftime("%Y-%m")
-        existing_regular_in_month = 0.0
+        existing_regular_by_cycle: Dict[str, float] = {}
         for r in emp_reqs:
             st_val = str(r.get("status") or "").strip().lower()
             if st_val.startswith("rejected") or st_val.startswith("cancelled"):
                 continue
-            r_start = parse_date_safe(r.get("start_date"))
-            if not r_start or r_start.strftime("%Y-%m") != req_ym:
-                continue
             r_code = str(r.get("type_code") or "").strip().lower()
             r_name = str(r.get("type_name") or "").strip()
-            if r_code in ("regular", "annual", "regular_leave", "annual_leave") or (
+            is_reg = r_code in ("regular", "annual", "regular_leave", "annual_leave") or (
                 ("اعتياد" in r_name) or ("سنو" in r_name)
-            ):
-                existing_regular_in_month += float(r.get("days") or 0.0)
+            )
+            if not is_reg:
+                continue
 
-        if (existing_regular_in_month + float(days_requested)) > 2.0:
-            return False, "أنت مسموح لك يومين بس في الشهر."
+            r_start = parse_date_safe(r.get("start_date"))
+            r_end = parse_date_safe(r.get("end_date")) or r_start
+            if r_start and r_end and r_end >= r_start:
+                c_day = r_start
+                while c_day <= r_end:
+                    ck = get_payroll_cycle_key_for_date(c_day)
+                    existing_regular_by_cycle[ck] = existing_regular_by_cycle.get(ck, 0.0) + 1.0
+                    c_day += timedelta(days=1)
+            elif r_start:
+                ck = get_payroll_cycle_key_for_date(r_start)
+                existing_regular_by_cycle[ck] = existing_regular_by_cycle.get(ck, 0.0) + float(r.get("days") or 0.0)
+
+        new_regular_by_cycle: Dict[str, float] = {}
+        for d_item in req_days_list:
+            ck = get_payroll_cycle_key_for_date(d_item)
+            new_regular_by_cycle[ck] = new_regular_by_cycle.get(ck, 0.0) + 1.0
+
+        for ck, added_cnt in new_regular_by_cycle.items():
+            if (existing_regular_by_cycle.get(ck, 0.0) + added_cnt) > 2.0:
+                return False, "أنت مسموح لك يومين بس في الشهر."
 
     hire_dt = parse_date_safe(employee.get("hire_date"))
     min_tenure = int(leave_type.get("min_tenure_days") or 30)
@@ -202,12 +259,13 @@ def validate_leave_request(
 
     max_per_month = leave_type.get("max_days_per_month")
     if max_per_month is not None and not _is_regular_leave_type(leave_type):
-        req_ym = start_date.strftime("%Y-%m")
+        req_cycle = get_payroll_cycle_key_for_date(start_date)
         month_used = sum(
             float(r.get("days") or 0)
             for r in emp_reqs
             if str(r.get("type_code") or "") == str(leave_type.get("code") or "")
-            and str(r.get("start_date") or "")[:7] == req_ym
+            and parse_date_safe(r.get("start_date")) is not None
+            and get_payroll_cycle_key_for_date(parse_date_safe(r.get("start_date"))) == req_cycle
             and not str(r.get("status") or "").lower().startswith("rejected")
             and not str(r.get("status") or "").lower().startswith("cancelled")
         )
