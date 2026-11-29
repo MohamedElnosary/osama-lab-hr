@@ -5,8 +5,6 @@ import io
 import pandas as pd
 import streamlit as st
 
-from theme import apply_global_theme
-
 from db import fetch_table, update_record, upsert_record, write_audit_log
 from payroll_engine import build_employee_period_summary
 from rules_engine import parse_date_safe, round_half_up_2
@@ -81,8 +79,25 @@ DEFAULT_PEER_QUESTIONS_BY_TARGET: Dict[str, List[Dict[str, Any]]] = {
 
 
 def apply_full_rtl_styles() -> None:
-    """Apply the shared application-wide RTL visual system."""
-    apply_global_theme()
+    """فرض الاتجاه من اليمين إلى اليسار على كافة عناصر الواجهة والتفاصيل الصغيرة."""
+    rtl_css = (
+        "<style>"
+        ".stApp, .main, [data-testid='stAppViewContainer'], [data-testid='stHeader'], "
+        "[data-testid='stMarkdownContainer'], [data-testid='stCaptionContainer'], "
+        "[data-testid='stText'], [data-testid='stMetric'], [data-testid='stMetricLabel'], "
+        "[data-testid='stMetricValue'], .stMarkdown, .stCaption, .stText, p, span, div, label, h1, h2, h3, h4, h5, h6 {"
+        "direction: rtl !important; text-align: right !important;"
+        "}"
+        "[data-testid='stTabs'] [role='tablist'] {"
+        "direction: rtl !important; justify-content: flex-start !important; flex-wrap: wrap !important;"
+        "}"
+        "[data-testid='stDataFrame'], [data-testid='stTable'] {"
+        "direction: rtl !important;"
+        "}"
+        "</style>"
+    )
+    st.markdown(rtl_css, unsafe_allow_html=True)
+
 
 def build_report_excel_bytes(
     table_rows: List[Dict[str, Any]],
