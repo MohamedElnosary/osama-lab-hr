@@ -67,20 +67,58 @@ st.markdown(
             display: block !important;
         }
 
-        .top-user-right {
-            font-size: 15px !important;
-            font-weight: 700 !important;
+        .top-user-center {
+            font-size: 16px !important;
+            font-weight: 800 !important;
             color: #0f172a;
-            text-align: right !important;
+            text-align: center !important;
+            width: 100% !important;
+            display: block !important;
+            padding-top: 6px !important;
+        }
+
+        .main-menu-heading {
+            font-size: 18px !important;
+            font-weight: 800 !important;
+            color: #0f4c5c !important;
+            text-align: center !important;
+            width: 100% !important;
+            display: block !important;
+            margin: 8px 0 14px 0 !important;
         }
 
         .stButton > button {
-            border-radius: 8px !important;
+            border-radius: 10px !important;
             font-weight: 700 !important;
             font-size: 15px !important;
-            padding: 0.36rem 0.78rem !important;
-            min-height: 38px !important;
+            padding: 0.42rem 0.85rem !important;
+            min-height: 40px !important;
             line-height: 1.25 !important;
+        }
+
+        /* تنسيق أزرار القائمة الرئيسية في المنتصف وبعرض موحّد وجميل */
+        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) {
+            max-width: 580px !important;
+            margin: 0 auto 8px auto !important;
+            gap: 12px !important;
+            justify-content: center !important;
+        }
+
+        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) .stButton > button {
+            width: 100% !important;
+            min-height: 44px !important;
+            border: 1.5px solid #cbd5e1 !important;
+            background-color: #ffffff !important;
+            color: #0f172a !important;
+            box-shadow: 0 2px 6px rgba(15, 76, 92, 0.06) !important;
+            transition: all 0.15s ease-in-out !important;
+        }
+
+        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) .stButton > button:hover {
+            border-color: #0f4c5c !important;
+            background-color: #f0f9ff !important;
+            color: #0f4c5c !important;
+            transform: translateY(-1px) !important;
         }
 
         [data-testid="stDataFrame"], [data-testid="stDataEditor"],
@@ -209,13 +247,14 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    _, bar_right_user, bar_left_home, bar_left_exit = st.columns([4.4, 3.0, 1.3, 1.2])
-    with bar_right_user:
-        st.markdown(f'<div class="top-user-right">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
-    with bar_left_home:
+    # في RTL: العمود الأول أقصى اليمين (الرئيسية)، الوسط (اسم المستخدم متسنتر)، العمود الأخير أقصى اليسار (خروج)
+    bar_right_home, bar_center_user, bar_left_exit = st.columns([1.4, 7.2, 1.4])
+    with bar_right_home:
         if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
             st.session_state["active_page"] = "الرئيسية"
             st.rerun()
+    with bar_center_user:
+        st.markdown(f'<div class="top-user-center">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
     with bar_left_exit:
         if st.button("خروج", key="top_logout_btn", use_container_width=True):
             del st.session_state["current_user"]
@@ -225,19 +264,20 @@ def main() -> None:
     page = st.session_state["active_page"]
 
     if page == "الرئيسية":
-        st.markdown("### القائمة الرئيسية")
+        st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
+        # ترتيب الأزرار من الأقصر إلى الأطول ليعطي شكلاً هرمياً جمالياً متناسقاً في المنتصف
         home_modules = [
-            ("الداش بورد", "📊 الداش بورد"),
-            ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
-            ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف"),
-            ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"),
-            ("التقارير", "📑 التقارير"),
-            ("الـ KPIs", "🎯 الـ KPIs"),
-            ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات"),
             ("اللوائح", "📜 اللوائح"),
             ("الشكاوى", "📩 الشكاوى"),
+            ("التقارير", "📑 التقارير"),
+            ("الـ KPIs", "🎯 الـ KPIs"),
             ("الموافقات", approvals_lbl),
+            ("الداش بورد", "📊 الداش بورد"),
+            ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
+            ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"),
             ("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"),
+            ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف"),
+            ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات"),
         ]
         for row_start in range(0, len(home_modules), 2):
             cols = st.columns(2)
@@ -245,7 +285,9 @@ def main() -> None:
                 if row_start + idx_c < len(home_modules):
                     p_key, p_lbl = home_modules[row_start + idx_c]
                     with cols[idx_c]:
-                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}"):
+                        if idx_c == 0:
+                            st.markdown('<span class="home-menu-grid-marker"></span>', unsafe_allow_html=True)
+                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}", use_container_width=True):
                             st.session_state["active_page"] = p_key
                             st.rerun()
         return
