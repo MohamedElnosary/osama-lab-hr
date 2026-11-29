@@ -78,9 +78,24 @@ st.markdown(
             border-radius: 8px !important;
             font-weight: 700 !important;
             font-size: 15px !important;
-            padding: 0.36rem 0.78rem !important;
-            min-height: 38px !important;
+            padding: 0.34rem 0.72rem !important;
+            min-height: 36px !important;
             line-height: 1.25 !important;
+        }
+
+        [data-testid="stHorizontalBlock"]:has(.compact-subtab-marker) {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 8px !important;
+            justify-content: flex-start !important;
+            align-items: center !important;
+        }
+
+        [data-testid="stHorizontalBlock"]:has(.compact-subtab-marker) > div[data-testid="stColumn"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: fit-content !important;
+            padding: 0 !important;
         }
 
         [data-testid="stDataFrame"], [data-testid="stDataEditor"],
