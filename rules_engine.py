@@ -78,13 +78,15 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
 def _is_regular_leave_type(leave_type: Dict[str, Any]) -> bool:
     code = str(leave_type.get("code") or "").strip().lower()
     name = str(leave_type.get("name_ar") or "").strip()
-    return code in ("regular", "annual") or ("اعتياد" in name)
+    return code in ("regular", "annual", "regular_leave", "annual_leave") or (
+        ("اعتياد" in name) or ("سنو" in name)
+    )
 
 
 def _is_unpaid_deduction_leave_type(leave_type: Dict[str, Any]) -> bool:
     code = str(leave_type.get("code") or "").strip().lower()
     name = str(leave_type.get("name_ar") or "").strip()
-    return code in ("unpaid", "deduction") or ("بالخصم" in name)
+    return code in ("unpaid", "deduction", "unpaid_leave") or ("بالخصم" in name)
 
 
 def calculate_unpaid_leave_progressive_days(prior_approved_days_in_month: float, new_days: float) -> float:
@@ -147,7 +149,7 @@ def validate_leave_request(
         or (r.get("employee_user_id") and str(r.get("employee_user_id")) in emp_ids)
     ]
 
-    # التحقق من قاعدة الإجازة الاعتيادي: بحد أقصى يومين في الشهر
+    # قاعدة الإجازة الاعتيادي: بحد أقصى يومين فقط في الشهر
     if _is_regular_leave_type(leave_type):
         req_ym = start_date.strftime("%Y-%m")
         existing_regular_in_month = 0.0
@@ -160,11 +162,13 @@ def validate_leave_request(
                 continue
             r_code = str(r.get("type_code") or "").strip().lower()
             r_name = str(r.get("type_name") or "").strip()
-            if r_code in ("regular", "annual") or ("اعتياد" in r_name):
+            if r_code in ("regular", "annual", "regular_leave", "annual_leave") or (
+                ("اعتياد" in r_name) or ("سنو" in r_name)
+            ):
                 existing_regular_in_month += float(r.get("days") or 0.0)
 
         if (existing_regular_in_month + float(days_requested)) > 2.0:
-            return False, "غير مسموح بأجازة اعتيادية غير يومين فقط في الشهر."
+            return False, "أنت مسموح لك يومين بس في الشهر."
 
     hire_dt = parse_date_safe(employee.get("hire_date"))
     min_tenure = int(leave_type.get("min_tenure_days") or 30)
