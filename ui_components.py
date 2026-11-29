@@ -2282,8 +2282,6 @@ def render_penalties_rewards_advances(
         st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "track_adv":
-        st.markdown('<div class="pr-adv-title-center">السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
-
         st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
         st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
         track_ym = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="adv_track_ym", label_visibility="collapsed")
@@ -2315,9 +2313,7 @@ def render_penalties_rewards_advances(
         else:
             inspected_emp_id = user_id
 
-        inspected_emp_name = emp_by_id.get(inspected_emp_id, {}).get("name_ar") or current_user.get("name_ar") or ""
         month_summ = get_employee_monthly_advances_summary(inspected_emp_id, track_ym, advances)
-        st.metric(f"مستحق السلف لشهر {track_ym} ({inspected_emp_name})", f"{round_half_up_2(month_summ['total_due']):,.2f} ج")
 
         approved_my_advs = [
             a for a in advances
@@ -2331,28 +2327,35 @@ def render_penalties_rewards_advances(
                     f"(بداية الخصم: `{a_item.get('start_payroll_month')}`)."
                 )
 
+        st.markdown('<div class="pr-adv-title-center">سلف الشهر</div>', unsafe_allow_html=True)
         if month_summ["items"]:
-            _render_centered_html_table(
-                [
-                    {
-                        "رقم القسط": f"{sub['installment_no']}/{sub['installments_count']}",
-                        "قيمة المستحق في الشهر (ج)": sub["due_amount"],
-                    }
-                    for sub in month_summ["items"]
-                ],
-                ["رقم القسط", "قيمة المستحق في الشهر (ج)"],
-            )
+            month_table_rows = [
+                {
+                    "رقم القسط": f"{sub['installment_no']}/{sub['installments_count']}",
+                    "قيمة المستحق في الشهر (ج)": sub["due_amount"],
+                }
+                for sub in month_summ["items"]
+            ]
+            month_total_val = round_half_up_2(sum(float(sub.get("due_amount") or 0) for sub in month_summ["items"]))
+            month_table_rows.append({
+                "رقم القسط": "إجمالي",
+                "قيمة المستحق في الشهر (ج)": f"{month_total_val:,.2f}",
+            })
+            _render_centered_html_table(month_table_rows, ["رقم القسط", "قيمة المستحق في الشهر (ج)"])
         else:
             st.info(f"لا توجد سلف مستحقة في شهر {track_ym} للمحدد.")
 
         rem_info = _build_remaining_schedule_for_employee(inspected_emp_id, track_ym, advances)
-        st.markdown('<div class="pr-adv-sec-bold">السلف المتبقية على مدار الشهور</div>', unsafe_allow_html=True)
-        rm1, rm2 = st.columns(2)
-        rm1.metric("إجمالي السلف المتبقية", f"{rem_info['total_remaining']:,.2f} ج")
-        rm2.metric("تاريخ الانتهاء المتوقع من السلف", rem_info["end_month"])
+        st.markdown('<div class="pr-adv-title-center">السلف المتبقية</div>', unsafe_allow_html=True)
 
         if rem_info["schedule_rows"]:
-            _render_centered_html_table(rem_info["schedule_rows"], ["الشهر", "قيمة القسط / السلفة (ج)"])
+            rem_table_rows = [dict(r_item) for r_item in rem_info["schedule_rows"]]
+            rem_total_val = round_half_up_2(rem_info.get("total_remaining") or 0)
+            rem_table_rows.append({
+                "الشهر": "إجمالي السلف المتبقية",
+                "قيمة القسط / السلفة (ج)": f"{rem_total_val:,.2f}",
+            })
+            _render_centered_html_table(rem_table_rows, ["الشهر", "قيمة القسط / السلفة (ج)"])
         else:
             st.success("لا توجد أقساط سلف متبقية.")
 
