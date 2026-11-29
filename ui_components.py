@@ -1,5 +1,5 @@
 from datetime import date, datetime, time, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import io
 import pandas as pd
 import streamlit as st
@@ -31,6 +31,7 @@ from rules_engine import (
     calculate_prorated_leave_entitlement,
     determine_initial_approval_route,
     get_effective_permissions,
+    get_payroll_cycle_key_for_date,
     parse_date_safe,
     round_half_up_2,
     validate_leave_request,
@@ -279,6 +280,36 @@ def _add_months_ym(ym_str: str, offset_months: int) -> str:
     return f"{new_yr:04d}-{new_mo:02d}"
 
 
+def validate_advance_start_month(start_ym_str: str, ref_date: Optional[date] = None) -> Tuple[bool, str]:
+    """
+    التحقق من أن شهر بداية خصم السلفة ليس أقدم من الشهر الإداري الحالي (من 21 الشهر السابق إلى 20 الحالي).
+    مثال: إذا كان التاريخ 2026-11-29 فالشهر الإداري الحالي هو 2026-12، وأي شهر أقل من 2026-12 مرفوض.
+    """
+    txt = str(start_ym_str or "").strip()[:7]
+    parts = txt.split("-")
+    if len(parts) != 2:
+        return False, "يرجى إدخال شهر بداية الخصم بصيغة صحيحة (YYYY-MM)."
+    try:
+        yr = int(parts[0])
+        mo = int(parts[1])
+        if not (1 <= mo <= 12 and 2000 <= yr <= 2100):
+            return False, "يرجى إدخال شهر بداية الخصم بصيغة صحيحة (YYYY-MM)."
+    except ValueError:
+        return False, "يرجى إدخال شهر بداية الخصم بصيغة صحيحة (YYYY-MM)."
+
+    chosen_val = yr * 12 + (mo - 1)
+    cur_cycle_ym = get_payroll_cycle_key_for_date(ref_date or date.today())
+    c_parts = cur_cycle_ym.split("-")
+    current_val = int(c_parts[0]) * 12 + (int(c_parts[1]) - 1)
+
+    if chosen_val < current_val:
+        return (
+            False,
+            f"لا يمكن بدء خصم السلفة من شهر ({txt}) لأنه أقدم من الشهر الإداري الحالي ({cur_cycle_ym})؛ يرجى تغيير الشهر.",
+        )
+    return True, "مقبول"
+
+
 def _get_cycle_dates_for_month(ym_str: str) -> List[date]:
     try:
         parts = str(ym_str or "").strip()[:7].split("-")
@@ -456,7 +487,6 @@ def _get_advance_eligible_targets(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تحديد الموظفين المسموح بتقديم طلب سلفة لهم وإرجاع أسمائهم مباشرة دون بادئات."""
     user_role = (current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
 
@@ -594,7 +624,7 @@ def get_pending_items_bundle(
             elif etype == "penalty" and perms.get("approve_penalties"):
                 pending_pr.append(pr)
 
-    # موافقات السلف: موظف -> مدير مباشر -> مدير عام (السينيور غير معني بالسلف نهائياً)
+    # موافقات السلف: موظف -> مدير مباشر (إن وُجد وكان غير المدير العام) -> مدير عام
     pending_adv: List[Dict[str, Any]] = []
     if perms.get("approve_advances") and user_role in ("manager", "general_manager"):
         for adv in advances:
@@ -607,19 +637,26 @@ def get_pending_items_bundle(
             req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
             req_role = str(req_emp_obj.get("role") or "employee").strip().lower()
 
-            has_direct_mgr = bool(req_mgr_id) and (req_role != "manager")
+            mgr_emp_obj = emp_by_any_id.get(req_mgr_id, {}) if req_mgr_id else {}
+            mgr_role = str(mgr_emp_obj.get("role") or "").strip().lower()
+
+            has_separate_direct_mgr = (
+                bool(req_mgr_id)
+                and req_role != "manager"
+                and mgr_role != "general_manager"
+            )
 
             if st_val == "pending":
-                if has_direct_mgr:
-                    # يظهر للمدير المباشر فقط، وليس للسينيور ولا للمدير العام قبل موافقة المدير المباشر
+                if has_separate_direct_mgr:
+                    # يظهر للمدير المباشر فقط أولاً (ولا يظهر للمدير العام قبل موافقة المدير المباشر)
                     if user_role == "manager" and req_mgr_id in user_ids:
                         pending_adv.append(adv)
                 else:
-                    # إذا لم يكن للموظف مدير مباشر أو كان مقدم الطلب هو المدير المباشر نفسه، يذهب للمدير العام مباشرة
+                    # إذا لم يكن هناك مدير مباشر منفصل (أو كان المدير المباشر هو المدير العام أو مقدم الطلب مدير مباشر)، يذهب للمدير العام مباشرة
                     if user_role == "general_manager":
                         pending_adv.append(adv)
             elif st_val == "manager_approved":
-                # بعد موافقة المدير المباشر ينتقل للمدير العام فقط
+                # بعد موافقة المدير المباشر ينتقل للمدير العام
                 if user_role == "general_manager":
                     pending_adv.append(adv)
 
@@ -1634,6 +1671,7 @@ def render_penalties_rewards_advances(
         )
         chosen_adv_emp = target_map[chosen_adv_target_lbl]
 
+        cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
         rep_mode = st.selectbox(
             "نظام السداد",
             ["single_month", "installments_count"],
@@ -1649,7 +1687,7 @@ def render_penalties_rewards_advances(
             with c1:
                 tot_amt = st.number_input("إجمالي السلفة (جنيه)", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_inp")
             with c2:
-                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="adv_start_ym_inp")
+                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=cur_cycle_ym, key="adv_start_ym_inp")
             with c3:
                 inst_cnt = st.number_input("عدد الشهور", min_value=2, max_value=36, value=2, step=1, key="adv_inst_cnt_inp")
             sched = calculate_advance_schedule(tot_amt, "installments_count", int(inst_cnt), 0.0)
@@ -1665,7 +1703,7 @@ def render_penalties_rewards_advances(
             with c1:
                 tot_amt = st.number_input("إجمالي السلفة (جنيه)", min_value=50.0, value=1000.0, step=50.0, key="adv_tot_amt_single")
             with c2:
-                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="adv_start_ym_single")
+                start_ym = st.text_input("شهر بداية الخصم (YYYY-MM)", value=cur_cycle_ym, key="adv_start_ym_single")
             sched = calculate_advance_schedule(tot_amt, "single_month", 1, 0.0)
 
         preview_rows = _build_advance_installments_preview(
@@ -1683,35 +1721,39 @@ def render_penalties_rewards_advances(
             adv_reason = st.text_input("سبب السلفة (اختياري)")
 
             if st.form_submit_button("إرسال طلب السلفة", type="primary"):
-                insert_record("advances", {
-                    "employee_id": chosen_adv_emp["id"],
-                    "request_date": date.today().isoformat(),
-                    "total_amount": float(tot_amt),
-                    "repayment_mode": rep_mode,
-                    "installments_count": int(sched["installments_count"]),
-                    "monthly_installment": float(sched["monthly_installment"]),
-                    "last_installment_amount": float(sched["last_installment_amount"]),
-                    "remaining_amount": float(tot_amt),
-                    "start_payroll_month": start_ym.strip()[:7],
-                    "reason": adv_reason.strip(),
-                    "status": "pending",
-                    "created_by": user_id,
-                })
-                write_audit_log(
-                    "advances",
-                    "create_advance",
-                    "إضافة",
-                    f"طلب سلفة بقيمة {tot_amt} ج ({int(sched['installments_count'])} شهر) للموظف {chosen_adv_emp.get('name_ar')}",
-                    by_name=current_user.get("name_ar", ""),
-                    by_user_id=user_id,
-                )
-                st.success("✅ تم إرسال طلب السلفة.")
-                st.rerun()
+                m_ok, m_err = validate_advance_start_month(start_ym, ref_date=date.today())
+                if not m_ok:
+                    st.error(f"❌ {m_err}")
+                else:
+                    insert_record("advances", {
+                        "employee_id": chosen_adv_emp["id"],
+                        "request_date": date.today().isoformat(),
+                        "total_amount": float(tot_amt),
+                        "repayment_mode": rep_mode,
+                        "installments_count": int(sched["installments_count"]),
+                        "monthly_installment": float(sched["monthly_installment"]),
+                        "last_installment_amount": float(sched["last_installment_amount"]),
+                        "remaining_amount": float(tot_amt),
+                        "start_payroll_month": start_ym.strip()[:7],
+                        "reason": adv_reason.strip(),
+                        "status": "pending",
+                        "created_by": user_id,
+                    })
+                    write_audit_log(
+                        "advances",
+                        "create_advance",
+                        "إضافة",
+                        f"طلب سلفة بقيمة {tot_amt} ج ({int(sched['installments_count'])} شهر) للموظف {chosen_adv_emp.get('name_ar')}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تم إرسال طلب السلفة.")
+                    st.rerun()
     t_idx += 1
 
     with tabs[t_idx]:
         st.markdown("#### تتبع السلف والأقساط المتبقية")
-        track_ym = st.text_input("الشهر المستهدف (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="adv_track_ym")
+        track_ym = st.text_input("الشهر المستهدف (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="adv_track_ym")
 
         visible_advances = _filter_visible_advances(current_user, employees, advances)
         adv_emp_ids_avail = sorted({str(a.get("employee_id") or "") for a in visible_advances if a.get("employee_id")})
@@ -1794,7 +1836,7 @@ def render_penalties_rewards_advances(
             st.markdown("#### تجميع سلف الموظف المستحقة للشهر وتأكيد السداد")
             fc1, fc2 = st.columns(2)
             with fc1:
-                settle_month = st.text_input("الشهر المستهدف (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="hr_adv_ym")
+                settle_month = st.text_input("الشهر المستهدف (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="hr_adv_ym")
             with fc2:
                 hr_emp_filter_opts = ["الكل"] + [
                     f"{e.get('name_ar')} (#{e.get('employee_no')})"
@@ -1906,7 +1948,7 @@ def render_attendance_and_payroll(
 
     with tabs[t_idx]:
         st.markdown("#### شيت البصمة (الفترة من يوم 21 الشهر السابق إلى يوم 20 الشهر المختار)")
-        sheet_ym = st.text_input("اختر الشهر (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="att_sheet_ym")
+        sheet_ym = st.text_input("اختر الشهر (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="att_sheet_ym")
         cycle_days = _get_cycle_dates_for_month(sheet_ym)
         st.caption(
             f"الفترة المعروضة: من `{cycle_days[0].isoformat()}` إلى `{cycle_days[-1].isoformat()}` — "
@@ -2080,7 +2122,7 @@ def render_attendance_and_payroll(
             else:
                 mc1, mc2 = st.columns(2)
                 with mc1:
-                    man_ym = st.text_input("الشهر (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="man_att_ym")
+                    man_ym = st.text_input("الشهر (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="man_att_ym")
                 with mc2:
                     active_emp_list = [e for e in employees if (e.get("status") or "active") == "active"]
                     man_emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emp_list}
@@ -2279,7 +2321,7 @@ def render_attendance_and_payroll(
             st.markdown("#### سجل الوقت الإضافي (للمدير العام و HR فقط)")
             ot_fc1, ot_fc2 = st.columns(2)
             with ot_fc1:
-                ot_filter_ym = st.text_input("فلتر بالشهر (YYYY-MM أو اكتب الكل)", value=date.today().strftime("%Y-%m"), key="ot_f_ym")
+                ot_filter_ym = st.text_input("فلتر بالشهر (YYYY-MM أو اكتب الكل)", value=get_payroll_cycle_key_for_date(date.today()), key="ot_f_ym")
             with ot_fc2:
                 ot_emp_opts = ["الكل"] + [
                     f"{e.get('name_ar')} (#{e.get('employee_no')})"
@@ -2317,7 +2359,7 @@ def render_attendance_and_payroll(
 
     with tabs[t_idx]:
         st.markdown("#### 💵 شيت المرتب الشهري الخاص بي")
-        my_pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="my_pay_sheet_ym")
+        my_pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="my_pay_sheet_ym")
 
         my_res = compute_employee_monthly_payroll(
             employee=current_user,
@@ -2388,7 +2430,7 @@ def render_attendance_and_payroll(
     if can_view_all_payroll_sheet and t_idx < len(tabs):
         with tabs[t_idx]:
             st.markdown("#### 📊 شيت المرتبات الشهري والأرشيف")
-            pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="pay_sheet_ym")
+            pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="pay_sheet_ym")
 
             target_payroll_emps = [e for e in employees if (e.get("status") or "active") == "active"]
 
@@ -2557,7 +2599,7 @@ def render_reports_module(
         ["تقرير الجزاءات الشهري", "تقرير المكافآت الشهري", "تقرير الإجازات الشهري", "تقرير شامل لموظف محدد"],
         key="main_rep_type_sel",
     )
-    rep_ym = st.text_input("الشهر (YYYY-MM)", value=date.today().strftime("%Y-%m"), key="main_rep_ym_inp")
+    rep_ym = st.text_input("الشهر (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp")
 
     if rep_type == "تقرير الجزاءات الشهري":
         rows = [
