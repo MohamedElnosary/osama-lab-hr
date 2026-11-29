@@ -2,8 +2,6 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Set
 import streamlit as st
 
-from theme import apply_global_theme
-
 from db import fetch_table, insert_record, update_record, write_audit_log
 from payroll_engine import calculate_penalty_or_reward_amount
 from rules_engine import get_effective_permissions, parse_date_safe, round_half_up_2
@@ -43,8 +41,23 @@ LEADERSHIP_RANK_ORDER: List[str] = [
 
 
 def _apply_complaints_rtl_styles() -> None:
-    """Apply the shared application-wide RTL visual system."""
-    apply_global_theme()
+    st.markdown(
+        """
+        <style>
+            .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+            [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+            [data-testid="stText"], [data-testid="stTextInput"], [data-testid="stTextArea"],
+            [data-testid="stDateInput"], [data-testid="stSelectbox"], [data-testid="stRadio"],
+            [data-testid="stCheckbox"], [data-testid="stExpander"], [data-testid="stForm"],
+            .stMarkdown, .stCaption, .stText, p, span, div, label, h1, h2, h3, h4, h5, h6 {
+                direction: rtl !important;
+                text-align: right !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 
 def _emp_ids(emp: Dict[str, Any]) -> Set[str]:
     out: Set[str] = set()
