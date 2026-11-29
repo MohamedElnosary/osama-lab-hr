@@ -298,6 +298,7 @@ def main() -> None:
     page_top_titles = {
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
         "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
+        "البصمة والـ Payroll": "البصمة والـ Payroll",
     }
     center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
