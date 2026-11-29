@@ -2587,7 +2587,6 @@ def render_attendance_and_payroll(
     leave_requests: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### ⏱️ البصمة والـ Payroll")
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
@@ -2620,20 +2619,129 @@ def render_attendance_and_payroll(
     if can_view_all_payroll_sheet:
         tab_defs.append(("all_pay", "📊 شيت المرتبات"))
 
-    active_sub = _render_button_tabs(tab_defs, "att_pay_active_sub_btn")
+    st.markdown(
+        """
+        <style>
+            .att-subtabs-box [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                justify-content: center !important;
+                align-items: center !important;
+                margin: 6px auto 14px auto !important;
+            }
+            .att-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .att-subtabs-box .stButton > button {
+                font-weight: 800 !important;
+                font-size: 14.5px !important;
+                padding: 0.36rem 0.78rem !important;
+                min-height: 38px !important;
+            }
+            .att-lbl-bold-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .att-small-box-center {
+                max-width: 220px !important;
+                margin: 0 auto 10px auto !important;
+            }
+            .att-small-box-center input {
+                text-align: center !important;
+                font-weight: 700 !important;
+            }
+            .att-full-tbl-wrap {
+                width: 100% !important;
+                overflow-x: auto !important;
+                direction: rtl !important;
+                margin: 10px 0 14px 0 !important;
+            }
+            .att-full-tbl {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                direction: rtl !important;
+                font-family: 'Cairo', sans-serif !important;
+                background: #ffffff !important;
+                border-radius: 8px !important;
+                overflow: hidden !important;
+            }
+            .att-full-tbl th {
+                background: #dbeafe !important;
+                color: #0f172a !important;
+                font-weight: 800 !important;
+                font-size: 14px !important;
+                padding: 10px 8px !important;
+                border: 1px solid #cbd5e1 !important;
+                text-align: center !important;
+                white-space: nowrap !important;
+            }
+            .att-full-tbl td {
+                padding: 9px 8px !important;
+                border: 1px solid #e2e8f0 !important;
+                font-size: 14px !important;
+                font-weight: 600 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                white-space: nowrap !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    valid_att_keys = [k for k, _ in tab_defs]
+    if st.session_state.get("att_pay_active_sub_btn") not in valid_att_keys:
+        st.session_state["att_pay_active_sub_btn"] = valid_att_keys[0]
+
+    st.markdown('<div class="att-subtabs-box">', unsafe_allow_html=True)
+    att_cols = st.columns(len(tab_defs))
+    for idx_at, (t_key, t_lbl) in enumerate(tab_defs):
+        is_sel = st.session_state["att_pay_active_sub_btn"] == t_key
+        with att_cols[idx_at]:
+            if st.button(
+                t_lbl,
+                key=f"att_pay_active_sub_btn_btn_{t_key}",
+                type="primary" if is_sel else "secondary",
+            ):
+                st.session_state["att_pay_active_sub_btn"] = t_key
+                st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    active_sub = str(st.session_state.get("att_pay_active_sub_btn") or valid_att_keys[0])
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
 
     if active_sub == "sheet":
-        st.markdown("#### شيت البصمة (الفترة من يوم 21 الشهر السابق إلى يوم 20 الشهر المختار)")
-        sheet_ym = st.text_input("اختر الشهر (YYYY-MM)", value=cur_cycle_ym, key="att_sheet_ym")
-        cycle_days = _get_cycle_dates_for_month(sheet_ym)
-        st.caption(
-            f"الفترة المعروضة: من `{cycle_days[0].strftime('%d/%m/%Y')}` إلى `{cycle_days[-1].strftime('%d/%m/%Y')}` — "
-            f"سماح الحضور: {grace_late} دقيقة | سماح الانصراف: {grace_early} دقيقة — عرض فقط بدون تعديل."
-        )
+        st.markdown('<div class="att-lbl-bold-center">اختر الشهر</div>', unsafe_allow_html=True)
+        st.markdown('<div class="att-small-box-center">', unsafe_allow_html=True)
+        sheet_ym = st.text_input("اختر الشهر", value=cur_cycle_ym, key="att_sheet_ym", label_visibility="collapsed")
+        st.markdown("</div>", unsafe_allow_html=True)
 
+        cycle_days = _get_cycle_dates_for_month(sheet_ym)
         my_leave_map = _get_leave_map_for_employee(current_user, all_leaves)
-        sheet_rows = []
+
+        sheet_cols_rtl = [
+            "التاريخ",
+            "الحالة / الإجازة",
+            "دخول",
+            "انصراف",
+            "تأخير دخول",
+            "إضافي دخول",
+            "انصراف مبكر",
+            "إضافي الحضور والانصراف",
+        ]
+        th_cells = "".join(f"<th>{c}</th>" for c in sheet_cols_rtl)
+        body_tr_list: List[str] = []
+
         for d_item in cycle_days:
             d_iso = d_item.isoformat()
             d_disp = d_item.strftime("%d/%m/%Y")
@@ -2670,47 +2778,42 @@ def render_attendance_and_payroll(
             cin_disp = str(rec.get("check_in") or "")[:5] if rec.get("check_in") else ("ممنوع البصمة" if blocked_day else "—")
             cout_disp = str(rec.get("check_out") or "")[:5] if rec.get("check_out") else ("ممنوع البصمة" if blocked_day else "—")
 
-            sheet_rows.append({
-                "إضافي الحضور والانصراف": bd["overtime_out"],
-                "انصراف مبكر": bd["early_out"],
-                "إضافي دخول": bd["early_in"],
-                "تأخير دخول": bd["late_in"],
-                "انصراف": cout_disp,
-                "دخول": cin_disp,
-                "الحالة / الإجازة": day_state,
-                "التاريخ": d_disp,
-            })
+            row_vals = [
+                d_disp,
+                day_state,
+                cin_disp,
+                cout_disp,
+                str(bd["late_in"]),
+                str(bd["early_in"]),
+                str(bd["early_out"]),
+                str(bd["overtime_out"]),
+            ]
 
-        df_my_sheet = pd.DataFrame(sheet_rows)
-
-        def _style_my_sheet(row: pd.Series) -> List[str]:
-            st_txt = str(row.get("الحالة / الإجازة") or "")
-            if st_txt == "جمعة" or st_txt.startswith("إجازة رسمية"):
-                bg = "background-color: #fee2e2; color: #991b1b; font-weight: 600;"
-            elif st_txt.startswith("إجازة"):
-                bg = "background-color: #fef9c3; color: #854d0e; font-weight: 600;"
+            if day_state == "جمعة" or day_state.startswith("إجازة رسمية"):
+                row_bg = "background-color: #fee2e2; color: #991b1b; font-weight: 700;"
+            elif day_state.startswith("إجازة"):
+                row_bg = "background-color: #fef9c3; color: #854d0e; font-weight: 700;"
             else:
-                bg = ""
-            return [bg + " text-align: center;" for _ in row.index]
+                row_bg = ""
 
-        st.dataframe(
-            df_my_sheet.style.apply(_style_my_sheet, axis=1),
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width="medium"),
-                "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width="small"),
-                "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width="small"),
-                "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width="small"),
-                "انصراف": st.column_config.TextColumn("انصراف", width="small"),
-                "دخول": st.column_config.TextColumn("دخول", width="small"),
-                "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width="medium"),
-                "التاريخ": st.column_config.TextColumn("التاريخ", width="medium"),
-            },
+            tds_html = "".join(
+                f"<td style='text-align:center !important; {row_bg}'>{v_cell}</td>"
+                for v_cell in row_vals
+            )
+            body_tr_list.append(f"<tr>{tds_html}</tr>")
+
+        att_table_html = (
+            f"<div class='att-full-tbl-wrap'>"
+            f"<table class='att-full-tbl'>"
+            f"<thead><tr>{th_cells}</tr></thead>"
+            f"<tbody>{''.join(body_tr_list)}</tbody>"
+            f"</table>"
+            f"</div>"
         )
+        st.markdown(att_table_html, unsafe_allow_html=True)
 
     elif active_sub == "upload" and can_upload_att:
-        st.markdown("#### رفع وإدخال البصمة (للمدير العام و HR فقط)")
+        st.markdown('<div class="att-lbl-bold-center">رفع وإدخال البصمة</div>', unsafe_allow_html=True)
         att_mode = st.radio(
             "طريقة إدخال البصمة",
             ["رفع ملف البصمة (Excel / CSV)", "إدخال يدوي (Manual)"],
@@ -2732,7 +2835,7 @@ def render_attendance_and_payroll(
                 else:
                     df_att = pd.read_excel(att_file)
 
-                st.dataframe(df_att.head(25), use_container_width=True, hide_index=True)
+                _render_centered_html_table(df_att.head(25).to_dict(orient="records"), list(df_att.columns))
 
                 if st.button("معالجة وحفظ سجلات البصمة في قاعدة البيانات", type="primary", key="save_uploaded_att_btn"):
                     blocked_upload_dates: List[str] = []
@@ -2806,11 +2909,13 @@ def render_attendance_and_payroll(
         else:
             mc1, mc2 = st.columns(2)
             with mc1:
-                man_ym = st.text_input("الشهر (YYYY-MM)", value=cur_cycle_ym, key="man_att_ym")
+                st.markdown('<div class="att-lbl-bold-center">الشهر</div>', unsafe_allow_html=True)
+                man_ym = st.text_input("الشهر", value=cur_cycle_ym, key="man_att_ym", label_visibility="collapsed")
             with mc2:
+                st.markdown('<div class="att-lbl-bold-center">اسم الموظف</div>', unsafe_allow_html=True)
                 active_emp_list = [e for e in employees if (e.get("status") or "active") == "active"]
                 man_emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emp_list}
-                sel_man_emp_lbl = st.selectbox("اختر الموظف", list(man_emp_map.keys()), key="man_att_emp_sel")
+                sel_man_emp_lbl = st.selectbox("اسم الموظف", list(man_emp_map.keys()), key="man_att_emp_sel", label_visibility="collapsed")
 
             man_emp = man_emp_map[sel_man_emp_lbl]
             man_emp_id = str(man_emp["id"])
@@ -3002,17 +3107,19 @@ def render_attendance_and_payroll(
                         st.info("لم يتم إدخال مواعيد جديدة لحفظها.")
 
     elif active_sub == "ot" and can_view_ot_log:
-        st.markdown("#### سجل الوقت الإضافي (للمدير العام و HR فقط)")
+        st.markdown('<div class="att-lbl-bold-center">سجل الوقت الإضافي</div>', unsafe_allow_html=True)
         ot_fc1, ot_fc2 = st.columns(2)
         with ot_fc1:
-            ot_filter_ym = st.text_input("فلتر بالشهر (YYYY-MM أو اكتب الكل)", value=cur_cycle_ym, key="ot_f_ym")
+            st.markdown('<div class="att-lbl-bold-center">فلتر بالشهر</div>', unsafe_allow_html=True)
+            ot_filter_ym = st.text_input("فلتر بالشهر", value=cur_cycle_ym, key="ot_f_ym", label_visibility="collapsed")
         with ot_fc2:
+            st.markdown('<div class="att-lbl-bold-center">فلتر باسم الموظف</div>', unsafe_allow_html=True)
             ot_emp_opts = ["الكل"] + [
                 f"{e.get('name_ar')} (#{e.get('employee_no')})"
                 for e in employees
                 if (e.get("status") or "active") == "active"
             ]
-            sel_ot_emp = st.selectbox("فلتر باسم الموظف", ot_emp_opts, key="ot_f_emp")
+            sel_ot_emp = st.selectbox("فلتر باسم الموظف", ot_emp_opts, key="ot_f_emp", label_visibility="collapsed")
 
         ot_records = [a for a in attendance_logs if int(a.get("overtime_minutes") or 0) > 0]
         ot_rows = []
@@ -3027,23 +3134,28 @@ def render_attendance_and_payroll(
                 continue
             w_d = parse_date_safe(rec.get("work_date"))
             ot_rows.append({
-                "حالة الاعتماد": rec.get("overtime_status"),
-                "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
-                "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
-                "الانصراف": str(rec.get("check_out") or "")[:5],
-                "التاريخ": w_d.strftime("%d/%m/%Y") if w_d else str(rec.get("work_date") or "")[:10],
-                "الشهر": rec_ym,
                 "الموظف": emp_o.get("name_ar", ""),
+                "الشهر": rec_ym,
+                "التاريخ": w_d.strftime("%d/%m/%Y") if w_d else str(rec.get("work_date") or "")[:10],
+                "الانصراف": str(rec.get("check_out") or "")[:5],
+                "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
+                "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
+                "حالة الاعتماد": rec.get("overtime_status"),
             })
 
         if ot_rows:
-            st.dataframe(ot_rows, use_container_width=True, hide_index=True)
+            _render_centered_html_table(
+                ot_rows,
+                ["الموظف", "الشهر", "التاريخ", "الانصراف", "نهاية الدوام", "الوقت الإضافي (دقيقة)", "حالة الاعتماد"],
+            )
         else:
             st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
 
     elif active_sub == "my_pay":
-        st.markdown("#### 💵 شيت المرتب الشهري الخاص بي")
-        my_pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=cur_cycle_ym, key="my_pay_sheet_ym")
+        st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
+        st.markdown('<div class="att-small-box-center">', unsafe_allow_html=True)
+        my_pay_ym = st.text_input("شهر المرتب", value=cur_cycle_ym, key="my_pay_sheet_ym", label_visibility="collapsed")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         my_res = compute_employee_monthly_payroll(
             employee=current_user,
@@ -3076,7 +3188,7 @@ def render_attendance_and_payroll(
             ".pay-header-item{font-size:14.5px;font-weight:700;}"
             ".pay-base-row{background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:12px 16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;font-size:15.5px;font-weight:700;color:#1e3a8a;}"
             ".pay-items-table{width:100%;border-collapse:collapse;margin-bottom:16px;}"
-            ".pay-items-table th{background:#f1f5f9;color:#0f172a;font-weight:700;font-size:14px;padding:10px;border:1px solid #cbd5e1;text-align:center;}"
+            ".pay-items-table th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14px;padding:10px;border:1px solid #cbd5e1;text-align:center;}"
             ".pay-items-table td{padding:10px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:600;text-align:center;color:#1e293b;}"
             ".pay-plus{color:#15803d;font-weight:700;}"
             ".pay-minus{color:#b91c1c;font-weight:700;}"
@@ -3111,8 +3223,10 @@ def render_attendance_and_payroll(
         st.markdown(pay_card_html, unsafe_allow_html=True)
 
     elif active_sub == "all_pay" and can_view_all_payroll_sheet:
-        st.markdown("#### 📊 شيت المرتبات الشهري والأرشيف")
-        pay_ym = st.text_input("شهر المرتب (YYYY-MM)", value=cur_cycle_ym, key="pay_sheet_ym")
+        st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
+        st.markdown('<div class="att-small-box-center">', unsafe_allow_html=True)
+        pay_ym = st.text_input("شهر المرتب", value=cur_cycle_ym, key="pay_sheet_ym", label_visibility="collapsed")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         target_payroll_emps = [e for e in employees if (e.get("status") or "active") == "active"]
 
@@ -3133,21 +3247,36 @@ def render_attendance_and_payroll(
             computed_list.append(res)
 
         if computed_list:
+            pay_cols_rtl = [
+                "الاسم",
+                "الرقم الوظيفي",
+                "المسمى",
+                "المرتب الأساسي",
+                "إجازات رسمية (+يوم)",
+                "المكافآت",
+                "مكافأة ثابتة",
+                "إضافي الحضور والانصراف",
+                "خصم السلف",
+                "خصم الجزاءات",
+                "إجازة بالخصم",
+                "خصم التأخير/الانصراف",
+                "المرتب الفعلي",
+            ]
             sheet_rows = [
                 {
-                    "المرتب الفعلي": r["net_salary"],
-                    "خصم التأخير/الانصراف": r["late_deduction"],
-                    "إجازة بالخصم": r["unpaid_leave_deduction"],
-                    "خصم الجزاءات": r["penalties_deduction"],
-                    "خصم السلف": r["advances_deduction"],
-                    "إضافي الحضور والانصراف": r["overtime_pay"],
-                    "مكافأة ثابتة": r["fixed_allowances_total"],
-                    "المكافآت": r["variable_rewards_total"],
-                    "إجازات رسمية (+يوم)": r["holiday_bonus"],
-                    "المرتب الأساسي": r["base_salary"],
-                    "المسمى": r["job_title"],
-                    "الرقم الوظيفي": r["employee_no"],
                     "الاسم": r["name_ar"],
+                    "الرقم الوظيفي": r["employee_no"],
+                    "المسمى": r["job_title"],
+                    "المرتب الأساسي": r["base_salary"],
+                    "إجازات رسمية (+يوم)": r["holiday_bonus"],
+                    "المكافآت": r["variable_rewards_total"],
+                    "مكافأة ثابتة": r["fixed_allowances_total"],
+                    "إضافي الحضور والانصراف": r["overtime_pay"],
+                    "خصم السلف": r["advances_deduction"],
+                    "خصم الجزاءات": r["penalties_deduction"],
+                    "إجازة بالخصم": r["unpaid_leave_deduction"],
+                    "خصم التأخير/الانصراف": r["late_deduction"],
+                    "المرتب الفعلي": r["net_salary"],
                 }
                 for r in computed_list
             ]
@@ -3166,24 +3295,24 @@ def render_attendance_and_payroll(
             tot_net = round_half_up_2(sum(float(r["net_salary"] or 0) for r in computed_list))
 
             total_row_dict = {
-                "المرتب الفعلي": tot_net,
-                "خصم التأخير/الانصراف": tot_late,
-                "إجازة بالخصم": tot_unpaid_lv,
-                "خصم الجزاءات": tot_pen,
-                "خصم السلف": tot_adv,
-                "إضافي الحضور والانصراف": tot_ot,
-                "مكافأة ثابتة": tot_fixed_all,
-                "المكافآت": tot_var_rew,
-                "إجازات رسمية (+يوم)": tot_hol,
-                "المرتب الأساسي": tot_base,
-                "المسمى": f"عدد: {len(computed_list)}",
-                "الرقم الوظيفي": "—",
                 "الاسم": "الإجمالي العام",
+                "الرقم الوظيفي": "—",
+                "المسمى": f"عدد: {len(computed_list)}",
+                "المرتب الأساسي": tot_base,
+                "إجازات رسمية (+يوم)": tot_hol,
+                "المكافآت": tot_var_rew,
+                "مكافأة ثابتة": tot_fixed_all,
+                "إضافي الحضور والانصراف": tot_ot,
+                "خصم السلف": tot_adv,
+                "خصم الجزاءات": tot_pen,
+                "إجازة بالخصم": tot_unpaid_lv,
+                "خصم التأخير/الانصراف": tot_late,
+                "المرتب الفعلي": tot_net,
             }
 
-            st.dataframe(sheet_rows + [total_row_dict], use_container_width=True, hide_index=True)
+            _render_centered_html_table(sheet_rows + [total_row_dict], pay_cols_rtl)
 
-            st.markdown("#### 📌 ملخص الإجماليات النهائية للشيت")
+            st.markdown('<div class="att-lbl-bold-center">ملخص الإجماليات النهائية للشيت</div>', unsafe_allow_html=True)
             g1, g2, g3, g4, g5, g6 = st.columns(6)
             g1.metric("إجمالي المرتبات الأساسية", f"{tot_base:,.2f} ج")
             g2.metric("إجمالي المكافآت", f"{tot_rew:,.2f} ج")
@@ -3236,29 +3365,37 @@ def render_attendance_and_payroll(
                 st.success(f"✅ تم حفظ وأرشفة مرتبات شهر {pay_ym} بنجاح.")
                 st.rerun()
 
-        st.markdown("#### أرشيف الشهور السابقة المحفوظة")
+        st.markdown('<div class="att-lbl-bold-center">أرشيف الشهور السابقة المحفوظة</div>', unsafe_allow_html=True)
         if payroll_runs:
             months_avail = sorted({str(p.get("payroll_month")) for p in payroll_runs if p.get("payroll_month")}, reverse=True)
             sel_arch_ym = st.selectbox("اختر شهراً من الأرشيف", months_avail, key="arch_ym_sel")
             arch_filtered = [p for p in payroll_runs if str(p.get("payroll_month")) == sel_arch_ym]
-            st.dataframe(
-                [
-                    {
-                        "المرتب الفعلي": p.get("net_salary"),
-                        "تأخيرات": p.get("late_deduction"),
-                        "جزاءات وإجازات بالخصم": p.get("penalties_deduction"),
-                        "سلف": p.get("advances_deduction"),
-                        "إضافي الحضور والانصراف": p.get("overtime_pay"),
-                        "مكافآت": p.get("rewards_total"),
-                        "إجازات رسمية": p.get("holiday_bonus"),
-                        "الأساسي": p.get("base_salary"),
-                        "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", p.get("employee_id")),
-                    }
-                    for p in arch_filtered
-                ],
-                use_container_width=True,
-                hide_index=True,
-            )
+            arch_cols_rtl = [
+                "الموظف",
+                "الأساسي",
+                "إجازات رسمية",
+                "مكافآت",
+                "إضافي الحضور والانصراف",
+                "سلف",
+                "جزاءات وإجازات بالخصم",
+                "تأخيرات",
+                "المرتب الفعلي",
+            ]
+            arch_rows = [
+                {
+                    "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", p.get("employee_id")),
+                    "الأساسي": p.get("base_salary"),
+                    "إجازات رسمية": p.get("holiday_bonus"),
+                    "مكافآت": p.get("rewards_total"),
+                    "إضافي الحضور والانصراف": p.get("overtime_pay"),
+                    "سلف": p.get("advances_deduction"),
+                    "جزاءات وإجازات بالخصم": p.get("penalties_deduction"),
+                    "تأخيرات": p.get("late_deduction"),
+                    "المرتب الفعلي": p.get("net_salary"),
+                }
+                for p in arch_filtered
+            ]
+            _render_centered_html_table(arch_rows, arch_cols_rtl)
 # =====================================================================
 # 6. التقارير المستقلة
 # =====================================================================
