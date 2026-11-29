@@ -403,9 +403,9 @@ def _build_advance_installments_preview(
     for idx in range(1, max(1, int(installments_count)) + 1):
         amt = last_installment_amount if idx == int(installments_count) else monthly_installment
         rows.append({
-            "رقم القسط": idx,
-            "الشهر": _add_months_ym(start_ym, idx - 1),
             "قيمة القسط (ج)": amt,
+            "الشهر": _add_months_ym(start_ym, idx - 1),
+            "رقم القسط": idx,
         })
     return rows
 
@@ -449,8 +449,8 @@ def _build_remaining_schedule_for_employee(
     sorted_months = sorted(monthly_totals.keys())
     schedule_rows = [
         {
-            "الشهر": ym,
             "قيمة القسط / السلفة (ج)": monthly_totals[ym],
+            "الشهر": ym,
         }
         for ym in sorted_months
     ]
@@ -923,11 +923,11 @@ def render_dashboard(
             emp_info = emp_by_id.get(eid, {})
             if eid not in late_by_emp:
                 late_by_emp[eid] = {
-                    "الموظف": emp_info.get("name_ar", "غير معروف"),
-                    "الرقم الوظيفي": emp_info.get("employee_no", ""),
-                    "الفرع": dept_names.get(str(emp_info.get("department_id") or ""), "—"),
-                    "مرات التأخير": 0,
                     "إجمالي دقائق التأخير": 0,
+                    "مرات التأخير": 0,
+                    "الفرع": dept_names.get(str(emp_info.get("department_id") or ""), "—"),
+                    "الرقم الوظيفي": emp_info.get("employee_no", ""),
+                    "الموظف": emp_info.get("name_ar", "غير معروف"),
                 }
             late_by_emp[eid]["مرات التأخير"] += 1
             late_by_emp[eid]["إجمالي دقائق التأخير"] += lm
@@ -949,10 +949,10 @@ def render_dashboard(
             for lr in on_leave_today:
                 emp_obj = emp_by_id.get(str(lr.get("employee_id") or ""), {})
                 leave_today_table.append({
-                    "الموظف": lr.get("employee_name") or emp_obj.get("name_ar", ""),
-                    "نوع الإجازة": lr.get("type_name") or lr.get("type_code", ""),
-                    "الفرع": dept_names.get(str(lr.get("department_id") or emp_obj.get("department_id") or ""), "—"),
                     "إلى تاريخ": str(lr.get("end_date") or "")[:10],
+                    "الفرع": dept_names.get(str(lr.get("department_id") or emp_obj.get("department_id") or ""), "—"),
+                    "نوع الإجازة": lr.get("type_name") or lr.get("type_code", ""),
+                    "الموظف": lr.get("employee_name") or emp_obj.get("name_ar", ""),
                 })
             st.dataframe(leave_today_table, use_container_width=True, hide_index=True)
         else:
@@ -1369,7 +1369,7 @@ def render_leaves_module(
         with st.container(border=True):
             m_head1, m_head2 = st.columns([4.5, 1.2])
             m_head1.markdown("#### ✍️ نافذة تقديم طلب إجازة (تُغلق تلقائياً بعد الإرسال)")
-            if m_head2.button("✖ إغلاق", key="close_leave_modal_btn", use_container_width=True):
+            if m_head2.button("✖ إغلاق", key="close_leave_modal_btn"):
                 st.session_state["show_leave_create_modal"] = False
                 st.session_state["leaves_active_sub_btn"] = "log"
                 st.rerun()
@@ -1516,15 +1516,15 @@ def render_leaves_module(
                 type_label = lr.get("type_name") or lr.get("type_code") or "غير محدد"
                 status_label = lr.get("status") or "—"
                 enriched_rows.append({
-                    "الموظف": emp_label,
-                    "الفرع": branch_label,
-                    "البديل": lr.get("backup_employee_name") or "—",
-                    "نوع الإجازة": type_label,
-                    "من": str(lr.get("start_date") or "")[:10],
-                    "إلى": str(lr.get("end_date") or "")[:10],
-                    "الأيام": lr.get("days"),
-                    "الحالة": status_label,
                     "السبب": lr.get("reason") or "—",
+                    "الحالة": status_label,
+                    "الأيام": lr.get("days"),
+                    "إلى": str(lr.get("end_date") or "")[:10],
+                    "من": str(lr.get("start_date") or "")[:10],
+                    "نوع الإجازة": type_label,
+                    "البديل": lr.get("backup_employee_name") or "—",
+                    "الفرع": branch_label,
+                    "الموظف": emp_label,
                 })
 
             f1, f2, f3, f4 = st.columns(4)
@@ -1667,15 +1667,15 @@ def render_leaves_module(
             cas_t = int(round(float(b.get("casual") or 0)))
             cas_u = int(round(float(b.get("used_casual") or 0)))
             bal_rows.append({
-                "الاسم": emp.get("name_ar"),
-                "الرقم الوظيفي": emp.get("employee_no"),
-                "تاريخ التعيين": str(emp.get("hire_date") or "")[:10],
-                "اعتيادي/سنوي مستحق": ann_t,
-                "مستخدم": ann_u,
-                "متبقي": ann_t - ann_u,
-                "عارضة مستحق": cas_t,
-                "مستخدم عارضة": cas_u,
                 "متبقي عارضة": cas_t - cas_u,
+                "مستخدم عارضة": cas_u,
+                "عارضة مستحق": cas_t,
+                "متبقي": ann_t - ann_u,
+                "مستخدم": ann_u,
+                "اعتيادي/سنوي مستحق": ann_t,
+                "تاريخ التعيين": str(emp.get("hire_date") or "")[:10],
+                "الرقم الوظيفي": emp.get("employee_no"),
+                "الاسم": emp.get("name_ar"),
             })
         st.dataframe(bal_rows, use_container_width=True, hide_index=True)
 # =====================================================================
@@ -1806,15 +1806,15 @@ def render_penalties_rewards_advances(
                 kind_ar = "جزاء" if (pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
                 month_val = str(pr.get("payroll_month") or pr.get("issue_date") or "")[:7]
                 pr_rows.append({
-                    "الموظف": emp_o.get("name_ar") or "غير محدد",
-                    "النوع": kind_ar,
-                    "الشهر": month_val or "—",
-                    "القيمة": pr.get("value"),
-                    "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
-                    "الإجمالي (ج)": pr.get("calculated_amount"),
-                    "العنوان": pr.get("title") or "—",
-                    "السبب": pr.get("reason") or "—",
                     "الحالة": pr.get("status"),
+                    "السبب": pr.get("reason") or "—",
+                    "العنوان": pr.get("title") or "—",
+                    "الإجمالي (ج)": pr.get("calculated_amount"),
+                    "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
+                    "القيمة": pr.get("value"),
+                    "الشهر": month_val or "—",
+                    "النوع": kind_ar,
+                    "الموظف": emp_o.get("name_ar") or "غير محدد",
                 })
 
             f1, f2, f3 = st.columns(3)
@@ -1980,8 +1980,8 @@ def render_penalties_rewards_advances(
             st.dataframe(
                 [
                     {
-                        "رقم القسط": f"{sub['installment_no']}/{sub['installments_count']}",
                         "قيمة المستحق في الشهر (ج)": sub["due_amount"],
+                        "رقم القسط": f"{sub['installment_no']}/{sub['installments_count']}",
                     }
                     for sub in month_summ["items"]
                 ],
@@ -2035,14 +2035,14 @@ def render_penalties_rewards_advances(
             st.dataframe(
                 [
                     {
-                        "الموظف": emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar", ""),
-                        "الإجمالي (ج)": adv.get("total_amount"),
-                        "المتبقي (ج)": adv.get("remaining_amount"),
-                        "نظام السداد": "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور",
-                        "عدد الشهور": adv.get("installments_count"),
-                        "القسط الشهري": adv.get("monthly_installment"),
-                        "بداية الخصم": adv.get("start_payroll_month"),
                         "الحالة": adv.get("status"),
+                        "بداية الخصم": adv.get("start_payroll_month"),
+                        "القسط الشهري": adv.get("monthly_installment"),
+                        "عدد الشهور": adv.get("installments_count"),
+                        "نظام السداد": "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور",
+                        "المتبقي (ج)": adv.get("remaining_amount"),
+                        "الإجمالي (ج)": adv.get("total_amount"),
+                        "الموظف": emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar", ""),
                     }
                     for adv in visible_advances
                 ],
@@ -2299,14 +2299,14 @@ def render_attendance_and_payroll(
             cout_disp = str(rec.get("check_out") or "")[:5] if rec.get("check_out") else ("ممنوع البصمة" if blocked_day else "—")
 
             sheet_rows.append({
-                "التاريخ (work_date)": d_iso,
-                "الحالة / الإجازة": day_state,
-                "دخول (check_in)": cin_disp,
-                "انصراف (check_out)": cout_disp,
-                "تأخير دخول": bd["late_in"],
-                "إضافي دخول": bd["early_in"],
-                "انصراف مبكر": bd["early_out"],
                 "إضافي الحضور والانصراف": bd["overtime_out"],
+                "انصراف مبكر": bd["early_out"],
+                "إضافي دخول": bd["early_in"],
+                "تأخير دخول": bd["late_in"],
+                "انصراف": cout_disp,
+                "دخول": cin_disp,
+                "الحالة / الإجازة": day_state,
+                "التاريخ": d_iso,
             })
 
         df_my_sheet = pd.DataFrame(sheet_rows)
@@ -2319,13 +2319,7 @@ def render_attendance_and_payroll(
                 bg = "background-color: #fef9c3; color: #854d0e; font-weight: 600;"
             else:
                 bg = ""
-            styles = []
-            for col_name in row.index:
-                if col_name in ("تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"):
-                    styles.append(bg + " text-align: center;")
-                else:
-                    styles.append(bg + " text-align: center;")
-            return styles
+            return [bg + " text-align: center;" for _ in row.index]
 
         st.dataframe(df_my_sheet.style.apply(_style_my_sheet, axis=1), use_container_width=True, hide_index=True)
 
@@ -2488,14 +2482,14 @@ def render_attendance_and_payroll(
                     status_col = "—"
 
                 grid_seed.append({
-                    "التاريخ": d_iso,
-                    "الحالة / الإجازة": status_col,
-                    "دخول": "" if d_iso in blocked_reason_by_iso else str(existing_rec.get("check_in") or "")[:5],
-                    "انصراف": "" if d_iso in blocked_reason_by_iso else str(existing_rec.get("check_out") or "")[:5],
-                    "تأخير دخول": bd["late_in"],
-                    "إضافي دخول": bd["early_in"],
-                    "انصراف مبكر": bd["early_out"],
                     "إضافي الحضور والانصراف": bd["overtime_out"],
+                    "انصراف مبكر": bd["early_out"],
+                    "إضافي دخول": bd["early_in"],
+                    "تأخير دخول": bd["late_in"],
+                    "انصراف": "" if d_iso in blocked_reason_by_iso else str(existing_rec.get("check_out") or "")[:5],
+                    "دخول": "" if d_iso in blocked_reason_by_iso else str(existing_rec.get("check_in") or "")[:5],
+                    "الحالة / الإجازة": status_col,
+                    "التاريخ": d_iso,
                 })
 
             df_man_seed = pd.DataFrame(grid_seed)
@@ -2513,18 +2507,18 @@ def render_attendance_and_payroll(
             edited_df = st.data_editor(
                 df_man_seed.style.apply(_style_man_grid, axis=1),
                 use_container_width=False,
-                width=980,
+                width=920,
                 hide_index=True,
                 disabled=["التاريخ", "الحالة / الإجازة", "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"],
                 column_config={
-                    "التاريخ": st.column_config.TextColumn("التاريخ", width=110),
-                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width=165),
-                    "دخول": st.column_config.TextColumn("دخول", width=85),
-                    "انصراف": st.column_config.TextColumn("انصراف", width=85),
-                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width=95),
-                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width=95),
-                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width=95),
-                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width=155),
+                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width=135),
+                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width=85),
+                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width=85),
+                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width=85),
+                    "انصراف": st.column_config.TextColumn("انصراف", width=75),
+                    "دخول": st.column_config.TextColumn("دخول", width=75),
+                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width=135),
+                    "التاريخ": st.column_config.TextColumn("التاريخ", width=105),
                 },
                 key=f"manual_att_editor_{man_emp_id}_{man_ym}",
             )
@@ -2639,13 +2633,13 @@ def render_attendance_and_payroll(
             if sel_ot_emp != "الكل" and emp_lbl != sel_ot_emp:
                 continue
             ot_rows.append({
-                "الموظف": emp_o.get("name_ar", ""),
-                "الشهر": rec_ym,
-                "التاريخ": str(rec.get("work_date") or "")[:10],
-                "الانصراف": str(rec.get("check_out") or "")[:5],
-                "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
-                "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
                 "حالة الاعتماد": rec.get("overtime_status"),
+                "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
+                "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
+                "الانصراف": str(rec.get("check_out") or "")[:5],
+                "التاريخ": str(rec.get("work_date") or "")[:10],
+                "الشهر": rec_ym,
+                "الموظف": emp_o.get("name_ar", ""),
             })
 
         if ot_rows:
@@ -2747,19 +2741,19 @@ def render_attendance_and_payroll(
         if computed_list:
             sheet_rows = [
                 {
-                    "الاسم": r["name_ar"],
-                    "الرقم الوظيفي": r["employee_no"],
-                    "المسمى": r["job_title"],
-                    "المرتب الأساسي": r["base_salary"],
-                    "إجازات رسمية (+يوم)": r["holiday_bonus"],
-                    "المكافآت": r["variable_rewards_total"],
-                    "مكافأة ثابتة": r["fixed_allowances_total"],
-                    "إضافي الحضور والانصراف": r["overtime_pay"],
-                    "خصم السلف": r["advances_deduction"],
-                    "خصم الجزاءات": r["penalties_deduction"],
-                    "إجازة بالخصم": r["unpaid_leave_deduction"],
-                    "خصم التأخير/الانصراف": r["late_deduction"],
                     "المرتب الفعلي": r["net_salary"],
+                    "خصم التأخير/الانصراف": r["late_deduction"],
+                    "إجازة بالخصم": r["unpaid_leave_deduction"],
+                    "خصم الجزاءات": r["penalties_deduction"],
+                    "خصم السلف": r["advances_deduction"],
+                    "إضافي الحضور والانصراف": r["overtime_pay"],
+                    "مكافأة ثابتة": r["fixed_allowances_total"],
+                    "المكافآت": r["variable_rewards_total"],
+                    "إجازات رسمية (+يوم)": r["holiday_bonus"],
+                    "المرتب الأساسي": r["base_salary"],
+                    "المسمى": r["job_title"],
+                    "الرقم الوظيفي": r["employee_no"],
+                    "الاسم": r["name_ar"],
                 }
                 for r in computed_list
             ]
@@ -2778,19 +2772,19 @@ def render_attendance_and_payroll(
             tot_net = round_half_up_2(sum(float(r["net_salary"] or 0) for r in computed_list))
 
             total_row_dict = {
-                "الاسم": "الإجمالي العام",
-                "الرقم الوظيفي": "—",
-                "المسمى": f"عدد: {len(computed_list)}",
-                "المرتب الأساسي": tot_base,
-                "إجازات رسمية (+يوم)": tot_hol,
-                "المكافآت": tot_var_rew,
-                "مكافأة ثابتة": tot_fixed_all,
-                "إضافي الحضور والانصراف": tot_ot,
-                "خصم السلف": tot_adv,
-                "خصم الجزاءات": tot_pen,
-                "إجازة بالخصم": tot_unpaid_lv,
-                "خصم التأخير/الانصراف": tot_late,
                 "المرتب الفعلي": tot_net,
+                "خصم التأخير/الانصراف": tot_late,
+                "إجازة بالخصم": tot_unpaid_lv,
+                "خصم الجزاءات": tot_pen,
+                "خصم السلف": tot_adv,
+                "إضافي الحضور والانصراف": tot_ot,
+                "مكافأة ثابتة": tot_fixed_all,
+                "المكافآت": tot_var_rew,
+                "إجازات رسمية (+يوم)": tot_hol,
+                "المرتب الأساسي": tot_base,
+                "المسمى": f"عدد: {len(computed_list)}",
+                "الرقم الوظيفي": "—",
+                "الاسم": "الإجمالي العام",
             }
 
             st.dataframe(sheet_rows + [total_row_dict], use_container_width=True, hide_index=True)
@@ -2856,15 +2850,15 @@ def render_attendance_and_payroll(
             st.dataframe(
                 [
                     {
-                        "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", p.get("employee_id")),
-                        "الأساسي": p.get("base_salary"),
-                        "إجازات رسمية": p.get("holiday_bonus"),
-                        "مكافآت": p.get("rewards_total"),
-                        "إضافي الحضور والانصراف": p.get("overtime_pay"),
-                        "سلف": p.get("advances_deduction"),
-                        "جزاءات وإجازات بالخصم": p.get("penalties_deduction"),
-                        "تأخيرات": p.get("late_deduction"),
                         "المرتب الفعلي": p.get("net_salary"),
+                        "تأخيرات": p.get("late_deduction"),
+                        "جزاءات وإجازات بالخصم": p.get("penalties_deduction"),
+                        "سلف": p.get("advances_deduction"),
+                        "إضافي الحضور والانصراف": p.get("overtime_pay"),
+                        "مكافآت": p.get("rewards_total"),
+                        "إجازات رسمية": p.get("holiday_bonus"),
+                        "الأساسي": p.get("base_salary"),
+                        "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", p.get("employee_id")),
                     }
                     for p in arch_filtered
                 ],
@@ -2897,12 +2891,12 @@ def render_reports_module(
     if rep_type == "تقرير الجزاءات الشهري":
         rows = [
             {
-                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
-                "التاريخ": str(p.get("issue_date") or "")[:10],
-                "القيمة": p.get("calculated_amount"),
-                "العنوان": p.get("title"),
-                "السبب": p.get("reason"),
                 "الحالة": p.get("status"),
+                "السبب": p.get("reason"),
+                "العنوان": p.get("title"),
+                "القيمة": p.get("calculated_amount"),
+                "التاريخ": str(p.get("issue_date") or "")[:10],
+                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
             }
             for p in penalties_rewards
             if p.get("entry_type") == "penalty" and str(p.get("payroll_month") or "")[:7] == rep_ym[:7]
@@ -2912,12 +2906,12 @@ def render_reports_module(
     elif rep_type == "تقرير المكافآت الشهري":
         rows = [
             {
-                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
-                "التاريخ": str(p.get("issue_date") or "")[:10],
-                "القيمة": p.get("calculated_amount"),
-                "العنوان": p.get("title"),
-                "السبب": p.get("reason"),
                 "الحالة": p.get("status"),
+                "السبب": p.get("reason"),
+                "العنوان": p.get("title"),
+                "القيمة": p.get("calculated_amount"),
+                "التاريخ": str(p.get("issue_date") or "")[:10],
+                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
             }
             for p in penalties_rewards
             if p.get("entry_type") == "reward" and str(p.get("payroll_month") or "")[:7] == rep_ym[:7]
@@ -2927,12 +2921,12 @@ def render_reports_module(
     elif rep_type == "تقرير الإجازات الشهري":
         rows = [
             {
-                "الموظف": lr.get("employee_name"),
-                "النوع": lr.get("type_name"),
-                "من": str(lr.get("start_date"))[:10],
-                "إلى": str(lr.get("end_date"))[:10],
-                "الأيام": lr.get("days"),
                 "الحالة": lr.get("status"),
+                "الأيام": lr.get("days"),
+                "إلى": str(lr.get("end_date"))[:10],
+                "من": str(lr.get("start_date"))[:10],
+                "النوع": lr.get("type_name"),
+                "الموظف": lr.get("employee_name"),
             }
             for lr in leave_requests
             if str(lr.get("start_date") or "")[:7] == rep_ym[:7]
@@ -3206,19 +3200,19 @@ def render_admin_and_staff(
         st.dataframe(
             [
                 {
-                    "الاسم": e.get("name_ar"),
-                    "رقم": e.get("employee_no"),
-                    "المسمى الوظيفي": e.get("job_title"),
-                    "الدور": e.get("role"),
-                    "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
-                    "إلى الساعة": str(e.get("work_end_time") or "17:00")[:5],
+                    "الحالة": e.get("status"),
+                    "مكافآت ثابتة": "، ".join(f"{k}: {v:g}" for k, v in extract_active_fixed_allowances(e).items()) or "—",
+                    "المرتب الأساسي": e.get("base_salary"),
                     "ساعات العمل": e.get("work_hours") if e.get("work_hours") is not None else _calculate_work_hours(
                         _parse_time_safe(e.get("work_start_time"), time(9, 0)),
                         _parse_time_safe(e.get("work_end_time"), time(17, 0)),
                     ),
-                    "المرتب الأساسي": e.get("base_salary"),
-                    "مكافآت ثابتة": "، ".join(f"{k}: {v:g}" for k, v in extract_active_fixed_allowances(e).items()) or "—",
-                    "الحالة": e.get("status"),
+                    "إلى الساعة": str(e.get("work_end_time") or "17:00")[:5],
+                    "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
+                    "الدور": e.get("role"),
+                    "المسمى الوظيفي": e.get("job_title"),
+                    "رقم": e.get("employee_no"),
+                    "الاسم": e.get("name_ar"),
                 }
                 for e in employees
             ],
@@ -3246,7 +3240,7 @@ def render_admin_and_staff(
                     st.rerun()
 
         st.dataframe(
-            [{"الاسم": d.get("name"), "الكود": d.get("code")} for d in departments],
+            [{"الكود": d.get("code"), "الاسم": d.get("name")} for d in departments],
             use_container_width=True,
             hide_index=True,
         )
