@@ -9,6 +9,7 @@ from ui_components import (
     render_admin_and_staff,
     render_approvals_inbox,
     render_attendance_and_payroll,
+    render_basic_employee_profile,
     render_dashboard,
     render_kpis_module,
     render_leaves_module,
@@ -17,7 +18,7 @@ from ui_components import (
 )
 
 st.set_page_config(
-    page_title="نظام HR — معامل ا.د أسامة عبد المتعال منصور",
+    page_title="معامل ا.د أسامة عبد المتعال منصور",
     page_icon="🏥",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -26,13 +27,15 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
 
         [data-testid="stSidebar"], [data-testid="collapsedControl"] {
             display: none !important;
         }
 
-        html, body, .stApp, .main, [data-testid="stAppViewContainer"], [class*="css"] {
+        html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+        [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+        [data-testid="stText"], p, span, div, label, h1, h2, h3, h4, h5, h6 {
             font-family: 'Cairo', sans-serif !important;
             font-size: 14px !important;
             direction: rtl !important;
@@ -40,54 +43,72 @@ st.markdown(
         }
 
         .main .block-container {
-            padding-top: 1.1rem !important;
+            padding-top: 1.0rem !important;
             padding-bottom: 2.2rem !important;
-            max-width: 1180px !important;
+            max-width: 1160px !important;
             margin: 0 auto !important;
         }
 
         .lab-center-title {
             background: linear-gradient(135deg, #0f4c5c 0%, #1c7285 100%);
-            color: #ffffff !important;
-            padding: 15px 22px;
-            border-radius: 14px;
-            margin-bottom: 16px;
-            text-align: center !important;
-            box-shadow: 0 4px 14px rgba(15, 76, 92, 0.14);
+            padding: 14px 20px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            box-shadow: 0 3px 10px rgba(15, 76, 92, 0.14);
         }
 
         .lab-center-title h2 {
             margin: 0 !important;
             font-size: 20px !important;
-            font-weight: 700 !important;
+            font-weight: 800 !important;
             color: #ffffff !important;
             text-align: center !important;
+            width: 100% !important;
+            display: block !important;
         }
 
-        .user-bar-card {
+        .top-slim-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
             background: #f8fafc;
             border: 1px solid #cbd5e1;
-            border-radius: 12px;
-            padding: 10px 16px;
-            margin-bottom: 16px;
+            border-radius: 10px;
+            padding: 8px 14px;
+            margin-bottom: 14px;
+        }
+
+        .top-user-right {
+            font-size: 15px !important;
+            font-weight: 700 !important;
+            color: #0f172a;
+            text-align: right !important;
         }
 
         .stButton > button {
-            border-radius: 10px !important;
+            border-radius: 8px !important;
             font-weight: 700 !important;
-            font-size: 16px !important;
-            padding: 0.55rem 0.95rem !important;
-            min-height: 46px;
+            font-size: 15px !important;
+            padding: 0.36rem 0.78rem !important;
+            min-height: 38px !important;
+            line-height: 1.25 !important;
         }
 
-        [data-testid="stDataFrame"] th {
-            text-align: right !important;
+        [data-testid="stDataFrame"] th,
+        [data-testid="stDataFrame"] [role="columnheader"] {
+            text-align: center !important;
+            justify-content: center !important;
+            font-weight: 800 !important;
             font-size: 14px !important;
-            font-weight: 700 !important;
+            background-color: #e2e8f0 !important;
+            color: #0f172a !important;
+            border-bottom: 2px solid #0f4c5c !important;
         }
 
-        [data-testid="stDataFrame"] td {
-            text-align: right !important;
+        [data-testid="stDataFrame"] td,
+        [data-testid="stDataFrame"] [role="gridcell"] {
+            text-align: center !important;
+            justify-content: center !important;
             font-size: 14px !important;
         }
     </style>
@@ -174,8 +195,6 @@ def main() -> None:
     current_user = st.session_state["current_user"]
     if "active_page" not in st.session_state:
         st.session_state["active_page"] = "الرئيسية"
-    if "show_change_pwd_card" not in st.session_state:
-        st.session_state["show_change_pwd_card"] = False
 
     pending_cnt = get_pending_approvals_count(
         current_user,
@@ -192,76 +211,23 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    with st.container():
-        u_c1, u_c2, u_c3, u_c4, u_c5 = st.columns([2.6, 1.2, 1.3, 1.2, 1.2])
-        u_c1.markdown(f"**👤 {current_user.get('name_ar')}** (`{current_user.get('role')}`)")
-        if u_c2.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
+    bar_left_spacer, bar_right_user, bar_left_home, bar_left_exit = st.columns([4.4, 3.0, 1.3, 1.2])
+    with bar_right_user:
+        st.markdown(f'<div class="top-user-right">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
+    with bar_left_home:
+        if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
             st.session_state["active_page"] = "الرئيسية"
-            st.session_state["show_change_pwd_card"] = False
             st.rerun()
-        if u_c3.button("🔑 تغيير الباسورد", key="top_pwd_btn", use_container_width=True):
-            st.session_state["show_change_pwd_card"] = not st.session_state.get("show_change_pwd_card", False)
-            st.rerun()
-        if u_c4.button("🔄 تحديث", key="top_refresh_btn", use_container_width=True):
-            for k in [
-                "live_org_patch",
-                "local_regulations_store",
-                "local_complaints_store",
-                "calculated_leave_days",
-                "show_leave_create_modal",
-                "show_pr_create_modal",
-            ]:
-                st.session_state.pop(k, None)
-            st.cache_data.clear()
-            st.rerun()
-        if u_c5.button("خروج", key="top_logout_btn", use_container_width=True):
+    with bar_left_exit:
+        if st.button("خروج", key="top_logout_btn", use_container_width=True):
             del st.session_state["current_user"]
             st.session_state.pop("active_page", None)
-            st.session_state.pop("show_change_pwd_card", None)
             st.rerun()
-
-    if st.session_state.get("show_change_pwd_card"):
-        with st.container(border=True):
-            st.markdown("#### 🔑 تغيير رمز الدخول / الباسورد")
-            with st.form("self_change_password_form", clear_on_submit=True):
-                old_p = st.text_input("الباسورد الحالي", type="password")
-                new_p = st.text_input("الباسورد الجديد", type="password")
-                conf_p = st.text_input("تأكيد الباسورد الجديد", type="password")
-                sc1, sc2 = st.columns([1.4, 1.4])
-                save_p_btn = sc1.form_submit_button("حفظ الباسورد الجديد", type="primary")
-                close_p_btn = sc2.form_submit_button("إغلاق")
-
-                if save_p_btn:
-                    cur_saved = str(current_user.get("pin_code") or "").strip()
-                    if cur_saved and old_p.strip() != cur_saved:
-                        st.error("الباسورد الحالي غير صحيح.")
-                    elif len(new_p.strip()) < 3:
-                        st.error("يرجى إدخال باسورد جديد لا يقل عن 3 أحرف/أرقام.")
-                    elif new_p.strip() != conf_p.strip():
-                        st.error("الباسورد الجديد غير متطابق مع التأكيد.")
-                    else:
-                        update_record("employees", current_user["id"], {"pin_code": new_p.strip()})
-                        st.session_state["current_user"] = {**current_user, "pin_code": new_p.strip()}
-                        st.session_state["show_change_pwd_card"] = False
-                        write_audit_log(
-                            "employees",
-                            "change_password",
-                            "تعديل",
-                            f"تغيير الباسورد للموظف {current_user.get('name_ar')}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=str(current_user.get("id") or ""),
-                        )
-                        st.success("✅ تم تحديث الباسورد بنجاح.")
-                        st.rerun()
-
-                if close_p_btn:
-                    st.session_state["show_change_pwd_card"] = False
-                    st.rerun()
 
     page = st.session_state["active_page"]
 
     if page == "الرئيسية":
-        st.markdown("### 🎛️ القائمة الرئيسية")
+        st.markdown("### القائمة الرئيسية")
         home_modules = [
             ("الداش بورد", "📊 الداش بورد"),
             ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
@@ -273,6 +239,7 @@ def main() -> None:
             ("اللوائح", "📜 اللوائح"),
             ("الشكاوى", "📩 الشكاوى"),
             ("الموافقات", approvals_lbl),
+            ("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"),
         ]
         for row_start in range(0, len(home_modules), 2):
             cols = st.columns(2)
@@ -280,13 +247,14 @@ def main() -> None:
                 if row_start + idx_c < len(home_modules):
                     p_key, p_lbl = home_modules[row_start + idx_c]
                     with cols[idx_c]:
-                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}", use_container_width=True):
+                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}"):
                             st.session_state["active_page"] = p_key
-                            st.session_state["show_change_pwd_card"] = False
                             st.rerun()
         return
 
-    if page == "الداش بورد":
+    if page == "البيانات الأساسية للموظف":
+        render_basic_employee_profile(current_user=current_user, employees=employees)
+    elif page == "الداش بورد":
         render_dashboard(employees, departments, shifts, leave_requests, attendance_logs, advances)
     elif page == "الإجازات والأرصدة":
         render_leaves_module(current_user, employees, departments, leave_types, leave_balances, leave_requests, org_settings)
