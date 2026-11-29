@@ -1761,9 +1761,7 @@ def render_leaves_module(
         for idx_c, (c_title, c_val) in enumerate(row1_cards):
             with r1_cols[idx_c]:
                 st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
-                st.button(f"{c_title}
-
-{c_val}", key=f"bal_pill_r1_{idx_c}", disabled=True)
+                st.button(f"{c_title}\n\n{c_val}", key=f"bal_pill_r1_{idx_c}", disabled=True)
                 st.markdown("</div>", unsafe_allow_html=True)
 
         st.write("")
@@ -1776,9 +1774,7 @@ def render_leaves_module(
         for idx_c2, (c_title2, c_val2) in enumerate(row2_cards):
             with r2_cols[idx_c2]:
                 st.markdown('<div class="lv-stat-pill-btn">', unsafe_allow_html=True)
-                st.button(f"{c_title2}
-
-{c_val2}", key=f"bal_pill_r2_{idx_c2}", disabled=True)
+                st.button(f"{c_title2}\n\n{c_val2}", key=f"bal_pill_r2_{idx_c2}", disabled=True)
                 st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "all_bal" and can_manage_all_balances:
