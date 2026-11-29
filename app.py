@@ -1,8 +1,6 @@
 from typing import Any, Dict, List
 import streamlit as st
 
-from theme import apply_global_theme, render_brand_header
-
 from complaints_module import render_complaints_module
 from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
@@ -21,12 +19,100 @@ from ui_components import (
 
 st.set_page_config(
     page_title="معامل ا.د أسامة عبد المتعال منصور",
-    page_icon="logo.png",
+    page_icon="🏥",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
 
-apply_global_theme()
+st.markdown(
+    """
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap');
+
+        [data-testid="stSidebar"], [data-testid="collapsedControl"] {
+            display: none !important;
+        }
+
+        html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
+        [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+        [data-testid="stText"], p, span, div, label, h1, h2, h3, h4, h5, h6 {
+            font-family: 'Cairo', sans-serif !important;
+            font-size: 14px !important;
+            direction: rtl !important;
+            text-align: right !important;
+        }
+
+        .main .block-container {
+            padding-top: 1.0rem !important;
+            padding-bottom: 2.2rem !important;
+            max-width: 1180px !important;
+            margin: 0 auto !important;
+        }
+
+        .lab-center-title {
+            background: linear-gradient(135deg, #0f4c5c 0%, #1c7285 100%);
+            padding: 14px 20px;
+            border-radius: 12px;
+            margin-bottom: 12px;
+            box-shadow: 0 3px 10px rgba(15, 76, 92, 0.14);
+        }
+
+        .lab-center-title h2 {
+            margin: 0 !important;
+            font-size: 20px !important;
+            font-weight: 800 !important;
+            color: #ffffff !important;
+            text-align: center !important;
+            width: 100% !important;
+            display: block !important;
+        }
+
+        .top-user-right {
+            font-size: 15px !important;
+            font-weight: 700 !important;
+            color: #0f172a;
+            text-align: right !important;
+        }
+
+        .stButton > button {
+            border-radius: 8px !important;
+            font-weight: 700 !important;
+            font-size: 15px !important;
+            padding: 0.36rem 0.78rem !important;
+            min-height: 38px !important;
+            line-height: 1.25 !important;
+        }
+
+        [data-testid="stDataFrame"], [data-testid="stDataEditor"],
+        [data-testid="stDataFrame"] > div, [data-testid="stDataEditor"] > div {
+            direction: rtl !important;
+        }
+
+        [data-testid="stDataFrame"] th,
+        [data-testid="stDataFrame"] [role="columnheader"],
+        [data-testid="stDataEditor"] th,
+        [data-testid="stDataEditor"] [role="columnheader"] {
+            text-align: center !important;
+            justify-content: center !important;
+            font-weight: 800 !important;
+            font-size: 14px !important;
+            background-color: #dbeafe !important;
+            color: #0f172a !important;
+            border-bottom: 2px solid #0f4c5c !important;
+        }
+
+        [data-testid="stDataFrame"] td,
+        [data-testid="stDataFrame"] [role="gridcell"],
+        [data-testid="stDataEditor"] td,
+        [data-testid="stDataEditor"] [role="gridcell"] {
+            text-align: center !important;
+            justify-content: center !important;
+            font-size: 14px !important;
+        }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 def _ensure_bootstrap_gm(employees: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -66,15 +152,6 @@ def main() -> None:
         kpi_evaluations = fetch_table("kpi_evaluations", order_by="created_at", desc=True, limit=2000)
         org_rows = fetch_table("org_settings", limit=5)
         org_settings: Dict[str, Any] = org_rows[0] if org_rows else {"org_name": "معامل ا.د أسامة عبد المتعال منصور"}
-        # Optional read-only datasets used only for executive dashboard summaries.
-        try:
-            complaints = fetch_table("complaints", order_by="created_at", desc=True, limit=1500)
-        except Exception:
-            complaints = []
-        try:
-            regulations = fetch_table("regulations", order_by="created_at", desc=True, limit=500)
-        except Exception:
-            regulations = []
 
         if "current_user" in st.session_state and st.session_state["current_user"]:
             cur_uid = str(st.session_state["current_user"].get("id") or "")
@@ -89,8 +166,10 @@ def main() -> None:
     org_title = org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور"
 
     if "current_user" not in st.session_state:
-        render_brand_header(org_title, "بوابة الموظفين والإدارة")
-        st.markdown('<div class="login-subtitle">يرجى اختيار الحساب وإدخال رمز الدخول للمتابعة</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="lab-center-title"><h2>{org_title}</h2></div>',
+            unsafe_allow_html=True,
+        )
         active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
         labels = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emps}
         if not labels:
@@ -125,14 +204,14 @@ def main() -> None:
     )
     approvals_lbl = f"🔔 الموافقات ({pending_cnt})" if pending_cnt > 0 else "🔔 الموافقات"
 
-    render_brand_header(org_title, "نظام إدارة الموارد البشرية")
+    st.markdown(
+        f'<div class="lab-center-title"><h2>{org_title}</h2></div>',
+        unsafe_allow_html=True,
+    )
 
     _, bar_right_user, bar_left_home, bar_left_exit = st.columns([4.4, 3.0, 1.3, 1.2])
     with bar_right_user:
-        user_name = str(current_user.get("name_ar") or "مستخدم النظام").replace("<", "&lt;").replace(">", "&gt;")
-        user_role = str(current_user.get("job_title") or current_user.get("role") or "")
-        user_role = user_role.replace("<", "&lt;").replace(">", "&gt;")
-        st.markdown(f'<div class="top-user-right">👤 {user_name}<small>{user_role}</small></div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="top-user-right">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
     with bar_left_home:
         if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
             st.session_state["active_page"] = "الرئيسية"
@@ -146,47 +225,35 @@ def main() -> None:
     page = st.session_state["active_page"]
 
     if page == "الرئيسية":
-        st.markdown('<div class="home-page-title">القائمة الرئيسية</div>', unsafe_allow_html=True)
-        st.caption("اختر اسم الوحدة التي تريد العمل عليها.")
+        st.markdown("### القائمة الرئيسية")
         home_modules = [
-            ("الداش بورد", "📊 الداش بورد", "مؤشرات الأداء والمتابعة التنفيذية"),
-            ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "طلبات الإجازات والأرصدة والمتابعة"),
-            ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف", "القرارات المالية والسلف"),
-            ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll", "الحضور والانصراف ومسير الرواتب"),
-            ("التقارير", "📑 التقارير", "التقارير الإدارية والمالية"),
-            ("الـ KPIs", "🎯 الـ KPIs", "تقييم الأداء ومؤشرات الموظفين"),
-            ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات", "بيانات العاملين والهيكل التنظيمي"),
-            ("اللوائح", "📜 اللوائح", "اللوائح والقرارات المعتمدة"),
-            ("الشكاوى", "📩 الشكاوى", "تسجيل الشكاوى ومتابعة نتائجها"),
-            ("الموافقات", approvals_lbl, "الطلبات التي تتطلب إجراءً أو اعتمادًا"),
-            ("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", "الملف الوظيفي والبيانات الشخصية"),
+            ("الداش بورد", "📊 الداش بورد"),
+            ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
+            ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف"),
+            ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"),
+            ("التقارير", "📑 التقارير"),
+            ("الـ KPIs", "🎯 الـ KPIs"),
+            ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات"),
+            ("اللوائح", "📜 اللوائح"),
+            ("الشكاوى", "📩 الشكاوى"),
+            ("الموافقات", approvals_lbl),
+            ("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"),
         ]
         for row_start in range(0, len(home_modules), 2):
-            cols = st.columns(2, gap="large")
+            cols = st.columns(2)
             for idx_c in range(2):
                 if row_start + idx_c < len(home_modules):
-                    p_key, p_lbl, p_desc = home_modules[row_start + idx_c]
+                    p_key, p_lbl = home_modules[row_start + idx_c]
                     with cols[idx_c]:
-                        with st.container(border=True):
-                            # The module name itself is the navigation control; no separate "open" button.
-                            if st.button(p_lbl, key=f"home_mod_btn_{p_key}", use_container_width=True, type="secondary"):
-                                st.session_state["active_page"] = p_key
-                                st.rerun()
-                            st.caption(p_desc)
+                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}"):
+                            st.session_state["active_page"] = p_key
+                            st.rerun()
         return
 
     if page == "البيانات الأساسية للموظف":
         render_basic_employee_profile(current_user=current_user, employees=employees)
     elif page == "الداش بورد":
-        render_dashboard(
-            employees, departments, shifts, leave_requests, attendance_logs, advances,
-            penalties_rewards=penalties_rewards,
-            payroll_runs=payroll_runs,
-            kpi_evaluations=kpi_evaluations,
-            complaints=complaints,
-            regulations=regulations,
-            pending_approvals=pending_cnt,
-        )
+        render_dashboard(employees, departments, shifts, leave_requests, attendance_logs, advances)
     elif page == "الإجازات والأرصدة":
         render_leaves_module(current_user, employees, departments, leave_types, leave_balances, leave_requests, org_settings)
     elif page == "الموافقات":
