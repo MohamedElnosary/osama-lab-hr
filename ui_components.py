@@ -1939,7 +1939,16 @@ def render_penalties_rewards_advances(
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 8px 0 12px 0 !important;
+                margin: 10px 0 12px 0 !important;
+            }
+            .pr-adv-sec-bold {
+                font-size: 16px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 10px 0 8px 0 !important;
             }
             .pr-adv-lbl-center {
                 font-size: 14px !important;
@@ -1951,11 +1960,11 @@ def render_penalties_rewards_advances(
                 margin: 8px 0 4px 0 !important;
             }
             .pr-adv-box-narrow {
-                max-width: 340px !important;
+                max-width: 260px !important;
                 margin: 0 auto !important;
             }
             .pr-adv-form-wrap {
-                max-width: 680px !important;
+                max-width: 720px !important;
                 margin: 0 auto !important;
             }
             .pr-adv-form-wrap input,
@@ -1966,6 +1975,11 @@ def render_penalties_rewards_advances(
                 text-align: center !important;
                 justify-content: center !important;
                 font-weight: 700 !important;
+            }
+            .pr-adv-inline-row [data-testid="stHorizontalBlock"] {
+                gap: 12px !important;
+                justify-content: center !important;
+                align-items: flex-end !important;
             }
         </style>
         """,
@@ -2043,7 +2057,7 @@ def render_penalties_rewards_advances(
                         st.markdown('<div class="pr-adv-lbl-center">شهر الخصم الإضافة</div>', unsafe_allow_html=True)
                         pay_month = st.text_input("شهر الخصم الإضافة", value=cur_cycle_ym, label_visibility="collapsed")
 
-                    _, mid_title_col, _ = st.columns([1.0, 2.0, 1.0])
+                    _, mid_title_col, _ = st.columns([1.0, 1.4, 1.0])
                     with mid_title_col:
                         st.markdown('<div class="pr-adv-lbl-center">عنوان مختصر</div>', unsafe_allow_html=True)
                         title_inp = st.text_input("عنوان مختصر", placeholder="عنوان مختصر", label_visibility="collapsed")
@@ -2090,7 +2104,6 @@ def render_penalties_rewards_advances(
                 st.markdown("</div>", unsafe_allow_html=True)
 
     if active_sub == "track_pr":
-        st.markdown('<div class="pr-adv-title-center">سجل تتبع الجزاءات والمكافآت</div>', unsafe_allow_html=True)
         visible_pr = _filter_visible_penalties_rewards(current_user, employees, penalties_rewards)
         if visible_pr:
             pr_cols_rtl = [
@@ -2126,9 +2139,15 @@ def render_penalties_rewards_advances(
             type_opts = ["الكل", "جزاء", "مكافأة"]
             month_opts = ["الكل"] + sorted({r["الشهر"] for r in pr_rows if r["الشهر"] != "—"}, reverse=True)
 
-            sel_emp_pr = f1.selectbox("فلتر باسم الموظف", emp_opts, key="pr_f_emp")
-            sel_type_pr = f2.selectbox("فلتر بالنوع (مكافأة / جزاء)", type_opts, key="pr_f_type")
-            sel_month_pr = f3.selectbox("فلتر بالشهر", month_opts, key="pr_f_month")
+            with f1:
+                st.markdown('<div class="pr-adv-lbl-center">فلتر باسم الموظف</div>', unsafe_allow_html=True)
+                sel_emp_pr = st.selectbox("فلتر باسم الموظف", emp_opts, key="pr_f_emp", label_visibility="collapsed")
+            with f2:
+                st.markdown('<div class="pr-adv-lbl-center">فلتر بالنوع (مكافأة / جزاء)</div>', unsafe_allow_html=True)
+                sel_type_pr = st.selectbox("فلتر بالنوع (مكافأة / جزاء)", type_opts, key="pr_f_type", label_visibility="collapsed")
+            with f3:
+                st.markdown('<div class="pr-adv-lbl-center">فلتر بالشهر</div>', unsafe_allow_html=True)
+                sel_month_pr = st.selectbox("فلتر بالشهر", month_opts, key="pr_f_month", label_visibility="collapsed")
 
             filtered_pr = [
                 r for r in pr_rows
@@ -2153,30 +2172,32 @@ def render_penalties_rewards_advances(
             t_lbl = f"{te.get('name_ar')} (#{te.get('employee_no')})"
             target_map[t_lbl] = te
 
-        st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
-        st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
-        chosen_adv_target_lbl = st.selectbox(
-            "اسم الموظف",
-            list(target_map.keys()),
-            key="adv_target_emp_sel",
-            label_visibility="collapsed",
-        )
+        # اسم الموظف ونظام السداد على نفس السطر
+        st.markdown('<div class="pr-adv-inline-row">', unsafe_allow_html=True)
+        r1_c1, r1_c2 = st.columns(2)
+        with r1_c1:
+            st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
+            chosen_adv_target_lbl = st.selectbox(
+                "اسم الموظف",
+                list(target_map.keys()),
+                key="adv_target_emp_sel",
+                label_visibility="collapsed",
+            )
+        with r1_c2:
+            st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
+            rep_mode = st.selectbox(
+                "نظام السداد",
+                ["single_month", "installments_count"],
+                format_func=lambda x: {
+                    "single_month": "خصم كامل في نفس الشهر",
+                    "installments_count": "تقسيط على عدد الشهور",
+                }[x],
+                key="adv_repayment_mode_sel",
+                label_visibility="collapsed",
+            )
         st.markdown("</div>", unsafe_allow_html=True)
-        chosen_adv_emp = target_map[chosen_adv_target_lbl]
 
-        st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
-        st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
-        rep_mode = st.selectbox(
-            "نظام السداد",
-            ["single_month", "installments_count"],
-            format_func=lambda x: {
-                "single_month": "خصم كامل في نفس الشهر",
-                "installments_count": "تقسيط على عدد الشهور",
-            }[x],
-            key="adv_repayment_mode_sel",
-            label_visibility="collapsed",
-        )
-        st.markdown("</div>", unsafe_allow_html=True)
+        chosen_adv_emp = target_map[chosen_adv_target_lbl]
 
         if rep_mode == "installments_count":
             c1, c2, c3, c4 = st.columns(4)
@@ -2200,6 +2221,7 @@ def render_penalties_rewards_advances(
                     label_visibility="collapsed",
                 )
         else:
+            # إجمالي السلف وشهر بداية الخصم على نفس السطر
             c1, c2 = st.columns(2)
             with c1:
                 st.markdown('<div class="pr-adv-lbl-center">إجمالي السلف</div>', unsafe_allow_html=True)
@@ -2217,7 +2239,7 @@ def render_penalties_rewards_advances(
             last_installment_amount=float(sched["last_installment_amount"]),
         )
         if rep_mode == "installments_count":
-            st.caption("جدول تقسيم الأقساط بالترتيب على الشهور:")
+            st.markdown('<div class="pr-adv-sec-bold">جدول تقسيم الأقساط بالترتيب على الشهور</div>', unsafe_allow_html=True)
             _render_centered_html_table(preview_rows, ["رقم القسط", "الشهر", "قيمة القسط (ج)"])
 
         with st.form("add_advance_form", clear_on_submit=True):
@@ -2260,8 +2282,12 @@ def render_penalties_rewards_advances(
         st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "track_adv":
-        st.markdown('<div class="pr-adv-title-center">تتبع السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
-        track_ym = st.text_input("الشهر المستهدف (YYYY-MM)", value=cur_cycle_ym, key="adv_track_ym")
+        st.markdown('<div class="pr-adv-title-center">السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
+
+        st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
+        track_ym = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="adv_track_ym", label_visibility="collapsed")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         visible_advances = _filter_visible_advances(current_user, employees, advances)
         adv_emp_ids_avail = sorted({str(a.get("employee_id") or "") for a in visible_advances if a.get("employee_id")})
@@ -2276,11 +2302,15 @@ def render_penalties_rewards_advances(
                 adv_emp_labels_map[f"{eo.get('name_ar')} (#{eo.get('employee_no')})"] = eid_a
 
         if user_role in ("manager", "general_manager", "hr", "chairman", "vice_chairman") and len(adv_emp_labels_map) > 1:
+            st.markdown('<div class="pr-adv-lbl-center">اختر الموظف لمتابعة تفاصيل السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
+            st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
             sel_track_emp_lbl = st.selectbox(
                 "اختر الموظف لمتابعة تفاصيل السلف والأقساط المتبقية",
                 list(adv_emp_labels_map.keys()),
                 key="adv_track_emp_sel",
+                label_visibility="collapsed",
             )
+            st.markdown("</div>", unsafe_allow_html=True)
             inspected_emp_id = adv_emp_labels_map[sel_track_emp_lbl]
         else:
             inspected_emp_id = user_id
@@ -2316,7 +2346,7 @@ def render_penalties_rewards_advances(
             st.info(f"لا توجد سلف مستحقة في شهر {track_ym} للمحدد.")
 
         rem_info = _build_remaining_schedule_for_employee(inspected_emp_id, track_ym, advances)
-        st.markdown("#### السلف المتبقية على مدار الشهور")
+        st.markdown('<div class="pr-adv-sec-bold">السلف المتبقية على مدار الشهور</div>', unsafe_allow_html=True)
         rm1, rm2 = st.columns(2)
         rm1.metric("إجمالي السلف المتبقية", f"{rem_info['total_remaining']:,.2f} ج")
         rm2.metric("تاريخ الانتهاء المتوقع من السلف", rem_info["end_month"])
@@ -2334,7 +2364,7 @@ def render_penalties_rewards_advances(
         ]
         if my_cancellable_advs:
             st.divider()
-            st.markdown("##### إلغاء طلبات السلفة المعلقة (قبل موافقة الأعلى)")
+            st.markdown('<div class="pr-adv-sec-bold">إلغاء طلبات السلفة المعلقة (قبل موافقة الأعلى)</div>', unsafe_allow_html=True)
             for idx_ca, a_can in enumerate(my_cancellable_advs):
                 ac1, ac2 = st.columns([4.0, 1.5])
                 ac1.write(
@@ -2354,7 +2384,7 @@ def render_penalties_rewards_advances(
                     st.rerun()
 
         st.divider()
-        st.markdown("#### سجل السلف وحالاتها")
+        st.markdown('<div class="pr-adv-sec-bold">سجل السلف وحالاتها</div>', unsafe_allow_html=True)
         if visible_advances:
             _render_centered_html_table(
                 [
@@ -2377,7 +2407,7 @@ def render_penalties_rewards_advances(
 
         if user_role == "general_manager" and advances:
             st.divider()
-            st.markdown("#### 🛠️ إدارة السلف (تعديل أو حذف — صلاحية المدير العام فقط)")
+            st.markdown('<div class="pr-adv-sec-bold">إدارة السلف (تعديل أو حذف — صلاحية المدير العام فقط)</div>', unsafe_allow_html=True)
             gm_adv_map: Dict[str, Dict[str, Any]] = {}
             for idx_ga, ga in enumerate(advances):
                 e_ga = emp_by_id.get(str(ga.get("employee_id") or ""), {})
