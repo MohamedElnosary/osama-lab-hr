@@ -294,20 +294,21 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
+    page = st.session_state["active_page"]
+    center_banner_text = "نظام الإجازات والأرصدة" if page == "الإجازات والأرصدة" else f"👤 {current_user.get('name_ar')}"
+
     bar_right_home, bar_center_user, bar_left_exit = st.columns([1.4, 7.2, 1.4])
     with bar_right_home:
         if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
             st.session_state["active_page"] = "الرئيسية"
             st.rerun()
     with bar_center_user:
-        st.markdown(f'<div class="top-user-center">👤 {current_user.get("name_ar")}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="top-user-center">{center_banner_text}</div>', unsafe_allow_html=True)
     with bar_left_exit:
         if st.button("خروج", key="top_logout_btn", use_container_width=True):
             del st.session_state["current_user"]
             st.session_state.pop("active_page", None)
             st.rerun()
-
-    page = st.session_state["active_page"]
 
     if page == "الرئيسية":
         st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
