@@ -295,7 +295,11 @@ def main() -> None:
     )
 
     page = st.session_state["active_page"]
-    center_banner_text = "نظام الإجازات والأرصدة" if page == "الإجازات والأرصدة" else f"👤 {current_user.get('name_ar')}"
+    page_top_titles = {
+        "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
+        "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
+    }
+    center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
     bar_right_home, bar_center_user, bar_left_exit = st.columns([1.4, 7.2, 1.4])
     with bar_right_home:
