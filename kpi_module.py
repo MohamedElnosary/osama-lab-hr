@@ -390,7 +390,6 @@ def _can_evaluate_target_employee(
     ev_ids = {x for x in (ev_id, ev_team) if x}
 
     tg_id = str(target_emp.get("id") or "")
-    tg_team = str(target_emp.get("team_user_id") or "")
     if tg_id and tg_id == ev_id:
         return False
 
@@ -571,7 +570,7 @@ def render_kpis_module(
                 "النتيجة النهائية": f"{k['final_score']}%",
                 "التقدير": k["grade_label"],
             })
-        render_styled_rtl_table(
+        _render_kpi_table(
             rows_out,
             [
                 "الاسم",
