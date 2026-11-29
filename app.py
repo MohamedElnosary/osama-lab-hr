@@ -74,7 +74,7 @@ st.markdown(
             text-align: center !important;
             width: 100% !important;
             display: block !important;
-            padding-top: 6px !important;
+            padding-top: 8px !important;
         }
 
         .main-menu-heading {
@@ -87,26 +87,48 @@ st.markdown(
             margin: 8px 0 14px 0 !important;
         }
 
-        .stButton > button {
-            border-radius: 10px !important;
-            font-weight: 700 !important;
+        /* جعل كل النصوص داخل الأزرار (الرئيسية، خروج، اللوائح، الشكاوى، وغيرها) بخط عريض Bold وفي المنتصف */
+        .stButton > button,
+        .stButton > button p,
+        .stButton > button span,
+        .stButton > button div {
+            font-weight: 800 !important;
             font-size: 15px !important;
-            padding: 0.42rem 0.85rem !important;
-            min-height: 40px !important;
-            line-height: 1.25 !important;
-        }
-
-        /* تنسيق أزرار القائمة الرئيسية في المنتصف وبعرض موحّد وجميل */
-        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) {
-            max-width: 580px !important;
-            margin: 0 auto 8px auto !important;
-            gap: 12px !important;
+            text-align: center !important;
             justify-content: center !important;
         }
 
-        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) .stButton > button {
+        .stButton > button {
+            border-radius: 10px !important;
+            padding: 0.42rem 0.85rem !important;
+            min-height: 42px !important;
+            line-height: 1.25 !important;
+        }
+
+        /* تنسيق صفوف أزرار القائمة الرئيسية بدون أي عنصر مخفي يسبب إزاحة رأسية بين اليمين واليسار */
+        .home-menu-wrapper [data-testid="stHorizontalBlock"] {
+            max-width: 620px !important;
+            margin: 0 auto 10px auto !important;
+            gap: 14px !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+
+        .home-menu-wrapper [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+
+        .home-menu-wrapper .stButton {
             width: 100% !important;
-            min-height: 44px !important;
+            margin: 0 !important;
+        }
+
+        .home-menu-wrapper .stButton > button {
+            width: 100% !important;
+            min-height: 46px !important;
+            margin: 0 !important;
             border: 1.5px solid #cbd5e1 !important;
             background-color: #ffffff !important;
             color: #0f172a !important;
@@ -114,11 +136,36 @@ st.markdown(
             transition: all 0.15s ease-in-out !important;
         }
 
-        [data-testid="stHorizontalBlock"]:has(.home-menu-grid-marker) .stButton > button:hover {
+        .home-menu-wrapper .stButton > button:hover {
             border-color: #0f4c5c !important;
             background-color: #f0f9ff !important;
             color: #0f4c5c !important;
             transform: translateY(-1px) !important;
+        }
+
+        /* تمييز زر الداش بورد في المنتصف بأعلى القائمة */
+        .home-dash-center {
+            max-width: 303px !important;
+            margin: 0 auto 12px auto !important;
+        }
+
+        .home-dash-center .stButton > button {
+            width: 100% !important;
+            min-height: 46px !important;
+            border: 1.5px solid #0f4c5c !important;
+            background-color: #f0f9ff !important;
+            color: #0f4c5c !important;
+            box-shadow: 0 3px 8px rgba(15, 76, 92, 0.10) !important;
+        }
+
+        .home-dash-center .stButton > button:hover {
+            background-color: #0f4c5c !important;
+            color: #ffffff !important;
+        }
+
+        .home-dash-center .stButton > button:hover p,
+        .home-dash-center .stButton > button:hover span {
+            color: #ffffff !important;
         }
 
         [data-testid="stDataFrame"], [data-testid="stDataEditor"],
@@ -247,7 +294,6 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    # في RTL: العمود الأول أقصى اليمين (الرئيسية)، الوسط (اسم المستخدم متسنتر)، العمود الأخير أقصى اليسار (خروج)
     bar_right_home, bar_center_user, bar_left_exit = st.columns([1.4, 7.2, 1.4])
     with bar_right_home:
         if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
@@ -265,31 +311,38 @@ def main() -> None:
 
     if page == "الرئيسية":
         st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
-        # ترتيب الأزرار من الأقصر إلى الأطول ليعطي شكلاً هرمياً جمالياً متناسقاً في المنتصف
-        home_modules = [
-            ("اللوائح", "📜 اللوائح"),
-            ("الشكاوى", "📩 الشكاوى"),
-            ("التقارير", "📑 التقارير"),
-            ("الـ KPIs", "🎯 الـ KPIs"),
-            ("الموافقات", approvals_lbl),
-            ("الداش بورد", "📊 الداش بورد"),
-            ("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"),
-            ("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"),
-            ("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"),
-            ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف"),
-            ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات"),
+
+        # أعلى الكل في المنتصف: الداش بورد
+        with st.container():
+            st.markdown('<div class="home-dash-center">', unsafe_allow_html=True)
+            if st.button("📊 الداش بورد", key="home_mod_btn_الداش بورد", use_container_width=True):
+                st.session_state["active_page"] = "الداش بورد"
+                st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        # صفوف متقابلة (يمين / يسار) على نفس المستوى الأفقي تماماً بالترتيب المطلوب
+        paired_rows = [
+            (("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"), ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف")),
+            (("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"), ("الموافقات", approvals_lbl)),
+            (("التقارير", "📑 التقارير"), ("اللوائح", "📜 اللوائح")),
+            (("الشكاوى", "📩 الشكاوى"), ("الـ KPIs", "🎯 الـ KPIs")),
+            (("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"), ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات")),
         ]
-        for row_start in range(0, len(home_modules), 2):
-            cols = st.columns(2)
-            for idx_c in range(2):
-                if row_start + idx_c < len(home_modules):
-                    p_key, p_lbl = home_modules[row_start + idx_c]
-                    with cols[idx_c]:
-                        if idx_c == 0:
-                            st.markdown('<span class="home-menu-grid-marker"></span>', unsafe_allow_html=True)
-                        if st.button(p_lbl, key=f"home_mod_btn_{p_key}", use_container_width=True):
-                            st.session_state["active_page"] = p_key
-                            st.rerun()
+
+        st.markdown('<div class="home-menu-wrapper">', unsafe_allow_html=True)
+        for right_item, left_item in paired_rows:
+            col_right, col_left = st.columns(2)
+            with col_right:
+                r_key, r_lbl = right_item
+                if st.button(r_lbl, key=f"home_mod_btn_{r_key}", use_container_width=True):
+                    st.session_state["active_page"] = r_key
+                    st.rerun()
+            with col_left:
+                l_key, l_lbl = left_item
+                if st.button(l_lbl, key=f"home_mod_btn_{l_key}", use_container_width=True):
+                    st.session_state["active_page"] = l_key
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
         return
 
     if page == "البيانات الأساسية للموظف":
