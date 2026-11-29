@@ -117,19 +117,52 @@ def render_styled_rtl_table(
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض التبويبات الفرعية كأزرار متقاربة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
+    """عرض التبويبات الفرعية كأزرار متقاربة ومصطفة على خط واحد وإرجاع المفتاح النشط."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get(state_key) not in valid_keys:
         st.session_state[state_key] = valid_keys[0]
 
+    st.markdown(
+        """
+        <style>
+            .subtab-strip-row {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                justify-content: flex-start;
+                align-items: center;
+                margin-bottom: 10px;
+            }
+            .subtab-strip-row [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                justify-content: flex-start !important;
+                align-items: center !important;
+            }
+            .subtab-strip-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                align-self: center !important;
+            }
+            .subtab-strip-row .stButton > button {
+                margin: 0 !important;
+            }
+        </style>
+        <div class="subtab-strip-row"></div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     cols = st.columns(len(tab_defs))
     for idx, (t_key, t_lbl) in enumerate(tab_defs):
         is_sel = st.session_state[state_key] == t_key
         with cols[idx]:
-            if idx == 0:
-                st.markdown('<span class="compact-subtab-marker"></span>', unsafe_allow_html=True)
             if st.button(
                 t_lbl,
                 key=f"{state_key}_btn_{t_key}",
@@ -2512,9 +2545,12 @@ def render_attendance_and_payroll(
             man_days = _get_cycle_dates_for_month(man_ym)
             man_leave_map = _get_leave_map_for_employee(man_emp, all_leaves)
 
+            s_start = str(man_emp.get("work_start_time") or "09:00:00")
+            s_end = str(man_emp.get("work_end_time") or "17:00:00")
+
             st.caption(
                 f"الموظف: **{man_emp.get('name_ar')}** | رقم: `{man_emp.get('employee_no')}` | "
-                f"مواعيد العمل: `{str(man_emp.get('work_start_time') or '09:00')[:5]}` إلى `{str(man_emp.get('work_end_time') or '17:00')[:5]}` | "
+                f"مواعيد العمل: `{s_start[:5]}` إلى `{s_end[:5]}` | "
                 f"الفترة: `{man_days[0].strftime('%d/%m/%Y')}` إلى `{man_days[-1].strftime('%d/%m/%Y')}`"
             )
             st.info(
@@ -2523,9 +2559,10 @@ def render_attendance_and_payroll(
                 "🟡 أيام الإجازات مظللة بالأصفر وممنوع تسجيل بصمة فيها."
             )
 
-            grid_seed = []
             blocked_reason_by_disp: Dict[str, str] = {}
             disp_to_date_obj: Dict[str, date] = {}
+            grid_seed = []
+
             for d_obj in man_days:
                 d_iso = d_obj.isoformat()
                 d_disp = d_obj.strftime("%d/%m/%Y")
@@ -2561,139 +2598,125 @@ def render_attendance_and_payroll(
                     status_col = non_pay_hol_txt
                 elif lv_label:
                     status_col = lv_label
+                elif has_rec:
+                    status_col = "حضور / دوام"
                 else:
                     status_col = "—"
 
+                cin_val = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
+                cout_val = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
+
                 grid_seed.append({
-                    "إضافي الحضور والانصراف": bd["overtime_out"],
-                    "انصراف مبكر": bd["early_out"],
-                    "إضافي دخول": bd["early_in"],
-                    "تأخير دخول": bd["late_in"],
-                    "انصراف": "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5],
-                    "دخول": "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5],
-                    "الحالة / الإجازة": status_col,
                     "التاريخ": d_disp,
+                    "الحالة / الإجازة": status_col,
+                    "دخول": cin_val or "—",
+                    "انصراف": cout_val or "—",
+                    "تأخير دخول": bd["late_in"],
+                    "إضافي دخول": bd["early_in"],
+                    "انصراف مبكر": bd["early_out"],
+                    "إضافي الحضور والانصراف": bd["overtime_out"],
                 })
 
-            df_man_seed = pd.DataFrame(grid_seed)
-
-            def _style_man_grid(row: pd.Series) -> List[str]:
-                st_val = str(row.get("الحالة / الإجازة") or "")
-                if st_val == "جمعة" or st_val.startswith("إجازة رسمية"):
-                    bg = "background-color: #fee2e2; color: #991b1b; font-weight: 700;"
-                elif st_val.startswith("إجازة"):
-                    bg = "background-color: #fef9c3; color: #854d0e; font-weight: 700;"
-                else:
-                    bg = ""
-                return [bg + " text-align: center;" for _ in row.index]
-
-            edited_df = st.data_editor(
-                df_man_seed.style.apply(_style_man_grid, axis=1),
-                use_container_width=True,
-                hide_index=True,
-                disabled=["التاريخ", "الحالة / الإجازة", "تأخير دخول", "إضافي دخول", "انصراف مبكر", "إضافي الحضور والانصراف"],
-                column_config={
-                    "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", width="medium"),
-                    "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", width="small"),
-                    "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", width="small"),
-                    "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", width="small"),
-                    "انصراف": st.column_config.TextColumn("انصراف", width="small"),
-                    "دخول": st.column_config.TextColumn("دخول", width="small"),
-                    "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", width="medium"),
-                    "التاريخ": st.column_config.TextColumn("التاريخ", width="medium"),
-                },
-                key=f"manual_att_editor_{man_emp_id}_{man_ym}",
-            )
-
-            if st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn"):
-                s_start = str(man_emp.get("work_start_time") or "09:00:00")
-                s_end = str(man_emp.get("work_end_time") or "17:00:00")
-
-                blocked_hits: List[str] = []
-                invalid_hits: List[str] = []
-                valid_to_save: List[Dict[str, Any]] = []
-
-                for _, row_item in edited_df.iterrows():
-                    d_disp = str(row_item.get("التاريخ") or "").strip()
-                    raw_cin = str(row_item.get("دخول") or "").strip()
-                    raw_cout = str(row_item.get("انصراف") or "").strip()
-                    if not raw_cin and not raw_cout:
-                        continue
-
-                    if d_disp in blocked_reason_by_disp:
-                        blocked_hits.append(f"{d_disp} ({blocked_reason_by_disp[d_disp]})")
-                        continue
-
-                    cin_norm = _normalize_time_text(raw_cin) if raw_cin else None
-                    cout_norm = _normalize_time_text(raw_cout) if raw_cout else None
-
-                    if (raw_cin and not cin_norm) or (raw_cout and not cout_norm):
-                        invalid_hits.append(d_disp)
-                        continue
-
-                    w_dt = disp_to_date_obj.get(d_disp)
-                    if not w_dt:
-                        try:
-                            w_dt = datetime.strptime(d_disp, "%d/%m/%Y").date()
-                        except ValueError:
-                            w_dt = parse_date_safe(d_disp)
-                    if not w_dt:
-                        continue
-
-                    eval_res = evaluate_attendance_record(
-                        cin_norm or "",
-                        cout_norm or "",
-                        s_start,
-                        s_end,
-                        grace_late_minutes=grace_late,
-                        grace_early_minutes=grace_early,
-                        is_leave_day=False,
-                        employee=man_emp,
+            with st.container(border=True):
+                st.markdown("##### ✍️ تسجيل / تعديل بصمة يوم محدد")
+                q_c1, q_c2, q_c3, q_c4 = st.columns([1.8, 1.2, 1.2, 1.4])
+                with q_c1:
+                    picked_day_disp = st.selectbox(
+                        "التاريخ",
+                        [d.strftime("%d/%m/%Y") for d in man_days],
+                        key=f"quick_att_day_{man_emp_id}_{man_ym}",
                     )
-                    valid_to_save.append({
-                        "employee_id": man_emp["id"],
-                        "work_date": w_dt.isoformat(),
-                        "check_in": cin_norm,
-                        "check_out": cout_norm,
-                        "scheduled_start": s_start,
-                        "scheduled_end": s_end,
-                        "late_minutes": eval_res["late_minutes"],
-                        "early_leave_minutes": eval_res["early_leave_minutes"],
-                        "overtime_minutes": eval_res["overtime_minutes"],
-                        "overtime_status": eval_res["overtime_status"],
-                    })
+                cur_day_seed = next((x for x in grid_seed if x["التاريخ"] == picked_day_disp), {})
+                with q_c2:
+                    q_cin = st.text_input(
+                        "دخول (HH:MM)",
+                        value="" if cur_day_seed.get("دخول") in (None, "—") else str(cur_day_seed.get("دخول")),
+                        placeholder="09:00",
+                        key=f"quick_att_cin_{man_emp_id}_{man_ym}_{picked_day_disp}",
+                    )
+                with q_c3:
+                    q_cout = st.text_input(
+                        "انصراف (HH:MM)",
+                        value="" if cur_day_seed.get("انصراف") in (None, "—") else str(cur_day_seed.get("انصراف")),
+                        placeholder="17:00",
+                        key=f"quick_att_cout_{man_emp_id}_{man_ym}_{picked_day_disp}",
+                    )
+                with q_c4:
+                    st.write("")
+                    st.write("")
+                    save_one_day_btn = st.button("💾 حفظ اليوم", type="primary", key="save_single_day_att_btn")
 
-                if blocked_hits:
-                    st.error(
-                        f"🚫 ممنوع تسجيل بصمة في الأيام التالية وتم إيقاف الحفظ بالكامل ولم يسمع شيء في الشيتات:\n"
-                        f"{' | '.join(blocked_hits)}\n"
-                        f"يرجى مسح القيم المدخلة/الملصوقة في هذه الأيام ثم الضغط على حفظ بصمات الشهر اليدوية."
-                    )
-                elif invalid_hits:
-                    st.error(
-                        f"⚠️ صيغة وقت غير صحيحة وتم إيقاف الحفظ في التواريخ: {', '.join(invalid_hits)} — يرجى الكتابة بصيغة HH:MM مثل 09:00 و 17:00."
-                    )
-                else:
-                    for rec_payload in valid_to_save:
-                        upsert_record(
-                            "attendance_logs",
-                            rec_payload,
-                            on_conflict="employee_id,work_date",
+                if save_one_day_btn:
+                    if picked_day_disp in blocked_reason_by_disp:
+                        st.error(
+                            f"🚫 ممنوع تسجيل بصمة في يوم {picked_day_disp} ({blocked_reason_by_disp[picked_day_disp]})."
                         )
-
-                    if valid_to_save:
-                        write_audit_log(
-                            "attendance_logs",
-                            "manual_attendance",
-                            "تعديل",
-                            f"إدخال/تحديث {len(valid_to_save)} سجل بصمة يدوياً للموظف {man_emp.get('name_ar')} لشهر {man_ym}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.success(f"✅ تم حفظ {len(valid_to_save)} سجل بصمة للموظف {man_emp.get('name_ar')} بنجاح.")
-                        st.rerun()
                     else:
-                        st.info("لم يتم إدخال مواعيد جديدة لحفظها.")
+                        cin_norm = _normalize_time_text(q_cin) if q_cin.strip() else None
+                        cout_norm = _normalize_time_text(q_cout) if q_cout.strip() else None
+                        if (q_cin.strip() and not cin_norm) or (q_cout.strip() and not cout_norm):
+                            st.error("⚠️ صيغة الوقت غير صحيحة؛ يرجى الكتابة بصيغة HH:MM مثل 09:00 و 17:00.")
+                        else:
+                            w_dt = disp_to_date_obj[picked_day_disp]
+                            eval_res = evaluate_attendance_record(
+                                cin_norm or "",
+                                cout_norm or "",
+                                s_start,
+                                s_end,
+                                grace_late_minutes=grace_late,
+                                grace_early_minutes=grace_early,
+                                is_leave_day=False,
+                                employee=man_emp,
+                            )
+                            upsert_record(
+                                "attendance_logs",
+                                {
+                                    "employee_id": man_emp["id"],
+                                    "work_date": w_dt.isoformat(),
+                                    "check_in": cin_norm,
+                                    "check_out": cout_norm,
+                                    "scheduled_start": s_start,
+                                    "scheduled_end": s_end,
+                                    "late_minutes": eval_res["late_minutes"],
+                                    "early_leave_minutes": eval_res["early_leave_minutes"],
+                                    "overtime_minutes": eval_res["overtime_minutes"],
+                                    "overtime_status": eval_res["overtime_status"],
+                                },
+                                on_conflict="employee_id,work_date",
+                            )
+                            write_audit_log(
+                                "attendance_logs",
+                                "manual_attendance_day",
+                                "تعديل",
+                                f"تسجيل/تعديل بصمة يوم {picked_day_disp} للموظف {man_emp.get('name_ar')}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.success(f"✅ تم حفظ بصمة يوم {picked_day_disp} بنجاح.")
+                            st.rerun()
+
+            def _style_man_row(r_item: Dict[str, Any]) -> str:
+                st_txt = str(r_item.get("الحالة / الإجازة") or "")
+                if st_txt == "جمعة" or st_txt.startswith("إجازة رسمية"):
+                    return "background-color: #fee2e2; color: #991b1b; font-weight: 700;"
+                if st_txt.startswith("إجازة"):
+                    return "background-color: #fef9c3; color: #854d0e; font-weight: 700;"
+                return ""
+
+            render_styled_rtl_table(
+                grid_seed,
+                [
+                    "التاريخ",
+                    "الحالة / الإجازة",
+                    "دخول",
+                    "انصراف",
+                    "تأخير دخول",
+                    "إضافي دخول",
+                    "انصراف مبكر",
+                    "إضافي الحضور والانصراف",
+                ],
+                row_style_fn=_style_man_row,
+            )
 
     elif active_sub == "ot" and can_view_ot_log:
         st.markdown("#### سجل الوقت الإضافي (للمدير العام و HR فقط)")
