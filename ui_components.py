@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import io
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from db import (
     delete_record,
@@ -2976,6 +2977,8 @@ def render_attendance_and_payroll(
                         st.rerun()
 
         else:
+            import json as _json_man
+
             mc1, mc2 = st.columns(2)
             with mc1:
                 st.markdown('<div class="att-lbl-bold-center">الشهر</div>', unsafe_allow_html=True)
@@ -2998,6 +3001,8 @@ def render_attendance_and_payroll(
             grid_seed = []
             blocked_reason_by_disp: Dict[str, str] = {}
             disp_to_date_obj: Dict[str, date] = {}
+            man_rows_payload = []
+
             for d_obj in man_days:
                 d_iso = d_obj.isoformat()
                 d_disp = d_obj.strftime("%d/%m/%Y")
@@ -3036,45 +3041,40 @@ def render_attendance_and_payroll(
                 else:
                     status_col = "—"
 
-                grid_seed.append({
-                    "إضافي الحضور والانصراف": bd["overtime_out"],
-                    "انصراف مبكر": bd["early_out"],
-                    "إضافي دخول": bd["early_in"],
-                    "تأخير دخول": bd["late_in"],
-                    "انصراف": "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5],
-                    "دخول": "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5],
-                    "الحالة / الإجازة": status_col,
-                    "التاريخ": d_disp,
-                })
+                cin_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
+                cout_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
 
-            # جدول إدخال يدوي يدعم النسخ واللصق (Copy / Paste) لأكثر من يوم مع نفس التصميم العريض والتوسيط ومنع أيام الجمعة والإجازات
-            import json as _json_man
-            man_rows_payload = []
-            for r_item in grid_seed:
-                d_disp = str(r_item.get("التاريخ") or "—")
-                st_col = str(r_item.get("الحالة / الإجازة") or "—")
-                cin_v = "" if str(r_item.get("دخول") or "") in ("", "—") else str(r_item.get("دخول") or "")
-                cout_v = "" if str(r_item.get("انصراف") or "") in ("", "—") else str(r_item.get("انصراف") or "")
-                is_blk = d_disp in blocked_reason_by_disp
-                if st_col == "جمعة" or st_col.startswith("إجازة رسمية"):
+                if status_col == "جمعة" or status_col.startswith("إجازة رسمية"):
                     bg_c = "#fee2e2"
                     fg_c = "#991b1b"
-                elif st_col.startswith("إجازة"):
+                elif status_col.startswith("إجازة"):
                     bg_c = "#fef9c3"
                     fg_c = "#854d0e"
                 else:
                     bg_c = "#ffffff"
                     fg_c = "#0f172a"
+
+                grid_seed.append({
+                    "إضافي الحضور والانصراف": bd["overtime_out"],
+                    "انصراف مبكر": bd["early_out"],
+                    "إضافي دخول": bd["early_in"],
+                    "تأخير دخول": bd["late_in"],
+                    "انصراف": cout_clean,
+                    "دخول": cin_clean,
+                    "الحالة / الإجازة": status_col,
+                    "التاريخ": d_disp,
+                })
+
                 man_rows_payload.append({
                     "date_disp": d_disp,
-                    "status": st_col,
-                    "cin": cin_v,
-                    "cout": cout_v,
-                    "late": int(r_item.get("تأخير دخول") or 0),
-                    "ein": int(r_item.get("إضافي دخول") or 0),
-                    "eout": int(r_item.get("انصراف مبكر") or 0),
-                    "ot": int(r_item.get("إضافي الحضور والانصراف") or 0),
-                    "blocked": is_blk,
+                    "status": status_col,
+                    "cin": cin_clean,
+                    "cout": cout_clean,
+                    "late": int(bd["late_in"]),
+                    "ein": int(bd["early_in"]),
+                    "eout": int(bd["early_out"]),
+                    "ot": int(bd["overtime_out"]),
+                    "blocked": d_disp in blocked_reason_by_disp,
                     "bg": bg_c,
                     "fg": fg_c,
                 })
@@ -3084,156 +3084,199 @@ def render_attendance_and_payroll(
             if bridge_key not in st.session_state:
                 st.session_state[bridge_key] = ""
 
-            st.markdown(
-                f"""
-                <div style="width:100%; overflow-x:auto; direction:rtl; margin:8px 0 12px 0;">
-                    <table id="man_paste_table_{man_emp_id}_{man_ym}" style="width:100%; border-collapse:collapse; direction:rtl; font-family:'Cairo',sans-serif; background:#ffffff; border-radius:8px; overflow:hidden;">
-                        <thead>
-                            <tr>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">التاريخ</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">الحالة / الإجازة</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">دخول</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">انصراف</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">تأخير دخول</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">إضافي دخول</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">انصراف مبكر</th>
-                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">إضافي الحضور والانصراف</th>
-                            </tr>
-                        </thead>
-                        <tbody id="man_paste_tbody_{man_emp_id}_{man_ym}"></tbody>
-                    </table>
-                </div>
-                <script>
-                (function() {{
-                    const initRows = {rows_json_str};
-                    const tbodyId = "man_paste_tbody_{man_emp_id}_{man_ym}";
-                    const tbody = document.getElementById(tbodyId);
-                    if (!tbody) return;
-                    tbody.innerHTML = "";
+            iframe_html = f"""
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  html, body {{
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    font-family: 'Cairo', sans-serif;
+    direction: rtl;
+  }}
+  .tbl-wrap {{
+    width: 100%;
+    overflow-x: auto;
+    direction: rtl;
+  }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+    direction: rtl;
+    font-family: 'Cairo', sans-serif;
+    background: #ffffff;
+    border-radius: 8px;
+    overflow: hidden;
+  }}
+  th {{
+    background: #dbeafe;
+    color: #0f172a;
+    font-weight: 800;
+    font-size: 14px;
+    padding: 10px 8px;
+    border: 1px solid #cbd5e1;
+    text-align: center;
+    white-space: nowrap;
+  }}
+  td {{
+    padding: 7px 8px;
+    border: 1px solid #e2e8f0;
+    font-size: 14px;
+    font-weight: 800;
+    text-align: center;
+    white-space: nowrap;
+  }}
+  input.time-box {{
+    width: 86px;
+    padding: 4px 6px;
+    border: 1.5px solid #94a3b8;
+    border-radius: 6px;
+    font-family: 'Cairo', sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    text-align: center;
+    color: #0f172a;
+    background: #ffffff;
+  }}
+  input.time-box:disabled {{
+    background: #f1f5f9;
+    color: #94a3b8;
+    cursor: not-allowed;
+  }}
+</style>
+</head>
+<body>
+<div class="tbl-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>التاريخ</th>
+        <th>الحالة / الإجازة</th>
+        <th>دخول</th>
+        <th>انصراف</th>
+        <th>تأخير دخول</th>
+        <th>إضافي دخول</th>
+        <th>انصراف مبكر</th>
+        <th>إضافي الحضور والانصراف</th>
+      </tr>
+    </thead>
+    <tbody id="gridBody"></tbody>
+  </table>
+</div>
+<script>
+(function() {{
+  const initRows = {rows_json_str};
+  const tbody = document.getElementById("gridBody");
+  const inputsGrid = [];
 
-                    const inputsGrid = [];
-                    initRows.forEach((r, idx) => {{
-                        const tr = document.createElement("tr");
-                        tr.style.backgroundColor = r.bg;
-                        tr.style.color = r.fg;
+  function pushPayloadToParent() {{
+    const outList = [];
+    for (let i = 0; i < initRows.length; i++) {{
+      const rObj = initRows[i];
+      const cinVal = rObj.blocked ? "" : (inputsGrid[i][0].value || "").trim();
+      const coutVal = rObj.blocked ? "" : (inputsGrid[i][1].value || "").trim();
+      outList.push({{
+        date_disp: rObj.date_disp,
+        cin: cinVal,
+        cout: coutVal,
+        blocked: !!rObj.blocked,
+        status: rObj.status
+      }});
+    }}
+    const payloadStr = JSON.stringify(outList);
+    try {{
+      const parentDoc = window.parent.document;
+      const inputs = parentDoc.querySelectorAll('input[aria-label="man_bulk_json_bridge"]');
+      if (inputs && inputs.length > 0) {{
+        const target = inputs[inputs.length - 1];
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+        nativeSetter.call(target, payloadStr);
+        target.dispatchEvent(new Event("input", {{ bubbles: true }}));
+        target.dispatchEvent(new Event("change", {{ bubbles: true }}));
+      }}
+    }} catch (err) {{}}
+  }}
 
-                        function makeCell(txt, isBold) {{
-                            const td = document.createElement("td");
-                            td.style.padding = "8px 8px";
-                            td.style.border = "1px solid #e2e8f0";
-                            td.style.textAlign = "center";
-                            td.style.fontWeight = "800";
-                            td.style.fontSize = "14px";
-                            td.style.color = r.fg;
-                            td.style.whiteSpace = "nowrap";
-                            td.textContent = txt;
-                            return td;
-                        }}
+  initRows.forEach((r, idx) => {{
+    const tr = document.createElement("tr");
+    tr.style.backgroundColor = r.bg;
+    tr.style.color = r.fg;
 
-                        function makeTimeCell(fieldName, valStr, phStr) {{
-                            const td = document.createElement("td");
-                            td.style.padding = "6px 8px";
-                            td.style.border = "1px solid #e2e8f0";
-                            td.style.textAlign = "center";
-                            td.style.whiteSpace = "nowrap";
+    function addTextTd(val) {{
+      const td = document.createElement("td");
+      td.style.color = r.fg;
+      td.style.fontWeight = "800";
+      td.textContent = val;
+      tr.appendChild(td);
+    }}
 
-                            const inp = document.createElement("input");
-                            inp.type = "text";
-                            inp.value = valStr;
-                            inp.placeholder = phStr;
-                            inp.disabled = !!r.blocked;
-                            inp.dataset.rowIdx = String(idx);
-                            inp.dataset.field = fieldName;
-                            inp.style.width = "84px";
-                            inp.style.padding = "4px 6px";
-                            inp.style.border = "1.5px solid #94a3b8";
-                            inp.style.borderRadius = "6px";
-                            inp.style.fontFamily = "'Cairo', sans-serif";
-                            inp.style.fontSize = "14px";
-                            inp.style.fontWeight = "800";
-                            inp.style.textAlign = "center";
-                            inp.style.color = r.blocked ? "#94a3b8" : "#0f172a";
-                            inp.style.backgroundColor = r.blocked ? "#f1f5f9" : "#ffffff";
+    function addInputTd(fieldName, valStr, phStr) {{
+      const td = document.createElement("td");
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "time-box";
+      inp.value = valStr;
+      inp.placeholder = phStr;
+      inp.disabled = !!r.blocked;
+      inp.dataset.rowIdx = String(idx);
+      inp.dataset.field = fieldName;
 
-                            inp.addEventListener("paste", function(e) {{
-                                e.preventDefault();
-                                const clip = (e.clipboardData || window.clipboardData).getData("text") || "";
-                                const lines = clip.split(/\r?\n/).filter(l => l.trim() !== "");
-                                const startRow = parseInt(inp.dataset.rowIdx || "0", 10);
-                                const startCol = inp.dataset.field === "cout" ? 1 : 0;
+      inp.addEventListener("paste", function(e) {{
+        e.preventDefault();
+        const rawClip = (e.clipboardData || window.clipboardData).getData("text") || "";
+        const lines = rawClip.split(/\r?\n/).filter(l => l.trim() !== "");
+        const startRow = parseInt(inp.dataset.rowIdx || "0", 10);
+        const startCol = inp.dataset.field === "cout" ? 1 : 0;
 
-                                lines.forEach((line, rOff) => {{
-                                    const targetIdx = startRow + rOff;
-                                    if (targetIdx >= inputsGrid.length) return;
-                                    if (initRows[targetIdx] && initRows[targetIdx].blocked) return;
-                                    const parts = line.split(/\t|,|;/);
-                                    parts.forEach((rawPart, cOff) => {{
-                                        const colPos = startCol + cOff;
-                                        if (colPos > 1) return;
-                                        const cellInp = inputsGrid[targetIdx][colPos];
-                                        if (cellInp && !cellInp.disabled) {{
-                                            cellInp.value = rawPart.trim().slice(0, 5);
-                                        }}
-                                    }});
-                                }});
-                                syncToStreamlit();
-                            }});
+        lines.forEach((line, rOff) => {{
+          const targetIdx = startRow + rOff;
+          if (targetIdx >= inputsGrid.length) return;
+          if (initRows[targetIdx] && initRows[targetIdx].blocked) return;
+          const cols = line.split(/\t|,|;/);
+          cols.forEach((part, cOff) => {{
+            const colPos = startCol + cOff;
+            if (colPos > 1) return;
+            const targetInp = inputsGrid[targetIdx][colPos];
+            if (targetInp && !targetInp.disabled) {{
+              targetInp.value = part.trim().slice(0, 5);
+            }}
+          }});
+        }});
+        pushPayloadToParent();
+      }});
 
-                            inp.addEventListener("input", syncToStreamlit);
-                            inp.addEventListener("change", syncToStreamlit);
+      inp.addEventListener("input", pushPayloadToParent);
+      inp.addEventListener("change", pushPayloadToParent);
 
-                            td.appendChild(inp);
-                            return {{td, inp}};
-                        }}
+      td.appendChild(inp);
+      tr.appendChild(td);
+      return inp;
+    }}
 
-                        tr.appendChild(makeCell(r.date_disp, true));
-                        tr.appendChild(makeCell(r.status, true));
+    addTextTd(r.date_disp);
+    addTextTd(r.status);
+    const cinInp = addInputTd("cin", r.cin, "09:00");
+    const coutInp = addInputTd("cout", r.cout, "17:00");
+    inputsGrid.push([cinInp, coutInp]);
+    addTextTd(String(r.late));
+    addTextTd(String(r.ein));
+    addTextTd(String(r.eout));
+    addTextTd(String(r.ot));
 
-                        const cIn = makeTimeCell("cin", r.cin, "09:00");
-                        const cOut = makeTimeCell("cout", r.cout, "17:00");
-                        inputsGrid.push([cIn.inp, cOut.inp]);
+    tbody.appendChild(tr);
+  }});
+}})();
+</script>
+</body>
+</html>
+"""
 
-                        tr.appendChild(cIn.td);
-                        tr.appendChild(cOut.td);
-                        tr.appendChild(makeCell(String(r.late), true));
-                        tr.appendChild(makeCell(String(r.ein), true));
-                        tr.appendChild(makeCell(String(r.eout), true));
-                        tr.appendChild(makeCell(String(r.ot), true));
-
-                        tbody.appendChild(tr);
-                    }});
-
-                    function syncToStreamlit() {{
-                        const outList = [];
-                        for (let i = 0; i < initRows.length; i++) {{
-                            const rObj = initRows[i];
-                            const cinVal = rObj.blocked ? "" : (inputsGrid[i][0].value || "").trim();
-                            const coutVal = rObj.blocked ? "" : (inputsGrid[i][1].value || "").trim();
-                            outList.push({{
-                                date_disp: rObj.date_disp,
-                                cin: cinVal,
-                                cout: coutVal,
-                                blocked: !!rObj.blocked,
-                                status: rObj.status
-                            }});
-                        }}
-                        const payloadStr = JSON.stringify(outList);
-                        const allInputs = window.parent.document.querySelectorAll('input[aria-label="man_bulk_json_bridge"]');
-                        if (allInputs && allInputs.length > 0) {{
-                            const targetBox = allInputs[allInputs.length - 1];
-                            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-                            setter.call(targetBox, payloadStr);
-                            targetBox.dispatchEvent(new Event("input", {{ bubbles: true }}));
-                            targetBox.dispatchEvent(new Event("change", {{ bubbles: true }}));
-                        }}
-                    }}
-
-                    window.__syncManualAttBridge_{man_emp_id}_{man_ym} = syncToStreamlit;
-                }})();
-                </script>
-                """,
-                unsafe_allow_html=True,
-            )
+            calc_frame_height = max(460, min(1450, len(man_days) * 44 + 65))
+            components.html(iframe_html, height=calc_frame_height, scrolling=False)
 
             st.markdown('<div style="display:none;">', unsafe_allow_html=True)
             bulk_json_raw = st.text_input(
@@ -3249,11 +3292,10 @@ def render_attendance_and_payroll(
                 save_man_clicked = st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn", use_container_width=True)
 
             if save_man_clicked:
-                import json as _json_parse
                 parsed_bulk = []
                 if str(bulk_json_raw or "").strip():
                     try:
-                        parsed_bulk = _json_parse.loads(str(bulk_json_raw))
+                        parsed_bulk = _json_man.loads(str(bulk_json_raw))
                     except Exception:
                         parsed_bulk = []
 
