@@ -3047,145 +3047,235 @@ def render_attendance_and_payroll(
                     "التاريخ": d_disp,
                 })
 
-            df_man_seed = pd.DataFrame(grid_seed)
-
-            def _style_man_grid(row: pd.Series) -> List[str]:
-                st_val = str(row.get("الحالة / الإجازة") or "")
-                if st_val == "جمعة" or st_val.startswith("إجازة رسمية"):
-                    bg = "background-color: #fee2e2; color: #991b1b; font-weight: 800;"
-                elif st_val.startswith("إجازة"):
-                    bg = "background-color: #fef9c3; color: #854d0e; font-weight: 800;"
-                else:
-                    bg = "font-weight: 800;"
-                return [bg + " text-align: center;" for _ in row.index]
-
-            # جدول الإدخال اليدوي الموحد بخط عريض (Bold) وتوسيط كامل للعناوين والقيم مع دعم النسخ واللصق والمنع على أيام الجمعة والإجازات
-            st.markdown(
-                """
-                <style>
-                    .man-att-tbl-wrap {
-                        width: 100% !important;
-                        overflow-x: auto !important;
-                        direction: rtl !important;
-                        margin: 8px 0 14px 0 !important;
-                    }
-                    .man-att-tbl {
-                        width: 100% !important;
-                        border-collapse: collapse !important;
-                        direction: rtl !important;
-                        font-family: 'Cairo', sans-serif !important;
-                        background: #ffffff !important;
-                        border-radius: 8px !important;
-                        overflow: hidden !important;
-                    }
-                    .man-att-tbl th {
-                        background: #dbeafe !important;
-                        color: #0f172a !important;
-                        font-weight: 800 !important;
-                        font-size: 14px !important;
-                        padding: 10px 8px !important;
-                        border: 1px solid #cbd5e1 !important;
-                        text-align: center !important;
-                        white-space: nowrap !important;
-                    }
-                    .man-att-tbl td {
-                        padding: 8px 8px !important;
-                        border: 1px solid #e2e8f0 !important;
-                        font-size: 14px !important;
-                        font-weight: 800 !important;
-                        color: #0f172a !important;
-                        text-align: center !important;
-                        white-space: nowrap !important;
-                    }
-                    .man-att-cell-inp {
-                        width: 82px !important;
-                        padding: 4px 6px !important;
-                        border: 1.5px solid #94a3b8 !important;
-                        border-radius: 6px !important;
-                        font-family: 'Cairo', sans-serif !important;
-                        font-size: 14px !important;
-                        font-weight: 800 !important;
-                        text-align: center !important;
-                        color: #0f172a !important;
-                        background: #ffffff !important;
-                    }
-                    .man-att-cell-inp:disabled {
-                        background: #f1f5f9 !important;
-                        color: #94a3b8 !important;
-                        cursor: not-allowed !important;
-                    }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            man_cols_rtl = [
-                "التاريخ",
-                "الحالة / الإجازة",
-                "دخول",
-                "انصراف",
-                "تأخير دخول",
-                "إضافي دخول",
-                "انصراف مبكر",
-                "إضافي الحضور والانصراف",
-            ]
-            man_th_html = "".join(f"<th style='text-align:center !important; font-weight:800 !important;'>{col}</th>" for col in man_cols_rtl)
-            man_tr_list: List[str] = []
-
+            # جدول إدخال يدوي يدعم النسخ واللصق (Copy / Paste) لأكثر من يوم مع نفس التصميم العريض والتوسيط ومنع أيام الجمعة والإجازات
+            import json as _json_man
+            man_rows_payload = []
             for r_item in grid_seed:
                 d_disp = str(r_item.get("التاريخ") or "—")
                 st_col = str(r_item.get("الحالة / الإجازة") or "—")
                 cin_v = "" if str(r_item.get("دخول") or "") in ("", "—") else str(r_item.get("دخول") or "")
                 cout_v = "" if str(r_item.get("انصراف") or "") in ("", "—") else str(r_item.get("انصراف") or "")
-                late_v = r_item.get("تأخير دخول", 0)
-                ein_v = r_item.get("إضافي دخول", 0)
-                eout_v = r_item.get("انصراف مبكر", 0)
-                ot_v = r_item.get("إضافي الحضور والانصراف", 0)
-
-                is_blocked_row = d_disp in blocked_reason_by_disp
+                is_blk = d_disp in blocked_reason_by_disp
                 if st_col == "جمعة" or st_col.startswith("إجازة رسمية"):
-                    row_bg = "background-color: #fee2e2; color: #991b1b; font-weight: 800;"
+                    bg_c = "#fee2e2"
+                    fg_c = "#991b1b"
                 elif st_col.startswith("إجازة"):
-                    row_bg = "background-color: #fef9c3; color: #854d0e; font-weight: 800;"
+                    bg_c = "#fef9c3"
+                    fg_c = "#854d0e"
                 else:
-                    row_bg = "font-weight: 800;"
+                    bg_c = "#ffffff"
+                    fg_c = "#0f172a"
+                man_rows_payload.append({
+                    "date_disp": d_disp,
+                    "status": st_col,
+                    "cin": cin_v,
+                    "cout": cout_v,
+                    "late": int(r_item.get("تأخير دخول") or 0),
+                    "ein": int(r_item.get("إضافي دخول") or 0),
+                    "eout": int(r_item.get("انصراف مبكر") or 0),
+                    "ot": int(r_item.get("إضافي الحضور والانصراف") or 0),
+                    "blocked": is_blk,
+                    "bg": bg_c,
+                    "fg": fg_c,
+                })
 
-                dis_flag = " disabled" if is_blocked_row else ""
-                cin_box = f'<input type="text" class="man-att-cell-inp" value="{cin_v}" placeholder="09:00"{dis_flag} />'
-                cout_box = f'<input type="text" class="man-att-cell-inp" value="{cout_v}" placeholder="17:00"{dis_flag} />'
-
-                tds_row = [
-                    f"<td style='text-align:center !important; {row_bg}'>{d_disp}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{st_col}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{cin_box}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{cout_box}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{late_v}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{ein_v}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{eout_v}</td>",
-                    f"<td style='text-align:center !important; {row_bg}'>{ot_v}</td>",
-                ]
-                man_tr_list.append(f"<tr>{''.join(tds_row)}</tr>")
+            rows_json_str = _json_man.dumps(man_rows_payload, ensure_ascii=False)
+            bridge_key = f"man_att_bulk_payload_{man_emp_id}_{man_ym}"
+            if bridge_key not in st.session_state:
+                st.session_state[bridge_key] = ""
 
             st.markdown(
-                f"<div class='man-att-tbl-wrap'><table class='man-att-tbl'><thead><tr>{man_th_html}</tr></thead><tbody>{''.join(man_tr_list)}</tbody></table></div>",
+                f"""
+                <div style="width:100%; overflow-x:auto; direction:rtl; margin:8px 0 12px 0;">
+                    <table id="man_paste_table_{man_emp_id}_{man_ym}" style="width:100%; border-collapse:collapse; direction:rtl; font-family:'Cairo',sans-serif; background:#ffffff; border-radius:8px; overflow:hidden;">
+                        <thead>
+                            <tr>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">التاريخ</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">الحالة / الإجازة</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">دخول</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">انصراف</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">تأخير دخول</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">إضافي دخول</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">انصراف مبكر</th>
+                                <th style="background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;">إضافي الحضور والانصراف</th>
+                            </tr>
+                        </thead>
+                        <tbody id="man_paste_tbody_{man_emp_id}_{man_ym}"></tbody>
+                    </table>
+                </div>
+                <script>
+                (function() {{
+                    const initRows = {rows_json_str};
+                    const tbodyId = "man_paste_tbody_{man_emp_id}_{man_ym}";
+                    const tbody = document.getElementById(tbodyId);
+                    if (!tbody) return;
+                    tbody.innerHTML = "";
+
+                    const inputsGrid = [];
+                    initRows.forEach((r, idx) => {{
+                        const tr = document.createElement("tr");
+                        tr.style.backgroundColor = r.bg;
+                        tr.style.color = r.fg;
+
+                        function makeCell(txt, isBold) {{
+                            const td = document.createElement("td");
+                            td.style.padding = "8px 8px";
+                            td.style.border = "1px solid #e2e8f0";
+                            td.style.textAlign = "center";
+                            td.style.fontWeight = "800";
+                            td.style.fontSize = "14px";
+                            td.style.color = r.fg;
+                            td.style.whiteSpace = "nowrap";
+                            td.textContent = txt;
+                            return td;
+                        }}
+
+                        function makeTimeCell(fieldName, valStr, phStr) {{
+                            const td = document.createElement("td");
+                            td.style.padding = "6px 8px";
+                            td.style.border = "1px solid #e2e8f0";
+                            td.style.textAlign = "center";
+                            td.style.whiteSpace = "nowrap";
+
+                            const inp = document.createElement("input");
+                            inp.type = "text";
+                            inp.value = valStr;
+                            inp.placeholder = phStr;
+                            inp.disabled = !!r.blocked;
+                            inp.dataset.rowIdx = String(idx);
+                            inp.dataset.field = fieldName;
+                            inp.style.width = "84px";
+                            inp.style.padding = "4px 6px";
+                            inp.style.border = "1.5px solid #94a3b8";
+                            inp.style.borderRadius = "6px";
+                            inp.style.fontFamily = "'Cairo', sans-serif";
+                            inp.style.fontSize = "14px";
+                            inp.style.fontWeight = "800";
+                            inp.style.textAlign = "center";
+                            inp.style.color = r.blocked ? "#94a3b8" : "#0f172a";
+                            inp.style.backgroundColor = r.blocked ? "#f1f5f9" : "#ffffff";
+
+                            inp.addEventListener("paste", function(e) {{
+                                e.preventDefault();
+                                const clip = (e.clipboardData || window.clipboardData).getData("text") || "";
+                                const lines = clip.split(/\r?\n/).filter(l => l.trim() !== "");
+                                const startRow = parseInt(inp.dataset.rowIdx || "0", 10);
+                                const startCol = inp.dataset.field === "cout" ? 1 : 0;
+
+                                lines.forEach((line, rOff) => {{
+                                    const targetIdx = startRow + rOff;
+                                    if (targetIdx >= inputsGrid.length) return;
+                                    if (initRows[targetIdx] && initRows[targetIdx].blocked) return;
+                                    const parts = line.split(/\t|,|;/);
+                                    parts.forEach((rawPart, cOff) => {{
+                                        const colPos = startCol + cOff;
+                                        if (colPos > 1) return;
+                                        const cellInp = inputsGrid[targetIdx][colPos];
+                                        if (cellInp && !cellInp.disabled) {{
+                                            cellInp.value = rawPart.trim().slice(0, 5);
+                                        }}
+                                    }});
+                                }});
+                                syncToStreamlit();
+                            }});
+
+                            inp.addEventListener("input", syncToStreamlit);
+                            inp.addEventListener("change", syncToStreamlit);
+
+                            td.appendChild(inp);
+                            return {{td, inp}};
+                        }}
+
+                        tr.appendChild(makeCell(r.date_disp, true));
+                        tr.appendChild(makeCell(r.status, true));
+
+                        const cIn = makeTimeCell("cin", r.cin, "09:00");
+                        const cOut = makeTimeCell("cout", r.cout, "17:00");
+                        inputsGrid.push([cIn.inp, cOut.inp]);
+
+                        tr.appendChild(cIn.td);
+                        tr.appendChild(cOut.td);
+                        tr.appendChild(makeCell(String(r.late), true));
+                        tr.appendChild(makeCell(String(r.ein), true));
+                        tr.appendChild(makeCell(String(r.eout), true));
+                        tr.appendChild(makeCell(String(r.ot), true));
+
+                        tbody.appendChild(tr);
+                    }});
+
+                    function syncToStreamlit() {{
+                        const outList = [];
+                        for (let i = 0; i < initRows.length; i++) {{
+                            const rObj = initRows[i];
+                            const cinVal = rObj.blocked ? "" : (inputsGrid[i][0].value || "").trim();
+                            const coutVal = rObj.blocked ? "" : (inputsGrid[i][1].value || "").trim();
+                            outList.push({{
+                                date_disp: rObj.date_disp,
+                                cin: cinVal,
+                                cout: coutVal,
+                                blocked: !!rObj.blocked,
+                                status: rObj.status
+                            }});
+                        }}
+                        const payloadStr = JSON.stringify(outList);
+                        const allInputs = window.parent.document.querySelectorAll('input[aria-label="man_bulk_json_bridge"]');
+                        if (allInputs && allInputs.length > 0) {{
+                            const targetBox = allInputs[allInputs.length - 1];
+                            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                            setter.call(targetBox, payloadStr);
+                            targetBox.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                            targetBox.dispatchEvent(new Event("change", {{ bubbles: true }}));
+                        }}
+                    }}
+
+                    window.__syncManualAttBridge_{man_emp_id}_{man_ym} = syncToStreamlit;
+                }})();
+                </script>
+                """,
                 unsafe_allow_html=True,
             )
 
-            edited_df = pd.DataFrame(grid_seed)
+            st.markdown('<div style="display:none;">', unsafe_allow_html=True)
+            bulk_json_raw = st.text_input(
+                "man_bulk_json_bridge",
+                value=st.session_state.get(bridge_key, ""),
+                key=bridge_key,
+                label_visibility="collapsed",
+            )
+            st.markdown("</div>", unsafe_allow_html=True)
 
             _, mid_save_man_col, _ = st.columns([1.5, 2.0, 1.5])
             with mid_save_man_col:
                 save_man_clicked = st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn", use_container_width=True)
 
             if save_man_clicked:
+                import json as _json_parse
+                parsed_bulk = []
+                if str(bulk_json_raw or "").strip():
+                    try:
+                        parsed_bulk = _json_parse.loads(str(bulk_json_raw))
+                    except Exception:
+                        parsed_bulk = []
+
+                rows_to_process = parsed_bulk if parsed_bulk else [
+                    {
+                        "date_disp": r_item.get("التاريخ"),
+                        "cin": r_item.get("دخول"),
+                        "cout": r_item.get("انصراف"),
+                        "blocked": str(r_item.get("التاريخ")) in blocked_reason_by_disp,
+                        "status": r_item.get("الحالة / الإجازة"),
+                    }
+                    for r_item in grid_seed
+                ]
+
                 blocked_hits: List[str] = []
                 invalid_hits: List[str] = []
                 valid_to_save: List[Dict[str, Any]] = []
 
-                for _, row_item in edited_df.iterrows():
-                    d_disp = str(row_item.get("التاريخ") or "").strip()
-                    raw_cin = str(row_item.get("دخول") or "").strip()
-                    raw_cout = str(row_item.get("انصراف") or "").strip()
+                for row_item in rows_to_process:
+                    d_disp = str(row_item.get("date_disp") or "").strip()
+                    raw_cin = str(row_item.get("cin") or "").strip()
+                    raw_cout = str(row_item.get("cout") or "").strip()
                     if not raw_cin and not raw_cout:
                         continue
 
@@ -3251,6 +3341,7 @@ def render_attendance_and_payroll(
                         )
 
                     if valid_to_save:
+                        st.session_state.pop(bridge_key, None)
                         write_audit_log(
                             "attendance_logs",
                             "manual_attendance",
