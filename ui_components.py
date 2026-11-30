@@ -985,10 +985,9 @@ def render_approvals_inbox(
     attendance_logs: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 🔔 صندوق الموافقات الموحّد")
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
-    user_role = (current_user.get("role") or "employee").lower()
+    user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
     if perms.get("is_monitor_only"):
@@ -1005,16 +1004,147 @@ def render_approvals_inbox(
         + len(bundle["overtime"])
     )
 
+    st.markdown(
+        """
+        <style>
+            .app-inbox-metric-bold [data-testid="stMetricLabel"],
+            .app-inbox-metric-bold [data-testid="stMetricLabel"] p,
+            .app-inbox-metric-bold [data-testid="stMetricValue"] {
+                font-weight: 800 !important;
+                text-align: center !important;
+                justify-content: center !important;
+                width: 100% !important;
+            }
+            .app-inbox-lbl-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .app-inbox-sec-center {
+                font-size: 17px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 12px 0 8px 0 !important;
+            }
+            .app-inbox-tbl-wrap {
+                width: 100% !important;
+                overflow-x: auto !important;
+                direction: rtl !important;
+                margin: 6px 0 10px 0 !important;
+            }
+            .app-inbox-tbl {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                direction: rtl !important;
+                font-family: 'Cairo', sans-serif !important;
+                background: #ffffff !important;
+                border-radius: 8px !important;
+                overflow: hidden !important;
+            }
+            .app-inbox-tbl th {
+                background: #dbeafe !important;
+                color: #0f172a !important;
+                font-weight: 800 !important;
+                font-size: 14px !important;
+                padding: 10px 8px !important;
+                border: 1px solid #cbd5e1 !important;
+                text-align: center !important;
+                white-space: nowrap !important;
+            }
+            .app-inbox-tbl td {
+                padding: 9px 8px !important;
+                border: 1px solid #e2e8f0 !important;
+                font-size: 14px !important;
+                font-weight: 700 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                white-space: nowrap !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<div class="app-inbox-metric-bold">', unsafe_allow_html=True)
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("إجمالي المنتظر", total_pending)
     m2.metric("الإجازات", len(bundle["leaves"]))
     m3.metric("الجزاءات والمكافآت", len(bundle["pr"]))
     m4.metric("السلف", len(bundle["advances"]))
     m5.metric("الوقت الإضافي", len(bundle["overtime"]))
+    st.markdown("</div>", unsafe_allow_html=True)
 
     if total_pending == 0:
         st.success("لا توجد أي طلبات موافقة معلقة لحسابك حالياً.")
         return
+
+    # تحديد نطاق الموظفين الظاهرين في الفلتر حسب الدور الوظيفي (سينيور، مدير مباشر، مدير عام/HR)
+    allowed_filter_emp_ids = set()
+    if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
+        for e in employees:
+            allowed_filter_emp_ids.update(_emp_identifiers(e))
+    elif user_role in ("senior", "manager"):
+        for se in _get_subordinate_employees(current_user, employees):
+            allowed_filter_emp_ids.update(_emp_identifiers(se))
+        allowed_filter_emp_ids.update(_emp_identifiers(current_user))
+    else:
+        allowed_filter_emp_ids.update(_emp_identifiers(current_user))
+
+    candidate_names = set()
+    for lr in bundle["leaves"]:
+        e_ids_lr = {str(lr.get("employee_id") or "").strip(), str(lr.get("employee_user_id") or "").strip()} - {""}
+        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (e_ids_lr & allowed_filter_emp_ids):
+            nm = str(lr.get("employee_name") or emp_by_id.get(str(lr.get("employee_id") or ""), {}).get("name_ar") or "").strip()
+            if nm:
+                candidate_names.add(nm)
+
+    for pr in bundle["pr"]:
+        eid_pr = str(pr.get("employee_id") or "").strip()
+        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (eid_pr in allowed_filter_emp_ids):
+            nm = str(emp_by_id.get(eid_pr, {}).get("name_ar") or "").strip()
+            if nm:
+                candidate_names.add(nm)
+
+    for adv in bundle["advances"]:
+        eid_adv = str(adv.get("employee_id") or "").strip()
+        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (eid_adv in allowed_filter_emp_ids):
+            nm = str(emp_by_id.get(eid_adv, {}).get("name_ar") or "").strip()
+            if nm:
+                candidate_names.add(nm)
+
+    for rec in bundle["overtime"]:
+        eid_ot = str(rec.get("employee_id") or "").strip()
+        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (eid_ot in allowed_filter_emp_ids):
+            nm = str(emp_by_id.get(eid_ot, {}).get("name_ar") or "").strip()
+            if nm:
+                candidate_names.add(nm)
+
+    emp_filter_options = ["الكل"] + sorted(candidate_names)
+    type_filter_options = ["الكل", "الإجازات", "الجزاءات والمكافآت", "السلف", "الوقت الإضافي"]
+
+    fl_c1, fl_c2 = st.columns(2)
+    with fl_c1:
+        st.markdown('<div class="app-inbox-lbl-center">فلتر بأسماء الموظفين</div>', unsafe_allow_html=True)
+        sel_emp_inbox = st.selectbox("فلتر بأسماء الموظفين", emp_filter_options, key="inbox_emp_filter", label_visibility="collapsed")
+    with fl_c2:
+        st.markdown('<div class="app-inbox-lbl-center">فلتر بنوع الموافقة</div>', unsafe_allow_html=True)
+        sel_type_inbox = st.selectbox("فلتر بنوع الموافقة", type_filter_options, key="inbox_type_filter", label_visibility="collapsed")
+
+    def _matches_emp_filter(emp_name_str: str, emp_id_str: str, emp_user_str: str = "") -> bool:
+        ids_set = {x for x in [str(emp_id_str or "").strip(), str(emp_user_str or "").strip()] if x}
+        if user_role not in ("general_manager", "chairman", "vice_chairman", "hr"):
+            if ids_set and not (ids_set & allowed_filter_emp_ids):
+                return False
+        if sel_emp_inbox == "الكل":
+            return True
+        return str(emp_name_str or "").strip() == sel_emp_inbox
 
     bal_by_emp: Dict[str, Dict[str, Any]] = {}
     for b in leave_balances:
@@ -1023,219 +1153,276 @@ def render_approvals_inbox(
         if b.get("team_user_id"):
             bal_by_emp[str(b["team_user_id"])] = b
 
-    if bundle["leaves"]:
-        st.markdown("#### 🗓️ موافقات الإجازات")
-        for lr in bundle["leaves"]:
+    # 1. موافقات الإجازات
+    filtered_leaves = [
+        lr for lr in bundle["leaves"]
+        if _matches_emp_filter(
+            lr.get("employee_name") or emp_by_id.get(str(lr.get("employee_id") or ""), {}).get("name_ar", ""),
+            str(lr.get("employee_id") or ""),
+            str(lr.get("employee_user_id") or ""),
+        )
+    ]
+    if sel_type_inbox in ("الكل", "الإجازات") and filtered_leaves:
+        st.markdown('<div class="app-inbox-sec-center">موافقات الإجازات</div>', unsafe_allow_html=True)
+        for lr in filtered_leaves:
             st_val = (lr.get("status") or "").strip().lower()
             req_emp_obj = emp_by_id.get(str(lr.get("employee_id") or "").strip(), {})
             eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+            stage_badge = {
+                "pending_backup": "موافقة الموظف البديل",
+                "pending_senior": "في انتظار موافقة السينيور",
+                "pending_manager": "في انتظار موافقة المدير المباشر",
+                "pending_gm": "في انتظار اعتماد المدير العام",
+            }.get(st_val, st_val)
 
-            with st.container(border=True):
-                backup_txt = f" | البديل: **{lr.get('backup_employee_name')}**" if lr.get("backup_employee_name") else ""
-                stage_badge = {
-                    "pending_backup": "موافقة الموظف البديل",
-                    "pending_senior": "في انتظار موافقة السينيور",
-                    "pending_manager": "في انتظار موافقة المدير المباشر",
-                    "pending_gm": "في انتظار اعتماد المدير العام",
-                }.get(st_val, st_val)
-                st.write(
-                    f"**{lr.get('employee_name')}** — {lr.get('type_name')} | "
-                    f"من `{str(lr.get('start_date'))[:10]}` إلى `{str(lr.get('end_date'))[:10]}` "
-                    f"(**{lr.get('days')} يوم**){backup_txt} | المرحلة: `{stage_badge}`"
-                )
-                if lr.get("reason"):
-                    st.caption(f"السبب: {lr.get('reason')}")
-                if lr.get("attachment_url"):
-                    st.markdown(f"[📎 عرض التقرير المرفق]({lr.get('attachment_url')})")
+            s_p = parse_date_safe(lr.get("start_date"))
+            e_p = parse_date_safe(lr.get("end_date"))
+            period_txt = f"من {s_p.strftime('%d/%m/%Y') if s_p else str(lr.get('start_date'))[:10]} إلى {e_p.strftime('%d/%m/%Y') if e_p else str(lr.get('end_date'))[:10]}"
 
-                note_inp = st.text_input("ملاحظة الاعتماد/الرفض", key=f"unif_note_lr_{lr['id']}")
-                col_a, col_r, _ = st.columns([1.4, 1.2, 4])
+            th_lr = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "نوع الإجازة", "تاريخ الإجازة", "عدد الأيام", "البديل", "الحالة"])
+            td_lr = "".join(f"<td>{v}</td>" for v in [
+                lr.get("employee_name") or req_emp_obj.get("name_ar") or "—",
+                lr.get("type_name") or "—",
+                period_txt,
+                f"{lr.get('days')} يوم",
+                lr.get("backup_employee_name") or "بدون بديل",
+                stage_badge,
+            ])
+            st.markdown(
+                f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_lr}</tr></thead><tbody><tr>{td_lr}</tr></tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+            if lr.get("reason"):
+                st.caption(f"السبب: {lr.get('reason')}")
+            if lr.get("attachment_url"):
+                st.markdown(f"[📎 عرض التقرير المرفق]({lr.get('attachment_url')})")
 
-                with col_a:
-                    app_btn_lbl = "✅ موافقة كبديل" if st_val == "pending_backup" else "✅ موافقة"
-                    if st.button(app_btn_lbl, key=f"unif_app_lr_{lr['id']}", type="primary"):
-                        approvals = list(lr.get("approvals") or [])
-                        if st_val == "pending_backup":
-                            stage = "backup"
-                            if lr.get("senior_id") or req_emp_obj.get("senior_id"):
-                                next_status = "pending_senior"
-                            elif eff_mgr_id:
-                                next_status = "pending_manager"
-                            else:
-                                next_status = "pending_gm"
-                        elif st_val == "pending_senior":
-                            stage = "senior"
-                            next_status = "pending_manager" if eff_mgr_id else "pending_gm"
-                        elif st_val == "pending_manager":
-                            stage = "manager"
-                            next_status = "pending_gm"
+            col_n, col_a, col_r = st.columns([3.4, 1.3, 1.3])
+            with col_n:
+                note_inp = st.text_input("ملاحظة الاعتماد/الرفض", key=f"unif_note_lr_{lr['id']}", placeholder="ملاحظة (اختياري)", label_visibility="collapsed")
+            with col_a:
+                app_btn_lbl = "✅ موافقة كبديل" if st_val == "pending_backup" else "✅ موافقة"
+                if st.button(app_btn_lbl, key=f"unif_app_lr_{lr['id']}", type="primary", use_container_width=True):
+                    approvals = list(lr.get("approvals") or [])
+                    if st_val == "pending_backup":
+                        stage = "backup"
+                        if lr.get("senior_id") or req_emp_obj.get("senior_id"):
+                            next_status = "pending_senior"
+                        elif eff_mgr_id:
+                            next_status = "pending_manager"
                         else:
-                            stage = "gm"
-                            next_status = "approved"
+                            next_status = "pending_gm"
+                    elif st_val == "pending_senior":
+                        stage = "senior"
+                        next_status = "pending_manager" if eff_mgr_id else "pending_gm"
+                    elif st_val == "pending_manager":
+                        stage = "manager"
+                        next_status = "pending_gm"
+                    else:
+                        stage = "gm"
+                        next_status = "approved"
 
-                        approvals.append({
-                            "at": datetime.utcnow().isoformat() + "Z",
-                            "name": current_user.get("name_ar"),
-                            "stage": stage,
-                            "decision": "approved",
-                            "notes": note_inp,
-                        })
-                        update_record("leave_requests", lr["id"], {
-                            "status": next_status,
-                            "approvals": approvals,
-                        })
+                    approvals.append({
+                        "at": datetime.utcnow().isoformat() + "Z",
+                        "name": current_user.get("name_ar"),
+                        "stage": stage,
+                        "decision": "approved",
+                        "notes": note_inp,
+                    })
+                    update_record("leave_requests", lr["id"], {
+                        "status": next_status,
+                        "approvals": approvals,
+                    })
 
-                        if next_status == "approved" and lr.get("deducts"):
-                            emp_key = str(lr.get("employee_id"))
-                            bal_rec = bal_by_emp.get(emp_key) or bal_by_emp.get(str(lr.get("employee_user_id") or ""))
-                            if bal_rec and bal_rec.get("id"):
-                                bf = (lr.get("balance_field") or "annual").lower()
-                                d_amt = float(lr.get("days") or 0)
-                                if bf == "casual":
-                                    new_used = round_half_up_2(float(bal_rec.get("used_casual") or 0) + d_amt)
-                                    update_record("leave_balances", bal_rec["id"], {"used_casual": new_used})
-                                else:
-                                    new_used = round_half_up_2(float(bal_rec.get("used_annual") or 0) + d_amt)
-                                    update_record("leave_balances", bal_rec["id"], {"used_annual": new_used})
+                    if next_status == "approved" and lr.get("deducts"):
+                        emp_key = str(lr.get("employee_id"))
+                        bal_rec = bal_by_emp.get(emp_key) or bal_by_emp.get(str(lr.get("employee_user_id") or ""))
+                        if bal_rec and bal_rec.get("id"):
+                            bf = (lr.get("balance_field") or "annual").lower()
+                            d_amt = float(lr.get("days") or 0)
+                            if bf == "casual":
+                                new_used = round_half_up_2(float(bal_rec.get("used_casual") or 0) + d_amt)
+                                update_record("leave_balances", bal_rec["id"], {"used_casual": new_used})
+                            else:
+                                new_used = round_half_up_2(float(bal_rec.get("used_annual") or 0) + d_amt)
+                                update_record("leave_balances", bal_rec["id"], {"used_annual": new_used})
 
-                        write_audit_log(
-                            "leave_requests",
-                            f"{stage}_approved",
-                            "اعتماد",
-                            f"اعتماد طلب إجازة {lr.get('employee_name')} ({lr.get('type_name')}) -> {next_status}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
+                    write_audit_log(
+                        "leave_requests",
+                        f"{stage}_approved",
+                        "اعتماد",
+                        f"اعتماد طلب إجازة {lr.get('employee_name')} ({lr.get('type_name')}) -> {next_status}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.rerun()
+            with col_r:
+                if st.button("❌ رفض", key=f"unif_rej_lr_{lr['id']}", use_container_width=True):
+                    approvals = list(lr.get("approvals") or [])
+                    stage = (
+                        "backup"
+                        if st_val == "pending_backup"
+                        else ("senior" if st_val == "pending_senior" else ("manager" if st_val == "pending_manager" else "gm"))
+                    )
+                    rej_status = f"rejected_{stage}"
+                    approvals.append({
+                        "at": datetime.utcnow().isoformat() + "Z",
+                        "name": current_user.get("name_ar"),
+                        "stage": stage,
+                        "decision": "rejected",
+                        "notes": note_inp,
+                    })
+                    update_record("leave_requests", lr["id"], {
+                        "status": rej_status,
+                        "approvals": approvals,
+                    })
+                    write_audit_log(
+                        "leave_requests",
+                        rej_status,
+                        "رفض",
+                        f"رفض طلب إجازة {lr.get('employee_name')} ({lr.get('type_name')})",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.rerun()
 
-                with col_r:
-                    if st.button("❌ رفض", key=f"unif_rej_lr_{lr['id']}"):
-                        approvals = list(lr.get("approvals") or [])
-                        stage = (
-                            "backup"
-                            if st_val == "pending_backup"
-                            else ("senior" if st_val == "pending_senior" else ("manager" if st_val == "pending_manager" else "gm"))
-                        )
-                        rej_status = f"rejected_{stage}"
-                        approvals.append({
-                            "at": datetime.utcnow().isoformat() + "Z",
-                            "name": current_user.get("name_ar"),
-                            "stage": stage,
-                            "decision": "rejected",
-                            "notes": note_inp,
-                        })
-                        update_record("leave_requests", lr["id"], {
-                            "status": rej_status,
-                            "approvals": approvals,
-                        })
-                        write_audit_log(
-                            "leave_requests",
-                            rej_status,
-                            "رفض",
-                            f"رفض طلب إجازة {lr.get('employee_name')} ({lr.get('type_name')})",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
-
-    if bundle["pr"]:
-        st.markdown("#### ⚖️ موافقات الجزاءات والمكافآت")
-        for pr in bundle["pr"]:
+    # 2. موافقات الجزاءات والمكافآت
+    filtered_pr = [
+        pr for pr in bundle["pr"]
+        if _matches_emp_filter(
+            emp_by_id.get(str(pr.get("employee_id") or ""), {}).get("name_ar", ""),
+            str(pr.get("employee_id") or ""),
+        )
+    ]
+    if sel_type_inbox in ("الكل", "الجزاءات والمكافآت") and filtered_pr:
+        st.markdown('<div class="app-inbox-sec-center">موافقات الجزاءات والمكافآت</div>', unsafe_allow_html=True)
+        for pr in filtered_pr:
             emp_o = emp_by_id.get(str(pr.get("employee_id") or ""), {})
-            kind_ar = "🔴 جزاء" if pr.get("entry_type") == "penalty" else "🟢 مكافأة"
-            with st.container(border=True):
-                st.write(
-                    f"**{kind_ar}** — **{emp_o.get('name_ar', '')}** | "
-                    f"القيمة: `{pr.get('value')}` ({'أيام' if pr.get('calc_mode') == 'days' else 'جنيه'}) "
-                    f"= **{pr.get('calculated_amount')} ج** | شهر: `{pr.get('payroll_month')}`"
-                )
-                if pr.get("title") or pr.get("reason"):
-                    st.caption(f"{pr.get('title') or ''} — {pr.get('reason') or ''}")
-                ca, cr, _ = st.columns([1.2, 1.2, 4])
-                with ca:
-                    if st.button("✅ اعتماد", key=f"unif_app_pr_{pr['id']}", type="primary"):
-                        update_record("penalties_rewards", pr["id"], {"status": "approved", "approved_by_gm": user_id})
-                        write_audit_log(
-                            "penalties_rewards",
-                            "approve_pr",
-                            "اعتماد",
-                            f"اعتماد {kind_ar} للموظف {emp_o.get('name_ar', '')} بقيمة {pr.get('calculated_amount')} ج",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
-                with cr:
-                    if st.button("❌ رفض", key=f"unif_rej_pr_{pr['id']}"):
-                        update_record("penalties_rewards", pr["id"], {"status": "rejected"})
-                        write_audit_log(
-                            "penalties_rewards",
-                            "reject_pr",
-                            "رفض",
-                            f"رفض {kind_ar} للموظف {emp_o.get('name_ar', '')}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
+            kind_ar = "جزاء" if pr.get("entry_type") == "penalty" else "مكافأة"
+            val_unit = "أيام" if pr.get("calc_mode") == "days" else "جنيه"
+            th_pr = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "النوع", "القيمة", "الإجمالي (ج)", "الشهر", "الحالة"])
+            td_pr = "".join(f"<td>{v}</td>" for v in [
+                emp_o.get("name_ar") or "—",
+                kind_ar,
+                f"{pr.get('value')} {val_unit}",
+                f"{pr.get('calculated_amount')} ج",
+                pr.get("payroll_month") or "—",
+                "بانتظار الاعتماد",
+            ])
+            st.markdown(
+                f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_pr}</tr></thead><tbody><tr>{td_pr}</tr></tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+            if pr.get("title") or pr.get("reason"):
+                st.caption(f"{pr.get('title') or ''} — {pr.get('reason') or ''}")
+            _, ca, cr = st.columns([3.4, 1.3, 1.3])
+            with ca:
+                if st.button("✅ موافقة", key=f"unif_app_pr_{pr['id']}", type="primary", use_container_width=True):
+                    update_record("penalties_rewards", pr["id"], {"status": "approved", "approved_by_gm": user_id})
+                    write_audit_log(
+                        "penalties_rewards",
+                        "approve_pr",
+                        "اعتماد",
+                        f"اعتماد {kind_ar} للموظف {emp_o.get('name_ar', '')} بقيمة {pr.get('calculated_amount')} ج",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.rerun()
+            with cr:
+                if st.button("❌ رفض", key=f"unif_rej_pr_{pr['id']}", use_container_width=True):
+                    update_record("penalties_rewards", pr["id"], {"status": "rejected"})
+                    write_audit_log(
+                        "penalties_rewards",
+                        "reject_pr",
+                        "رفض",
+                        f"رفض {kind_ar} للموظف {emp_o.get('name_ar', '')}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.rerun()
 
-    if bundle["advances"]:
-        st.markdown("#### 💳 موافقات السلف")
-        for adv in bundle["advances"]:
+    # 3. موافقات السلف
+    filtered_adv = [
+        adv for adv in bundle["advances"]
+        if _matches_emp_filter(
+            emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar", ""),
+            str(adv.get("employee_id") or ""),
+        )
+    ]
+    if sel_type_inbox in ("الكل", "السلف") and filtered_adv:
+        st.markdown('<div class="app-inbox-sec-center">موافقات السلف</div>', unsafe_allow_html=True)
+        for adv in filtered_adv:
             emp_o = emp_by_id.get(str(adv.get("employee_id") or ""), {})
             st_val = (adv.get("status") or "").strip().lower()
-            with st.container(border=True):
-                mode_ar = (
-                    "خصم كامل في نفس الشهر"
-                    if adv.get("repayment_mode") == "single_month"
-                    else f"تقسيط على {adv.get('installments_count')} شهر"
-                )
-                stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" and user_role == "manager" else "في انتظار اعتماد المدير العام"
-                st.write(
-                    f"**{emp_o.get('name_ar', '')}** — الإجمالي: `{adv.get('total_amount')} ج` | "
-                    f"النظام: `{mode_ar}` (قسط `{adv.get('monthly_installment')} ج`) | "
-                    f"بداية الخصم: `{adv.get('start_payroll_month')}` | المرحلة: `{stage_adv_ar}`"
-                )
-                if adv.get("reason"):
-                    st.caption(f"السبب: {adv.get('reason')}")
-                ca, cr, _ = st.columns([1.4, 1.2, 4.4])
-                with ca:
-                    if st_val == "pending" and user_role == "manager":
-                        if st.button("✅ موافقة مدير مباشر", key=f"unif_mgr_adv_{adv['id']}", type="primary"):
-                            update_record("advances", adv["id"], {
-                                "status": "manager_approved",
-                                "manager_approved_at": datetime.utcnow().isoformat() + "Z",
-                            })
-                            write_audit_log(
-                                "advances",
-                                "manager_approved_advance",
-                                "اعتماد",
-                                f"موافقة المدير المباشر على سلفة {emp_o.get('name_ar', '')} -> manager_approved",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.rerun()
-                    elif user_role == "general_manager":
-                        if st.button("✅ اعتماد مدير عام", key=f"unif_gm_adv_{adv['id']}", type="primary"):
-                            update_record("advances", adv["id"], {
-                                "status": "gm_approved",
-                                "gm_approved_at": datetime.utcnow().isoformat() + "Z",
-                            })
-                            write_audit_log(
-                                "advances",
-                                "gm_approved_advance",
-                                "اعتماد",
-                                f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')} (إشعار للموظف بالاعتماد)",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.rerun()
-                with cr:
-                    if st.button("❌ رفض", key=f"unif_rej_adv_{adv['id']}"):
-                        update_record("advances", adv["id"], {"status": "rejected"})
+            mode_ar = (
+                "خصم كامل في نفس الشهر"
+                if adv.get("repayment_mode") == "single_month"
+                else f"تقسيط على {adv.get('installments_count')} شهر"
+            )
+            stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" and user_role == "manager" else "في انتظار اعتماد المدير العام"
+            th_adv = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "الإجمالي (ج)", "نظام السداد", "القسط الشهري", "بداية الخصم", "الحالة"])
+            td_adv = "".join(f"<td>{v}</td>" for v in [
+                emp_o.get("name_ar") or "—",
+                f"{adv.get('total_amount')} ج",
+                mode_ar,
+                f"{adv.get('monthly_installment')} ج",
+                adv.get("start_payroll_month") or "—",
+                stage_adv_ar,
+            ])
+            st.markdown(
+                f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_adv}</tr></thead><tbody><tr>{td_adv}</tr></tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+            if adv.get("reason"):
+                st.caption(f"السبب: {adv.get('reason')}")
+            _, ca, cr = st.columns([3.4, 1.3, 1.3])
+            with ca:
+                if st_val == "pending" and user_role == "manager":
+                    if st.button("✅ موافقة", key=f"unif_mgr_adv_{adv['id']}", type="primary", use_container_width=True):
+                        update_record("advances", adv["id"], {
+                            "status": "manager_approved",
+                            "manager_approved_at": datetime.utcnow().isoformat() + "Z",
+                        })
+                        write_audit_log(
+                            "advances",
+                            "manager_approved_advance",
+                            "اعتماد",
+                            f"موافقة المدير المباشر على سلفة {emp_o.get('name_ar', '')} -> manager_approved",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
                         st.rerun()
+                elif user_role == "general_manager":
+                    if st.button("✅ موافقة", key=f"unif_gm_adv_{adv['id']}", type="primary", use_container_width=True):
+                        update_record("advances", adv["id"], {
+                            "status": "gm_approved",
+                            "gm_approved_at": datetime.utcnow().isoformat() + "Z",
+                        })
+                        write_audit_log(
+                            "advances",
+                            "gm_approved_advance",
+                            "اعتماد",
+                            f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')} (إشعار للموظف بالاعتماد)",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.rerun()
+            with cr:
+                if st.button("❌ رفض", key=f"unif_rej_adv_{adv['id']}", use_container_width=True):
+                    update_record("advances", adv["id"], {"status": "rejected"})
+                    st.rerun()
 
-    if bundle["overtime"]:
-        st.markdown("#### 🕒 موافقات الوقت الإضافي (سينيور -> مدير مباشر -> مدير عام)")
-        for rec in bundle["overtime"]:
+    # 4. موافقات الوقت الإضافي
+    filtered_ot = [
+        rec for rec in bundle["overtime"]
+        if _matches_emp_filter(
+            emp_by_id.get(str(rec.get("employee_id") or ""), {}).get("name_ar", ""),
+            str(rec.get("employee_id") or ""),
+        )
+    ]
+    if sel_type_inbox in ("الكل", "الوقت الإضافي") and filtered_ot:
+        st.markdown('<div class="app-inbox-sec-center">موافقات الوقت الإضافي</div>', unsafe_allow_html=True)
+        for rec in filtered_ot:
             emp_o = emp_by_id.get(str(rec.get("employee_id") or ""), {})
             st_ot = (rec.get("overtime_status") or "").strip().lower()
             has_mgr = bool(str(emp_o.get("direct_manager_id") or "").strip())
@@ -1246,74 +1433,83 @@ def render_approvals_inbox(
                 "pending_gm": "في انتظار اعتماد المدير العام",
             }.get(st_ot, st_ot)
 
-            with st.container(border=True):
-                st.write(
-                    f"**{emp_o.get('name_ar', '')}** — التاريخ: `{str(rec.get('work_date'))[:10]}` | "
-                    f"الانصراف: `{str(rec.get('check_out') or '')[:5]}` (نهاية الدوام: `{str(rec.get('scheduled_end') or '')[:5]}`) | "
-                    f"الوقت الإضافي: **`{rec.get('overtime_minutes')} دقيقة`** | المرحلة: `{stage_label_ar}`"
-                )
-                ca, cr, _ = st.columns([1.6, 1.2, 4.2])
-                with ca:
-                    if st_ot == "pending_senior":
-                        if st.button("✅ موافقة سينيور", key=f"unif_ot_sen_{rec['id']}", type="primary"):
-                            next_ot_st = "pending_manager" if has_mgr else "pending_gm"
-                            update_record("attendance_logs", rec["id"], {
-                                "overtime_status": next_ot_st,
-                                "overtime_senior_by": user_id,
-                            })
-                            write_audit_log(
-                                "attendance_logs",
-                                "ot_senior_approved",
-                                "اعتماد",
-                                f"موافقة السينيور على وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')} -> {next_ot_st}",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.rerun()
-                    elif st_ot == "pending_manager":
-                        if st.button("✅ موافقة مدير مباشر", key=f"unif_ot_mgr_{rec['id']}", type="primary"):
-                            update_record("attendance_logs", rec["id"], {
-                                "overtime_status": "pending_gm",
-                                "overtime_manager_by": user_id,
-                            })
-                            write_audit_log(
-                                "attendance_logs",
-                                "ot_manager_approved",
-                                "اعتماد",
-                                f"موافقة المدير المباشر على وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')} -> pending_gm",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.rerun()
-                    elif st_ot == "pending_gm" and user_role == "general_manager":
-                        if st.button("✅ اعتماد مدير عام", key=f"unif_ot_gm_{rec['id']}", type="primary"):
-                            update_record("attendance_logs", rec["id"], {
-                                "overtime_status": "approved",
-                                "overtime_gm_by": user_id,
-                            })
-                            write_audit_log(
-                                "attendance_logs",
-                                "ot_gm_approved",
-                                "اعتماد",
-                                f"اعتماد المدير العام النهائي لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.rerun()
-                with cr:
-                    if st.button("❌ رفض الإضافي", key=f"unif_ot_rej_{rec['id']}"):
-                        update_record("attendance_logs", rec["id"], {"overtime_status": "rejected"})
+            w_d = parse_date_safe(rec.get("work_date"))
+            dt_str = w_d.strftime("%d/%m/%Y") if w_d else str(rec.get("work_date") or "")[:10]
+
+            th_ot = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "التاريخ", "الانصراف", "نهاية الدوام", "الوقت الإضافي", "الحالة"])
+            td_ot = "".join(f"<td>{v}</td>" for v in [
+                emp_o.get("name_ar") or "—",
+                dt_str,
+                str(rec.get("check_out") or "")[:5] or "—",
+                str(rec.get("scheduled_end") or "")[:5] or "—",
+                f"{rec.get('overtime_minutes')} دقيقة",
+                stage_label_ar,
+            ])
+            st.markdown(
+                f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_ot}</tr></thead><tbody><tr>{td_ot}</tr></tbody></table></div>",
+                unsafe_allow_html=True,
+            )
+
+            _, ca, cr = st.columns([3.4, 1.3, 1.3])
+            with ca:
+                if st_ot == "pending_senior":
+                    if st.button("✅ موافقة", key=f"unif_ot_sen_{rec['id']}", type="primary", use_container_width=True):
+                        next_ot_st = "pending_manager" if has_mgr else "pending_gm"
+                        update_record("attendance_logs", rec["id"], {
+                            "overtime_status": next_ot_st,
+                            "overtime_senior_by": user_id,
+                        })
                         write_audit_log(
                             "attendance_logs",
-                            "ot_rejected",
-                            "رفض",
-                            f"رفض وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
+                            "ot_senior_approved",
+                            "اعتماد",
+                            f"موافقة السينيور على وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')} -> {next_ot_st}",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
                         st.rerun()
-
-
+                elif st_ot == "pending_manager":
+                    if st.button("✅ موافقة", key=f"unif_ot_mgr_{rec['id']}", type="primary", use_container_width=True):
+                        update_record("attendance_logs", rec["id"], {
+                            "overtime_status": "pending_gm",
+                            "overtime_manager_by": user_id,
+                        })
+                        write_audit_log(
+                            "attendance_logs",
+                            "ot_manager_approved",
+                            "اعتماد",
+                            f"موافقة المدير المباشر على وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')} -> pending_gm",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.rerun()
+                elif st_ot == "pending_gm" and user_role == "general_manager":
+                    if st.button("✅ موافقة", key=f"unif_ot_gm_{rec['id']}", type="primary", use_container_width=True):
+                        update_record("attendance_logs", rec["id"], {
+                            "overtime_status": "approved",
+                            "overtime_gm_by": user_id,
+                        })
+                        write_audit_log(
+                            "attendance_logs",
+                            "ot_gm_approved",
+                            "اعتماد",
+                            f"اعتماد المدير العام النهائي لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.rerun()
+            with cr:
+                if st.button("❌ رفض", key=f"unif_ot_rej_{rec['id']}", use_container_width=True):
+                    update_record("attendance_logs", rec["id"], {"overtime_status": "rejected"})
+                    write_audit_log(
+                        "attendance_logs",
+                        "ot_rejected",
+                        "رفض",
+                        f"رفض وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.rerun()
 # =====================================================================
 # 3. منظومة الإجازات والأرصدة
 # =====================================================================
