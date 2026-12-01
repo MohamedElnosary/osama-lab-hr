@@ -6,30 +6,46 @@ import pandas as pd
 import streamlit as st
 
 from db import fetch_table, insert_record, update_record, write_audit_log
-from kpi_module import apply_full_rtl_styles
+from kpi_module import apply_full_rtl_styles, save_org_settings_patch
+import ast as _reg_ast
 from rules_engine import get_effective_permissions, parse_date_safe
 
 import json as _reg_json
 
 _SHARED_REG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "regulations_store_shared.json")
+_TMP_REG_FILE = "/tmp/osama_lab_regulations_store.json"
 
 
 def _read_shared_reg_file() -> List[Dict[str, Any]]:
-    try:
-        if os.path.exists(_SHARED_REG_FILE):
-            with open(_SHARED_REG_FILE, "r", encoding="utf-8") as f:
-                data = _reg_json.load(f)
-            if isinstance(data, list):
-                return [dict(x) for x in data if isinstance(x, dict)]
-    except Exception:
-        pass
+    for p_item in (_SHARED_REG_FILE, _TMP_REG_FILE):
+        try:
+            if p_item and os.path.exists(p_item):
+                with open(p_item, "r", encoding="utf-8") as f:
+                    data = _reg_json.load(f)
+                if isinstance(data, list) and data:
+                    return [dict(x) for x in data if isinstance(x, dict)]
+        except Exception:
+            pass
     return []
 
 
 def _write_shared_reg_file(items: List[Dict[str, Any]]) -> None:
+    sanitized: List[Dict[str, Any]] = []
+    for it in items:
+        if isinstance(it, dict):
+            row_c = dict(it)
+            eff_d = row_c.get("effective_date")
+            if isinstance(eff_d, date):
+                row_c["effective_date"] = eff_d.isoformat()
+            sanitized.append(row_c)
+    for p_item in (_SHARED_REG_FILE, _TMP_REG_FILE):
+        try:
+            with open(p_item, "w", encoding="utf-8") as f:
+                _reg_json.dump(sanitized, f, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
     try:
-        with open(_SHARED_REG_FILE, "w", encoding="utf-8") as f:
-            _reg_json.dump(items, f, ensure_ascii=False, indent=2)
+        save_org_settings_patch({"saved_regulations_list": sanitized})
     except Exception:
         pass
 
@@ -329,8 +345,7 @@ def _parse_stored_rows_and_cols(rec: Dict[str, Any]) -> Tuple[List[str], List[Di
         cols = ["مسلسل", "البند", "المقدار"]
     if not rows and rec.get("content_ar"):
         try:
-            import ast
-            raw_parsed = ast.literal_eval(str(rec.get("content_ar")))
+            raw_parsed = _reg_ast.literal_eval(str(rec.get("content_ar")))
             if isinstance(raw_parsed, list):
                 rows = [dict(x) for x in raw_parsed if isinstance(x, dict)]
         except Exception:
@@ -338,7 +353,7 @@ def _parse_stored_rows_and_cols(rec: Dict[str, Any]) -> Tuple[List[str], List[Di
     return cols, rows
 
 
-def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
+def _load_saved_regulations_safe(org_settings: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     merged_list: List[Dict[str, Any]] = []
     seen_uids = set()
     seen_titles = set()
@@ -381,6 +396,13 @@ def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
                 _add_candidate(r_d, "db", i_d)
     except Exception:
         pass
+
+    if isinstance(org_settings, dict):
+        org_regs = org_settings.get("saved_regulations_list")
+        if isinstance(org_regs, list):
+            for i_o, r_o in enumerate(org_regs):
+                if isinstance(r_o, dict):
+                    _add_candidate(r_o, "org", i_o)
 
     return merged_list
 
@@ -497,7 +519,7 @@ def render_regulations_module(
     if "reg_pending_eff_dt" in st.session_state:
         st.session_state["reg_main_eff_date_inp"] = st.session_state.pop("reg_pending_eff_dt")
 
-    saved_regs = _load_saved_regulations_safe()
+    saved_regs = _load_saved_regulations_safe(org_settings)
 
     if not can_manage_reg:
         st.markdown('<div class="reg-sec-bold-center">لوائح المعمل</div>', unsafe_allow_html=True)
@@ -787,7 +809,7 @@ def render_regulations_module(
     # عرض اللوائح المحفوظة أسفل الشاشة مع زري (تعديل اللائحة) و (تحميل اللائحة)
     st.divider()
     st.markdown('<div class="reg-sec-bold-center">اللوائح المحفوظة</div>', unsafe_allow_html=True)
-    all_saved_now = _load_saved_regulations_safe()
+    all_saved_now = _load_saved_regulations_safe(org_settings)
 
     if not all_saved_now:
         st.info("لم يتم حفظ أي لوائح بعد.")
