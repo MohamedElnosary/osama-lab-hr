@@ -2256,11 +2256,8 @@ def render_penalties_rewards_advances(
 
                     _, mid_title_col, _ = st.columns([1.0, 1.4, 1.0])
                     with mid_title_col:
-                        st.markdown('<div class="pr-adv-lbl-center">عنوان مختصر</div>', unsafe_allow_html=True)
-                        title_inp = st.text_input("عنوان مختصر", placeholder="عنوان مختصر", label_visibility="collapsed")
-
-                    st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
-                    reason_inp = st.text_area("السبب", placeholder="اكتب السبب باختصار", height=80, label_visibility="collapsed")
+                        st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
+                        reason_inp = st.text_input("السبب", placeholder="السبب", label_visibility="collapsed")
 
                     _, mid_btn_col, _ = st.columns([1.0, 2.0, 1.0])
                     with mid_btn_col:
@@ -2273,6 +2270,7 @@ def render_penalties_rewards_advances(
                             calc_mode,
                             float(val_inp),
                         )
+                        clean_reason = reason_inp.strip()
                         insert_record("penalties_rewards", {
                             "employee_id": target_emp["id"],
                             "entry_type": entry_type,
@@ -2281,8 +2279,8 @@ def render_penalties_rewards_advances(
                             "payroll_month": pay_month.strip()[:7],
                             "value": float(val_inp),
                             "calculated_amount": calc_amt,
-                            "title": title_inp.strip(),
-                            "reason": reason_inp.strip(),
+                            "title": clean_reason,
+                            "reason": clean_reason,
                             "status": "pending",
                             "created_by": user_id,
                         })
