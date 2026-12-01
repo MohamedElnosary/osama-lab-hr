@@ -398,11 +398,7 @@ def render_regulations_module(
     user_role = (current_user.get("role") or "employee").strip().lower()
     user_id = str(current_user.get("id") or "")
 
-    can_manage_reg = (
-        perms.get("manage_settings")
-        or perms.get("manage_payroll")
-        or user_role in ("general_manager", "hr", "chairman")
-    ) and not perms.get("is_monitor_only")
+    can_manage_reg = (user_role == "general_manager") and not perms.get("is_monitor_only")
 
     org_name = str(org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور").strip()
 
@@ -767,7 +763,7 @@ def render_regulations_module(
 
                 pdf_bytes_s = build_regulation_pdf_bytes(org_name, r_title_s, r_dt_txt, r_cols_s, r_rows_s)
                 cur_act_flag = bool(reg_rec.get("active", True))
-                act_c1, act_c2 = st.columns(2)
+                act_c1, act_c2, act_c3 = st.columns([1.4, 1.3, 1.3])
                 with act_c1:
                     if pdf_bytes_s:
                         st.download_button(
@@ -810,4 +806,21 @@ def render_regulations_module(
                                 update_record("regulations", reg_rec["id"], {"active": new_act_flag})
                         except Exception:
                             pass
+                        st.rerun()
+                with act_c3:
+                    if st.button("تعديل اللائحة", key=f"reg_edit_after_chk_{idx_s}_{r_uid_s}", use_container_width=True):
+                        if not isinstance(st.session_state.get("local_regulations_store"), list):
+                            st.session_state["local_regulations_store"] = list(all_saved_now)
+                        if not any(str(x.get("_reg_uid") or "") == r_uid_s for x in st.session_state["local_regulations_store"]):
+                            rec_copy = dict(reg_rec)
+                            rec_copy["_reg_uid"] = r_uid_s
+                            rec_copy["columns_rtl"] = list(r_cols_s)
+                            rec_copy["rows_data"] = [dict(x) for x in r_rows_s]
+                            st.session_state["local_regulations_store"].append(rec_copy)
+                        st.session_state["reg_editing_uid"] = r_uid_s
+                        st.session_state["reg_cols_list"] = list(r_cols_s)
+                        st.session_state["reg_draft_rows"] = [dict(x) for x in r_rows_s]
+                        st.session_state["reg_pending_title"] = r_title_s
+                        st.session_state["reg_pending_eff_dt"] = r_dt_obj or date.today()
+                        st.session_state["reg_form_version"] = int(st.session_state.get("reg_form_version") or 0) + 1
                         st.rerun()
