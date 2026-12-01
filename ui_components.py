@@ -3760,74 +3760,225 @@ def render_reports_module(
     kpi_evaluations: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 📑 التقارير التفصيلية")
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    for e in employees:
+        for k in _emp_identifiers(e):
+            emp_by_any[k] = e
 
-    rep_type = st.selectbox(
-        "اختر نوع التقرير",
-        ["تقرير الجزاءات الشهري", "تقرير المكافآت الشهري", "تقرير الإجازات الشهري", "تقرير شامل لموظف محدد"],
-        key="main_rep_type_sel",
+    st.markdown(
+        """
+        <style>
+            .rep-lbl-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .rep-sec-title {
+                font-size: 17px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 14px 0 8px 0 !important;
+            }
+            .rep-filters-wrap input,
+            .rep-filters-wrap [data-baseweb="select"] > div,
+            .rep-filters-wrap [data-baseweb="select"] span {
+                text-align: center !important;
+                justify-content: center !important;
+                font-weight: 700 !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
-    rep_ym = st.text_input("الشهر (YYYY-MM)", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp")
+
+    rep_types_list = [
+        "تقرير الجزاءات الشهري",
+        "تقرير المكافآت الشهري",
+        "تقرير الإجازات الشهري",
+        "تقرير شامل لموظف محدد",
+    ]
+
+    st.markdown('<div class="rep-filters-wrap">', unsafe_allow_html=True)
+    peek_rep_type = st.session_state.get("main_rep_type_sel") or rep_types_list[0]
+    is_emp_comprehensive = peek_rep_type == "تقرير شامل لموظف محدد"
+
+    if is_emp_comprehensive:
+        c_t, c_m, c_e = st.columns(3)
+        with c_t:
+            st.markdown('<div class="rep-lbl-center">اختر نوع التقرير</div>', unsafe_allow_html=True)
+            rep_type = st.selectbox("اختر نوع التقرير", rep_types_list, key="main_rep_type_sel", label_visibility="collapsed")
+        with c_m:
+            st.markdown('<div class="rep-lbl-center">الشهر</div>', unsafe_allow_html=True)
+            rep_ym = st.text_input("الشهر", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp", label_visibility="collapsed")
+        with c_e:
+            emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees if (e.get("status") or "active") == "active"}
+            if not emp_map:
+                emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees}
+            st.markdown('<div class="rep-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
+            sel_e = st.selectbox("اسم الموظف", list(emp_map.keys()), key="main_rep_emp_sel", label_visibility="collapsed")
+    else:
+        c_t, c_m = st.columns(2)
+        with c_t:
+            st.markdown('<div class="rep-lbl-center">اختر نوع التقرير</div>', unsafe_allow_html=True)
+            rep_type = st.selectbox("اختر نوع التقرير", rep_types_list, key="main_rep_type_sel", label_visibility="collapsed")
+        with c_m:
+            st.markdown('<div class="rep-lbl-center">الشهر</div>', unsafe_allow_html=True)
+            rep_ym = st.text_input("الشهر", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp", label_visibility="collapsed")
+        sel_e = None
+        emp_map = {}
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    ym_prefix = str(rep_ym or "").strip()[:7]
+
+    def _build_pr_rows_for_filter(entry_kind: str, only_emp_ids: Optional[set] = None) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for p in penalties_rewards:
+            if (p.get("entry_type") or "").lower() != entry_kind:
+                continue
+            if ym_prefix and str(p.get("payroll_month") or p.get("issue_date") or "")[:7] != ym_prefix:
+                continue
+            eid_raw = str(p.get("employee_id") or "").strip()
+            emp_obj = emp_by_id.get(eid_raw) or emp_by_any.get(eid_raw) or {}
+            if only_emp_ids is not None:
+                p_ids = _emp_identifiers(emp_obj) | ({eid_raw} if eid_raw else set())
+                if not (p_ids & only_emp_ids):
+                    continue
+            d_iss = parse_date_safe(p.get("issue_date"))
+            dt_disp = d_iss.strftime("%d/%m/%Y") if d_iss else str(p.get("issue_date") or "")[:10]
+            reason_disp = p.get("reason") or p.get("title") or "—"
+            out.append({
+                "الموظف": emp_obj.get("name_ar") or "—",
+                "التاريخ": dt_disp or "—",
+                "القيمة": f"{float(p.get('calculated_amount') or 0):,.2f} ج",
+                "السبب": reason_disp,
+            })
+        out.sort(key=lambda x: str(x.get("الموظف") or ""))
+        return out
+
+    def _build_leave_rows_for_filter(only_emp_ids: Optional[set] = None) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for lr in leave_requests:
+            st_val = str(lr.get("status") or "").strip().lower()
+            if st_val.startswith("rejected") or st_val.startswith("cancelled"):
+                continue
+            eid_raw = str(lr.get("employee_id") or "").strip()
+            uid_raw = str(lr.get("employee_user_id") or "").strip()
+            emp_obj = emp_by_id.get(eid_raw) or emp_by_any.get(eid_raw) or emp_by_any.get(uid_raw) or {}
+            if only_emp_ids is not None:
+                l_ids = _emp_identifiers(emp_obj) | {x for x in [eid_raw, uid_raw] if x}
+                if not (l_ids & only_emp_ids):
+                    continue
+            s_d = parse_date_safe(lr.get("start_date"))
+            e_d = parse_date_safe(lr.get("end_date"))
+            if ym_prefix:
+                s_ym = s_d.strftime("%Y-%m") if s_d else str(lr.get("start_date") or "")[:7]
+                e_ym = e_d.strftime("%Y-%m") if e_d else str(lr.get("end_date") or "")[:7]
+                if s_ym != ym_prefix and e_ym != ym_prefix:
+                    continue
+            dt_rng = (
+                f"من {s_d.strftime('%d/%m/%Y') if s_d else str(lr.get('start_date') or '')[:10]} "
+                f"إلى {e_d.strftime('%d/%m/%Y') if e_d else str(lr.get('end_date') or '')[:10]}"
+            )
+            t_name_txt = str(lr.get("type_name") or lr.get("type_code") or "إجازة").strip()
+            reason_disp = lr.get("reason") or t_name_txt or "—"
+            out.append({
+                "الموظف": lr.get("employee_name") or emp_obj.get("name_ar") or "—",
+                "التاريخ": dt_rng,
+                "القيمة": f"{lr.get('days')} يوم",
+                "السبب": reason_disp,
+            })
+        out.sort(key=lambda x: str(x.get("الموظف") or ""))
+        return out
+
+    pr_report_cols = ["الموظف", "التاريخ", "القيمة", "السبب"]
 
     if rep_type == "تقرير الجزاءات الشهري":
-        rows = [
-            {
-                "الحالة": p.get("status"),
-                "السبب": p.get("reason"),
-                "العنوان": p.get("title"),
-                "القيمة": p.get("calculated_amount"),
-                "التاريخ": str(p.get("issue_date") or "")[:10],
-                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
-            }
-            for p in penalties_rewards
-            if p.get("entry_type") == "penalty" and str(p.get("payroll_month") or "")[:7] == rep_ym[:7]
-        ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        rows = _build_pr_rows_for_filter("penalty", only_emp_ids=None)
+        if rows:
+            _render_centered_html_table(rows, pr_report_cols)
+        else:
+            st.info("لا توجد سجلات جزاءات في الشهر المحدد.")
 
     elif rep_type == "تقرير المكافآت الشهري":
-        rows = [
-            {
-                "الحالة": p.get("status"),
-                "السبب": p.get("reason"),
-                "العنوان": p.get("title"),
-                "القيمة": p.get("calculated_amount"),
-                "التاريخ": str(p.get("issue_date") or "")[:10],
-                "الموظف": emp_by_id.get(str(p.get("employee_id") or ""), {}).get("name_ar", ""),
-            }
-            for p in penalties_rewards
-            if p.get("entry_type") == "reward" and str(p.get("payroll_month") or "")[:7] == rep_ym[:7]
-        ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        rows = _build_pr_rows_for_filter("reward", only_emp_ids=None)
+        if rows:
+            _render_centered_html_table(rows, pr_report_cols)
+        else:
+            st.info("لا توجد سجلات مكافآت في الشهر المحدد.")
 
     elif rep_type == "تقرير الإجازات الشهري":
-        rows = [
-            {
-                "الحالة": lr.get("status"),
-                "الأيام": lr.get("days"),
-                "إلى": str(lr.get("end_date"))[:10],
-                "من": str(lr.get("start_date"))[:10],
-                "النوع": lr.get("type_name"),
-                "الموظف": lr.get("employee_name"),
-            }
-            for lr in leave_requests
-            if str(lr.get("start_date") or "")[:7] == rep_ym[:7]
-        ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        rows = _build_leave_rows_for_filter(only_emp_ids=None)
+        if rows:
+            _render_centered_html_table(rows, pr_report_cols)
+        else:
+            st.info("لا توجد سجلات إجازات في الشهر المحدد.")
 
     else:
-        emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees}
-        if emp_map:
-            sel_e = st.selectbox("اختر الموظف", list(emp_map.keys()), key="main_rep_emp_sel")
+        if sel_e and sel_e in emp_map:
             e_obj = emp_map[sel_e]
-            eid_str = str(e_obj["id"])
-            st.write("#### الإجازات")
-            st.dataframe([lr for lr in leave_requests if str(lr.get("employee_id")) == eid_str], use_container_width=True, hide_index=True)
-            st.write("#### الجزاءات والمكافآت")
-            st.dataframe([pr for pr in penalties_rewards if str(pr.get("employee_id")) == eid_str], use_container_width=True, hide_index=True)
-            st.write("#### السلف")
-            st.dataframe([adv for adv in advances if str(adv.get("employee_id")) == eid_str], use_container_width=True, hide_index=True)
+            target_ids = _emp_identifiers(e_obj)
 
+            st.markdown('<div class="rep-sec-title">الجزاءات</div>', unsafe_allow_html=True)
+            emp_pen_rows = _build_pr_rows_for_filter("penalty", only_emp_ids=target_ids)
+            if emp_pen_rows:
+                _render_centered_html_table(emp_pen_rows, pr_report_cols)
+            else:
+                st.info("لا توجد جزاءات للموظف في هذا الشهر.")
+
+            st.markdown('<div class="rep-sec-title">المكافآت</div>', unsafe_allow_html=True)
+            emp_rew_rows = _build_pr_rows_for_filter("reward", only_emp_ids=target_ids)
+            if emp_rew_rows:
+                _render_centered_html_table(emp_rew_rows, pr_report_cols)
+            else:
+                st.info("لا توجد مكافآت للموظف في هذا الشهر.")
+
+            st.markdown('<div class="rep-sec-title">الإجازات</div>', unsafe_allow_html=True)
+            emp_lv_rows = _build_leave_rows_for_filter(only_emp_ids=target_ids)
+            if emp_lv_rows:
+                _render_centered_html_table(emp_lv_rows, pr_report_cols)
+            else:
+                st.info("لا توجد إجازات للموظف في هذا الشهر.")
+
+            unpaid_ded_rows: List[Dict[str, Any]] = []
+            for lr in leave_requests:
+                eid_r = str(lr.get("employee_id") or "").strip()
+                uid_r = str(lr.get("employee_user_id") or "").strip()
+                if not ({eid_r, uid_r} & target_ids):
+                    continue
+                st_r = str(lr.get("status") or "").strip().lower()
+                if st_r.startswith("rejected") or st_r.startswith("cancelled"):
+                    continue
+                t_c = str(lr.get("type_code") or "").strip().lower()
+                t_n = str(lr.get("type_name") or "").strip()
+                if t_c in ("unpaid", "deduction") or "خصم" in t_n:
+                    s_r = parse_date_safe(lr.get("start_date"))
+                    e_r = parse_date_safe(lr.get("end_date"))
+                    if ym_prefix and ((s_r and s_r.strftime("%Y-%m") == ym_prefix) or (e_r and e_r.strftime("%Y-%m") == ym_prefix)):
+                        dt_txt = (
+                            f"من {s_r.strftime('%d/%m/%Y') if s_r else ''} إلى {e_r.strftime('%d/%m/%Y') if e_r else ''}"
+                        )
+                        unpaid_ded_rows.append({
+                            "الموظف": e_obj.get("name_ar") or "—",
+                            "التاريخ": dt_txt,
+                            "القيمة": f"{lr.get('days')} يوم",
+                            "السبب": lr.get("reason") or t_n or "إجازة بالخصم",
+                        })
+            unpaid_ded_rows.sort(key=lambda x: str(x.get("الموظف") or ""))
+
+            st.markdown('<div class="rep-sec-title">الإجازات بالخصم</div>', unsafe_allow_html=True)
+            if unpaid_ded_rows:
+                _render_centered_html_table(unpaid_ded_rows, pr_report_cols)
+            else:
+                st.info("لا توجد إجازات بالخصم للموظف في هذا الشهر.")
 
 # =====================================================================
 # 7. شاشة الـ KPIs (مرتبطة بـ kpi_module.py)
