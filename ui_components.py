@@ -3901,6 +3901,152 @@ def _find_arabic_ttf_paths() -> Tuple[Optional[str], Optional[str]]:
     return None, None
 
 
+def _build_single_report_pdf_bytes(
+    org_name: str,
+    report_title: str,
+    ym_str: str,
+    cols_rtl: List[str],
+    rows_list: List[Dict[str, Any]],
+    empty_msg: str,
+) -> Optional[bytes]:
+    """توليد ملف PDF لتقرير شهري واحد بجدول منسق."""
+    reg_font_path, bold_font_path = _find_arabic_ttf_paths()
+
+    if reg_font_path:
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import ParagraphStyle
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+            pdfmetrics.registerFont(TTFont("ArFont", reg_font_path))
+            pdfmetrics.registerFont(TTFont("ArFontBold", bold_font_path or reg_font_path))
+
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=28, bottomMargin=28)
+            story: List[Any] = []
+
+            title_style = ParagraphStyle("ArTitle", fontName="ArFontBold", fontSize=15, leading=21, alignment=1, textColor=colors.HexColor("#0f4c5c"))
+            sub_style = ParagraphStyle("ArSub", fontName="ArFontBold", fontSize=12, leading=18, alignment=1, textColor=colors.HexColor("#0f172a"))
+            empty_style = ParagraphStyle("ArEmpty", fontName="ArFont", fontSize=10.5, leading=15, alignment=1, textColor=colors.HexColor("#475569"))
+
+            story.append(Paragraph(_shape_arabic_text_safe(org_name), title_style))
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(_shape_arabic_text_safe(f"{report_title} — شهر {ym_str}"), sub_style))
+            story.append(Spacer(1, 12))
+
+            if not rows_list:
+                story.append(Paragraph(_shape_arabic_text_safe(empty_msg), empty_style))
+            else:
+                cols_visual = list(reversed(cols_rtl))
+                tbl_rows = [[_shape_arabic_text_safe(c) for c in cols_visual]]
+                for r in rows_list:
+                    tbl_rows.append([_shape_arabic_text_safe(r.get(c, "—")) for c in cols_visual])
+                col_w = [535.0 / len(cols_visual)] * len(cols_visual)
+                t = Table(tbl_rows, colWidths=col_w, repeatRows=1)
+                t.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                    ("FONTNAME", (0, 0), (-1, 0), "ArFontBold"),
+                    ("FONTSIZE", (0, 0), (-1, 0), 10.5),
+                    ("FONTNAME", (0, 1), (-1, -1), "ArFont"),
+                    ("FONTSIZE", (0, 1), (-1, -1), 10),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#cbd5e1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("TOPPADDING", (0, 0), (-1, -1), 7),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ]))
+                story.append(t)
+
+            doc.build(story)
+            return buf.getvalue()
+        except Exception:
+            pass
+
+    def _pdf_safe_str(val: Any) -> str:
+        s = str(val if val is not None else "—").strip()
+        if not s:
+            return "--"
+        replacements = {
+            "إجازة بالخصم": "Deduction Leave",
+            "عارضة": "Casual Leave",
+            "اعتيادي": "Regular Leave",
+            "سنوي": "Annual Leave",
+            "مرضي": "Sick Leave",
+            "خصم كامل في نفس الشهر": "Single Month",
+            "تقسيط على عدد الشهور": "Installments",
+            "من ": "From ",
+            " إلى ": " to ",
+            " يوم": " Days",
+            " دقيقة": " min",
+            " ج": " EGP",
+            "—": "--",
+        }
+        out_s = s
+        for k_ar, v_en in replacements.items():
+            out_s = out_s.replace(k_ar, v_en)
+        clean_ascii = "".join(ch if (32 <= ord(ch) <= 126) else "*" for ch in out_s)
+        return clean_ascii.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    p_ops: List[str] = [
+        "0.059 0.298 0.361 rg",
+        "36 775 523 36 re f",
+        f"BT /F2 12 Tf 1 1 1 rg 52 789 Td ({_pdf_safe_str(report_title)} - Month {_pdf_safe_str(ym_str)}) Tj ET",
+    ]
+    cur_y = 740
+    if not rows_list:
+        p_ops.append("0.973 0.980 0.988 rg 0.796 0.835 0.882 RG 0.7 w")
+        p_ops.append(f"36 {cur_y - 6} 523 20 re B")
+        p_ops.append(f"BT /F1 9 Tf 0.278 0.333 0.412 rg 46 {cur_y} Td ({_pdf_safe_str(empty_msg)}) Tj ET")
+    else:
+        n_c = max(1, len(cols_rtl))
+        col_width = 523.0 / n_c
+        p_ops.append("0.859 0.918 0.996 rg 0.796 0.835 0.882 RG 0.7 w")
+        p_ops.append(f"36 {cur_y - 6} 523 22 re B")
+        for idx_c, c_lbl in enumerate(cols_rtl):
+            x_cell = 36 + idx_c * col_width + 5
+            p_ops.append(f"BT /F2 9 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y} Td ({_pdf_safe_str(c_lbl)}) Tj ET")
+        cur_y -= 22
+        for r_idx, r_map in enumerate(rows_list):
+            if cur_y < 60:
+                break
+            p_ops.append("0.973 0.980 0.988 rg" if r_idx % 2 == 1 else "1 1 1 rg")
+            p_ops.append("0.886 0.910 0.941 RG 0.6 w")
+            p_ops.append(f"36 {cur_y - 6} 523 20 re B")
+            for idx_c, c_lbl in enumerate(cols_rtl):
+                x_cell = 36 + idx_c * col_width + 5
+                p_ops.append(f"BT /F1 8.5 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y} Td ({_pdf_safe_str(r_map.get(c_lbl, '--'))}) Tj ET")
+            cur_y -= 20
+
+    nl = chr(10)
+    s_bytes = nl.join(p_ops).encode("latin-1", "replace")
+    objs_map: Dict[int, bytes] = {
+        1: ("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj" + nl).encode("ascii"),
+        2: ("2 0 obj << /Type /Pages /Kids [5 0 R] /Count 1 >> endobj" + nl).encode("ascii"),
+        3: ("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj" + nl).encode("ascii"),
+        4: ("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj" + nl).encode("ascii"),
+        5: ("5 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >> endobj" + nl).encode("ascii"),
+        6: ("6 0 obj << /Length " + str(len(s_bytes)) + " >> stream" + nl).encode("ascii") + s_bytes + (nl + "endstream endobj" + nl).encode("ascii"),
+    }
+    out_buf = io.BytesIO()
+    out_buf.write(("%PDF-1.4" + nl).encode("ascii"))
+    offsets: Dict[int, int] = {}
+    for oid in range(1, 7):
+        offsets[oid] = out_buf.tell()
+        out_buf.write(objs_map[oid])
+    xref_pos = out_buf.tell()
+    out_buf.write(("xref" + nl + "0 7" + nl).encode("ascii"))
+    out_buf.write(("0000000000 65535 f " + nl).encode("ascii"))
+    for oid in range(1, 7):
+        out_buf.write((f"{offsets[oid]:010d} 00000 n " + nl).encode("ascii"))
+    out_buf.write(("trailer << /Size 7 /Root 1 0 R >>" + nl + "startxref" + nl + str(xref_pos) + nl + "%%EOF" + nl).encode("ascii"))
+    return out_buf.getvalue()
+
+
 def _build_comprehensive_report_pdf_bytes(
     org_name: str,
     ym_str: str,
@@ -4127,14 +4273,6 @@ def _build_comprehensive_report_pdf_bytes(
 
     nl = chr(10)
     num_pages = len(pages_ops)
-    # Object IDs layout:
-    # 1: Catalog
-    # 2: Pages
-    # 3: Font F1 (Helvetica)
-    # 4: Font F2 (Helvetica-Bold)
-    # For each page i (0..num_pages-1):
-    #   page_obj_id = 5 + i*2
-    #   content_obj_id = 6 + i*2
     page_ids = [5 + i * 2 for i in range(num_pages)]
     kids_str = " ".join(f"{pid} 0 R" for pid in page_ids)
 
@@ -4239,6 +4377,9 @@ def render_reports_module(
         "تقرير الجزاءات الشهري",
         "تقرير المكافآت الشهري",
         "تقرير الإجازات الشهري",
+        "تقرير السلف الشهري",
+        "تقرير التأخيرات الشهري",
+        "تقرير الإضافي الشهري",
         "تقرير شامل لموظف محدد",
     ]
 
@@ -4343,6 +4484,78 @@ def render_reports_module(
         out.sort(key=lambda x: str(x.get("الموظف") or ""))
         return out
 
+    def _build_monthly_advances_rows() -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for adv in advances:
+            st_a = str(adv.get("status") or "").strip().lower()
+            if st_a in ("rejected", "cancelled", "cancelled_by_employee"):
+                continue
+            start_m = str(adv.get("start_payroll_month") or "").strip()[:7]
+            cnt_m = max(1, int(adv.get("installments_count") or 1))
+            end_m = _add_months_ym(start_m, cnt_m - 1) if start_m else ""
+            if ym_prefix and start_m and end_m:
+                if not (start_m <= ym_prefix <= end_m):
+                    continue
+            eid_raw = str(adv.get("employee_id") or "").strip()
+            emp_obj = emp_by_id.get(eid_raw) or emp_by_any.get(eid_raw) or {}
+            mode_ar = "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور"
+            inst_val = float(adv.get("monthly_installment") or adv.get("total_amount") or 0)
+            rem_val = float(adv.get("remaining_amount") or 0)
+            out.append({
+                "الموظف": emp_obj.get("name_ar") or "—",
+                "التاريخ": start_m or "—",
+                "القيمة": f"{inst_val:,.2f} ج",
+                "السبب": f"{mode_ar} — المتبقي: {rem_val:,.2f} ج",
+            })
+        out.sort(key=lambda x: str(x.get("الموظف") or ""))
+        return out
+
+    def _build_monthly_delays_rows() -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for att in attendance_logs:
+            w_d = parse_date_safe(att.get("work_date"))
+            w_ym = w_d.strftime("%Y-%m") if w_d else str(att.get("work_date") or "")[:7]
+            if ym_prefix and w_ym != ym_prefix:
+                continue
+            eid_raw = str(att.get("employee_id") or "").strip()
+            emp_obj = emp_by_id.get(eid_raw) or emp_by_any.get(eid_raw) or {}
+            bd = _compute_attendance_breakdown(att, emp_obj, 15, 5)
+            late_in_m = int(bd.get("late_in") or 0)
+            early_out_m = int(bd.get("early_out") or 0)
+            tot_m = late_in_m + early_out_m
+            if tot_m > 0:
+                dt_txt = w_d.strftime("%d/%m/%Y") if w_d else str(att.get("work_date") or "")[:10]
+                out.append({
+                    "الموظف": emp_obj.get("name_ar") or "—",
+                    "التاريخ": dt_txt or "—",
+                    "القيمة": f"{tot_m} دقيقة",
+                    "السبب": f"تأخير دخول: {late_in_m} د / انصراف مبكر: {early_out_m} د",
+                })
+        out.sort(key=lambda x: str(x.get("الموظف") or ""))
+        return out
+
+    def _build_monthly_overtime_rows() -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for att in attendance_logs:
+            w_d = parse_date_safe(att.get("work_date"))
+            w_ym = w_d.strftime("%Y-%m") if w_d else str(att.get("work_date") or "")[:7]
+            if ym_prefix and w_ym != ym_prefix:
+                continue
+            eid_raw = str(att.get("employee_id") or "").strip()
+            emp_obj = emp_by_id.get(eid_raw) or emp_by_any.get(eid_raw) or {}
+            bd = _compute_attendance_breakdown(att, emp_obj, 15, 5)
+            ot_m = int(bd.get("overtime_out") or att.get("overtime_minutes") or 0)
+            if ot_m > 0:
+                dt_txt = w_d.strftime("%d/%m/%Y") if w_d else str(att.get("work_date") or "")[:10]
+                out.append({
+                    "الموظف": emp_obj.get("name_ar") or "—",
+                    "التاريخ": dt_txt or "—",
+                    "القيمة": f"{ot_m} دقيقة",
+                    "السبب": "إضافي الحضور والانصراف",
+                })
+        out.sort(key=lambda x: str(x.get("الموظف") or ""))
+        return out
+
     def _build_late_rows_for_employee(e_obj: Dict[str, Any], target_ids: set) -> List[Dict[str, Any]]:
         out: List[Dict[str, Any]] = []
         for att in attendance_logs:
@@ -4395,26 +4608,51 @@ def render_reports_module(
 
     monthly_cols = ["الموظف", "التاريخ", "القيمة", "السبب"]
 
-    if rep_type == "تقرير الجزاءات الشهري":
-        rows = _build_pr_rows_for_filter("penalty", only_emp_ids=None)
-        if rows:
-            _render_centered_html_table(rows, monthly_cols)
+    def _render_single_monthly_report(r_title: str, rows_data: List[Dict[str, Any]], empty_txt: str, file_slug: str) -> None:
+        if rows_data:
+            _render_centered_html_table(rows_data, monthly_cols)
         else:
-            st.info("لا توجد سجلات جزاءات في الشهر المحدد.")
+            st.info(empty_txt)
+
+        st.write("")
+        single_pdf = _build_single_report_pdf_bytes(
+            org_name="معامل ا.د أسامة عبد المتعال منصور",
+            report_title=r_title,
+            ym_str=ym_prefix or get_payroll_cycle_key_for_date(date.today()),
+            cols_rtl=monthly_cols,
+            rows_list=rows_data,
+            empty_msg=empty_txt,
+        )
+        _, pdf_mid_col, _ = st.columns([1.4, 2.2, 1.4])
+        with pdf_mid_col:
+            if single_pdf:
+                st.download_button(
+                    f"📄 تصدير {r_title} (Export PDF)",
+                    data=single_pdf,
+                    file_name=f"{file_slug}_{ym_prefix}.pdf",
+                    mime="application/pdf",
+                    type="primary",
+                    use_container_width=True,
+                    key=f"export_single_rep_pdf_{file_slug}_{ym_prefix}",
+                )
+
+    if rep_type == "تقرير الجزاءات الشهري":
+        _render_single_monthly_report("تقرير الجزاءات الشهري", _build_pr_rows_for_filter("penalty", only_emp_ids=None), "لا توجد سجلات جزاءات في الشهر المحدد.", "penalties_report")
 
     elif rep_type == "تقرير المكافآت الشهري":
-        rows = _build_pr_rows_for_filter("reward", only_emp_ids=None)
-        if rows:
-            _render_centered_html_table(rows, monthly_cols)
-        else:
-            st.info("لا توجد سجلات مكافآت في الشهر المحدد.")
+        _render_single_monthly_report("تقرير المكافآت الشهري", _build_pr_rows_for_filter("reward", only_emp_ids=None), "لا توجد سجلات مكافآت في الشهر المحدد.", "rewards_report")
 
     elif rep_type == "تقرير الإجازات الشهري":
-        rows = _build_leave_rows_for_filter(only_emp_ids=None)
-        if rows:
-            _render_centered_html_table(rows, monthly_cols)
-        else:
-            st.info("لا توجد سجلات إجازات في الشهر المحدد.")
+        _render_single_monthly_report("تقرير الإجازات الشهري", _build_leave_rows_for_filter(only_emp_ids=None), "لا توجد سجلات إجازات في الشهر المحدد.", "leaves_report")
+
+    elif rep_type == "تقرير السلف الشهري":
+        _render_single_monthly_report("تقرير السلف الشهري", _build_monthly_advances_rows(), "لا توجد سجلات سلف في الشهر المحدد.", "advances_report")
+
+    elif rep_type == "تقرير التأخيرات الشهري":
+        _render_single_monthly_report("تقرير التأخيرات الشهري", _build_monthly_delays_rows(), "لا توجد سجلات تأخيرات في الشهر المحدد.", "delays_report")
+
+    elif rep_type == "تقرير الإضافي الشهري":
+        _render_single_monthly_report("تقرير الإضافي الشهري", _build_monthly_overtime_rows(), "لا توجد سجلات وقت إضافي في الشهر المحدد.", "overtime_report")
 
     else:
         selected_emps_to_show: List[Dict[str, Any]] = []
