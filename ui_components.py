@@ -3763,7 +3763,6 @@ def _shape_arabic_text_safe(text_val: Any) -> str:
     except Exception:
         pass
 
-    # خريطة تشكيل الحروف العربية الأساسية (Isolated, Final, Initial, Medial)
     forms = {
         "ء": ("\uFE80", "\uFE80", "\uFE80", "\uFE80"),
         "آ": ("\uFE81", "\uFE82", "\uFE81", "\uFE82"),
@@ -3814,7 +3813,6 @@ def _shape_arabic_text_safe(text_val: Any) -> str:
     if not has_ar:
         return s
 
-    # دمج لام ألف أولاً
     merged: List[str] = []
     i = 0
     while i < len(s):
@@ -3860,7 +3858,6 @@ def _shape_arabic_text_safe(text_val: Any) -> str:
         else:
             shaped_chars.append(tok)
 
-    # عكس المقاطع العربية مع الحفاظ على ترتيب الأرقام والحروف اللاتينية من اليسار لليمين
     shaped_str = "".join(shaped_chars)
     runs: List[Tuple[bool, str]] = []
     for ch in shaped_str:
@@ -3906,16 +3903,12 @@ def _find_arabic_ttf_paths() -> Tuple[Optional[str], Optional[str]]:
 
 def _build_comprehensive_report_pdf_bytes(
     org_name: str,
-    emp_obj: Dict[str, Any],
     ym_str: str,
-    pen_rows: List[Dict[str, Any]],
-    rew_rows: List[Dict[str, Any]],
-    lv_rows: List[Dict[str, Any]],
+    employee_blocks: List[Dict[str, Any]],
 ) -> Optional[bytes]:
-    """توليد ملف PDF بجداول منسقة وواضحة للتقرير الشامل للموظف."""
-    emp_name = str(emp_obj.get("name_ar") or "—").strip()
-    emp_no = str(emp_obj.get("employee_no") or "—").strip()
-    emp_job = str(emp_obj.get("job_title") or emp_obj.get("role") or "—").strip()
+    """توليد ملف PDF شامل لموظف واحد أو لكل الموظفين (مع فاصل صفحة واضح بين الموظفين)."""
+    if not employee_blocks:
+        return None
     reg_font_path, bold_font_path = _find_arabic_ttf_paths()
 
     if reg_font_path:
@@ -3925,7 +3918,7 @@ def _build_comprehensive_report_pdf_bytes(
             from reportlab.lib.styles import ParagraphStyle
             from reportlab.pdfbase import pdfmetrics
             from reportlab.pdfbase.ttfonts import TTFont
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+            from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
             pdfmetrics.registerFont(TTFont("ArFont", reg_font_path))
             pdfmetrics.registerFont(TTFont("ArFontBold", bold_font_path or reg_font_path))
@@ -3960,50 +3953,26 @@ def _build_comprehensive_report_pdf_bytes(
             sec_style = ParagraphStyle(
                 "ArSec",
                 fontName="ArFontBold",
-                fontSize=13,
-                leading=19,
+                fontSize=12.5,
+                leading=18,
                 alignment=1,
                 textColor=colors.HexColor("#0f4c5c"),
             )
             empty_style = ParagraphStyle(
                 "ArEmpty",
                 fontName="ArFont",
-                fontSize=10.5,
-                leading=15,
+                fontSize=10,
+                leading=14,
                 alignment=1,
                 textColor=colors.HexColor("#475569"),
             )
 
-            story.append(Paragraph(_shape_arabic_text_safe(org_name), title_style))
-            story.append(Spacer(1, 6))
-            story.append(Paragraph(_shape_arabic_text_safe(f"التقرير الشامل للموظف — شهر {ym_str}"), sub_style))
-            story.append(Spacer(1, 8))
-
-            meta_data = [[
-                _shape_arabic_text_safe(f"الوظيفة: {emp_job}"),
-                _shape_arabic_text_safe(f"الرقم الوظيفي: {emp_no}"),
-                _shape_arabic_text_safe(f"الاسم: {emp_name}"),
-            ]]
-            meta_tbl = Table(meta_data, colWidths=[175, 165, 195])
-            meta_tbl.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f4c5c")),
-                ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
-                ("FONTNAME", (0, 0), (-1, -1), "ArFontBold"),
-                ("FONTSIZE", (0, 0), (-1, -1), 10.5),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 9),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
-            ]))
-            story.append(meta_tbl)
-            story.append(Spacer(1, 14))
-
-            def _add_rtl_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
+            def _add_rtl_table(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
                 story.append(Paragraph(_shape_arabic_text_safe(sec_title), sec_style))
-                story.append(Spacer(1, 6))
+                story.append(Spacer(1, 5))
                 if not rows_list:
                     story.append(Paragraph(_shape_arabic_text_safe(empty_msg), empty_style))
-                    story.append(Spacer(1, 12))
+                    story.append(Spacer(1, 10))
                     return
 
                 cols_visual = list(reversed(cols_rtl))
@@ -4017,22 +3986,57 @@ def _build_comprehensive_report_pdf_bytes(
                     ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
                     ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
                     ("FONTNAME", (0, 0), (-1, 0), "ArFontBold"),
-                    ("FONTSIZE", (0, 0), (-1, 0), 10.5),
+                    ("FONTSIZE", (0, 0), (-1, 0), 10),
                     ("FONTNAME", (0, 1), (-1, -1), "ArFont"),
-                    ("FONTSIZE", (0, 1), (-1, -1), 10),
+                    ("FONTSIZE", (0, 1), (-1, -1), 9.5),
                     ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                     ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                     ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#cbd5e1")),
                     ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                    ("TOPPADDING", (0, 0), (-1, -1), 7),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                    ("TOPPADDING", (0, 0), (-1, -1), 6),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
                 ]))
                 story.append(t)
-                story.append(Spacer(1, 14))
+                story.append(Spacer(1, 11))
 
-            _add_rtl_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
-            _add_rtl_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
-            _add_rtl_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
+            for idx_b, blk in enumerate(employee_blocks):
+                if idx_b > 0:
+                    story.append(PageBreak())
+
+                emp_o = blk.get("emp_obj") or {}
+                emp_name = str(emp_o.get("name_ar") or "—").strip()
+                emp_no = str(emp_o.get("employee_no") or "—").strip()
+                emp_job = str(emp_o.get("job_title") or emp_o.get("role") or "—").strip()
+
+                story.append(Paragraph(_shape_arabic_text_safe(org_name), title_style))
+                story.append(Spacer(1, 5))
+                story.append(Paragraph(_shape_arabic_text_safe(f"التقرير الشامل للموظف — شهر {ym_str}"), sub_style))
+                story.append(Spacer(1, 7))
+
+                meta_data = [[
+                    _shape_arabic_text_safe(f"الوظيفة: {emp_job}"),
+                    _shape_arabic_text_safe(f"الرقم الوظيفي: {emp_no}"),
+                    _shape_arabic_text_safe(f"الاسم: {emp_name}"),
+                ]]
+                meta_tbl = Table(meta_data, colWidths=[175, 165, 195])
+                meta_tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f4c5c")),
+                    ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
+                    ("FONTNAME", (0, 0), (-1, -1), "ArFontBold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 10),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("TOPPADDING", (0, 0), (-1, -1), 8),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ]))
+                story.append(meta_tbl)
+                story.append(Spacer(1, 12))
+
+                _add_rtl_table("الجزاءات", ["التاريخ", "القيمة", "السبب"], blk.get("pen_rows") or [], "لا توجد جزاءات للموظف في هذا الشهر.")
+                _add_rtl_table("المكافآت", ["التاريخ", "القيمة", "السبب"], blk.get("rew_rows") or [], "لا توجد مكافآت للموظف في هذا الشهر.")
+                _add_rtl_table("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], blk.get("lv_rows") or [], "لا توجد إجازات للموظف في هذا الشهر.")
+                _add_rtl_table("التأخيرات", ["التاريخ", "تأخير دخول", "انصراف مبكر", "الإجمالي"], blk.get("late_rows") or [], "لا توجد تأخيرات للموظف في هذا الشهر.")
+                _add_rtl_table("السلف", ["نظام السداد", "القسط الشهري", "المتبقي", "بداية الخصم"], blk.get("adv_rows") or [], "لا توجد سلف للموظف في هذا الشهر.")
 
             doc.build(story)
             return buf.getvalue()
@@ -4049,9 +4053,12 @@ def _build_comprehensive_report_pdf_bytes(
             "اعتيادي": "Regular Leave",
             "سنوي": "Annual Leave",
             "مرضي": "Sick Leave",
+            "خصم كامل في نفس الشهر": "Single Month",
+            "تقسيط على عدد الشهور": "Installments",
             "من ": "From ",
             " إلى ": " to ",
             " يوم": " Days",
+            " دقيقة": " min",
             " ج": " EGP",
             "—": "--",
         }
@@ -4061,83 +4068,110 @@ def _build_comprehensive_report_pdf_bytes(
         clean_ascii = "".join(ch if (32 <= ord(ch) <= 126) else "*" for ch in out_s)
         return clean_ascii.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-    ops: List[str] = [
-        "0.059 0.298 0.361 rg",
-        "36 765 523 42 re f",
-        "BT /F2 13 Tf 1 1 1 rg 52 781 Td (Osama Lab - Comprehensive Employee Report) Tj ET",
-        "0.937 0.965 0.996 rg 0.059 0.298 0.361 RG 1 w",
-        "36 720 523 34 re B",
-        f"BT /F2 10 Tf 0.059 0.298 0.361 rg 46 733 Td (Month: {_pdf_safe_str(ym_str)}   |   Emp No: {_pdf_safe_str(emp_no)}   |   Job: {_pdf_safe_str(emp_job)}) Tj ET",
-    ]
+    pages_ops: List[List[str]] = []
+    for blk in employee_blocks:
+        emp_o = blk.get("emp_obj") or {}
+        emp_no = str(emp_o.get("employee_no") or "—").strip()
+        emp_job = str(emp_o.get("job_title") or emp_o.get("role") or "—").strip()
 
-    cur_y = 695
+        p_ops: List[str] = [
+            "0.059 0.298 0.361 rg",
+            "36 775 523 36 re f",
+            "BT /F2 12 Tf 1 1 1 rg 52 789 Td (Osama Lab - Comprehensive Employee Report) Tj ET",
+            "0.937 0.965 0.996 rg 0.059 0.298 0.361 RG 1 w",
+            "36 740 523 28 re B",
+            f"BT /F2 9.5 Tf 0.059 0.298 0.361 rg 46 751 Td (Month: {_pdf_safe_str(ym_str)}   |   Emp No: {_pdf_safe_str(emp_no)}   |   Job: {_pdf_safe_str(emp_job)}) Tj ET",
+        ]
+        cur_y = 716
 
-    def _draw_vec_table(sec_label: str, cols_list: List[str], rows_data: List[Dict[str, Any]], empty_txt: str) -> None:
-        nonlocal cur_y
-        ops.append(f"BT /F2 11 Tf 0.059 0.298 0.361 rg 36 {cur_y} Td ({_pdf_safe_str(sec_label)}) Tj ET")
-        cur_y -= 20
+        def _draw_vec_sec(sec_lbl: str, cols_list: List[str], rows_data: List[Dict[str, Any]], empty_txt: str) -> None:
+            nonlocal cur_y
+            p_ops.append(f"BT /F2 10 Tf 0.059 0.298 0.361 rg 36 {cur_y} Td ({_pdf_safe_str(sec_lbl)}) Tj ET")
+            cur_y -= 16
 
-        if not rows_data:
-            ops.append("0.973 0.980 0.988 rg 0.796 0.835 0.882 RG 0.8 w")
-            ops.append(f"36 {cur_y - 8} 523 22 re B")
-            ops.append(f"BT /F1 9.5 Tf 0.278 0.333 0.412 rg 46 {cur_y - 1} Td ({_pdf_safe_str(empty_txt)}) Tj ET")
-            cur_y -= 34
-            return
+            if not rows_data:
+                p_ops.append("0.973 0.980 0.988 rg 0.796 0.835 0.882 RG 0.7 w")
+                p_ops.append(f"36 {cur_y - 6} 523 18 re B")
+                p_ops.append(f"BT /F1 8.5 Tf 0.278 0.333 0.412 rg 46 {cur_y - 1} Td ({_pdf_safe_str(empty_txt)}) Tj ET")
+                cur_y -= 26
+                return
 
-        n_c = max(1, len(cols_list))
-        col_width = 523.0 / n_c
+            n_c = max(1, len(cols_list))
+            col_width = 523.0 / n_c
 
-        ops.append("0.859 0.918 0.996 rg 0.796 0.835 0.882 RG 0.8 w")
-        ops.append(f"36 {cur_y - 8} 523 24 re B")
-        for idx_c, c_lbl in enumerate(cols_list):
-            x_cell = 36 + idx_c * col_width + 6
-            ops.append(f"BT /F2 9.5 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y} Td ({_pdf_safe_str(c_lbl)}) Tj ET")
-        cur_y -= 24
-
-        for r_idx, r_map in enumerate(rows_data):
-            if r_idx % 2 == 1:
-                ops.append("0.973 0.980 0.988 rg")
-            else:
-                ops.append("1 1 1 rg")
-            ops.append("0.886 0.910 0.941 RG 0.6 w")
-            ops.append(f"36 {cur_y - 8} 523 22 re B")
+            p_ops.append("0.859 0.918 0.996 rg 0.796 0.835 0.882 RG 0.7 w")
+            p_ops.append(f"36 {cur_y - 6} 523 20 re B")
             for idx_c, c_lbl in enumerate(cols_list):
-                x_cell = 36 + idx_c * col_width + 6
-                cell_val = r_map.get(c_lbl, "--")
-                ops.append(f"BT /F1 9 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y - 1} Td ({_pdf_safe_str(cell_val)}) Tj ET")
-            cur_y -= 22
+                x_cell = 36 + idx_c * col_width + 5
+                p_ops.append(f"BT /F2 8.5 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y} Td ({_pdf_safe_str(c_lbl)}) Tj ET")
+            cur_y -= 20
 
-        cur_y -= 14
+            for r_idx, r_map in enumerate(rows_data):
+                p_ops.append("0.973 0.980 0.988 rg" if r_idx % 2 == 1 else "1 1 1 rg")
+                p_ops.append("0.886 0.910 0.941 RG 0.6 w")
+                p_ops.append(f"36 {cur_y - 6} 523 18 re B")
+                for idx_c, c_lbl in enumerate(cols_list):
+                    x_cell = 36 + idx_c * col_width + 5
+                    p_ops.append(f"BT /F1 8.5 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y - 1} Td ({_pdf_safe_str(r_map.get(c_lbl, '--'))}) Tj ET")
+                cur_y -= 18
 
-    _draw_vec_table("Penalties", ["Date", "Value", "Reason"], pen_rows, "No penalties in this month.")
-    _draw_vec_table("Rewards", ["Date", "Value", "Reason"], rew_rows, "No rewards in this month.")
-    _draw_vec_table("Leaves", ["Leave Type", "Date", "Duration", "Reason"], lv_rows, "No leaves in this month.")
+            cur_y -= 10
+
+        _draw_vec_sec("Penalties", ["Date", "Value", "Reason"], blk.get("pen_rows") or [], "No penalties in this month.")
+        _draw_vec_sec("Rewards", ["Date", "Value", "Reason"], blk.get("rew_rows") or [], "No rewards in this month.")
+        _draw_vec_sec("Leaves", ["Leave Type", "Date", "Duration", "Reason"], blk.get("lv_rows") or [], "No leaves in this month.")
+        _draw_vec_sec("Delays", ["Date", "Late In", "Early Out", "Total"], blk.get("late_rows") or [], "No delays in this month.")
+        _draw_vec_sec("Advances", ["Mode", "Installment", "Remaining", "Start"], blk.get("adv_rows") or [], "No advances in this month.")
+
+        pages_ops.append(p_ops)
 
     nl = chr(10)
-    stream_data = nl.join(ops).encode("latin-1", "replace")
+    num_pages = len(pages_ops)
+    # Object IDs layout:
+    # 1: Catalog
+    # 2: Pages
+    # 3: Font F1 (Helvetica)
+    # 4: Font F2 (Helvetica-Bold)
+    # For each page i (0..num_pages-1):
+    #   page_obj_id = 5 + i*2
+    #   content_obj_id = 6 + i*2
+    page_ids = [5 + i * 2 for i in range(num_pages)]
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_ids)
 
-    pdf_objects: List[bytes] = [
-        ("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj" + nl).encode("ascii"),
-        ("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj" + nl).encode("ascii"),
-        ("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj" + nl).encode("ascii"),
-        ("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj" + nl).encode("ascii"),
-        ("5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj" + nl).encode("ascii"),
-        ("6 0 obj << /Length " + str(len(stream_data)) + " >> stream" + nl).encode("ascii") + stream_data + (nl + "endstream endobj" + nl).encode("ascii"),
-    ]
+    objs_map: Dict[int, bytes] = {
+        1: ("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj" + nl).encode("ascii"),
+        2: ("2 0 obj << /Type /Pages /Kids [" + kids_str + "] /Count " + str(num_pages) + " >> endobj" + nl).encode("ascii"),
+        3: ("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj" + nl).encode("ascii"),
+        4: ("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj" + nl).encode("ascii"),
+    }
 
+    for i, p_ops in enumerate(pages_ops):
+        pid = 5 + i * 2
+        cid = 6 + i * 2
+        s_bytes = nl.join(p_ops).encode("latin-1", "replace")
+        objs_map[pid] = (
+            f"{pid} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {cid} 0 R >> endobj" + nl
+        ).encode("ascii")
+        objs_map[cid] = (
+            f"{cid} 0 obj << /Length {len(s_bytes)} >> stream" + nl
+        ).encode("ascii") + s_bytes + (nl + "endstream endobj" + nl).encode("ascii")
+
+    max_id = 4 + num_pages * 2
     out_buf = io.BytesIO()
     out_buf.write(("%PDF-1.4" + nl).encode("ascii"))
-    byte_offsets = [0]
-    for obj_b in pdf_objects:
-        byte_offsets.append(out_buf.tell())
-        out_buf.write(obj_b)
-    xref_start = out_buf.tell()
-    out_buf.write(("xref" + nl + "0 " + str(len(pdf_objects) + 1) + nl).encode("ascii"))
+    offsets: Dict[int, int] = {}
+    for oid in range(1, max_id + 1):
+        offsets[oid] = out_buf.tell()
+        out_buf.write(objs_map[oid])
+
+    xref_pos = out_buf.tell()
+    out_buf.write(("xref" + nl + "0 " + str(max_id + 1) + nl).encode("ascii"))
     out_buf.write(("0000000000 65535 f " + nl).encode("ascii"))
-    for off in byte_offsets[1:]:
-        out_buf.write((f"{off:010d} 00000 n " + nl).encode("ascii"))
+    for oid in range(1, max_id + 1):
+        out_buf.write((f"{offsets[oid]:010d} 00000 n " + nl).encode("ascii"))
     out_buf.write(
-        ("trailer << /Size " + str(len(pdf_objects) + 1) + " /Root 1 0 R >>" + nl + "startxref" + nl + str(xref_start) + nl + "%%EOF" + nl).encode("ascii")
+        ("trailer << /Size " + str(max_id + 1) + " /Root 1 0 R >>" + nl + "startxref" + nl + str(xref_pos) + nl + "%%EOF" + nl).encode("ascii")
     )
     return out_buf.getvalue()
 
@@ -4179,6 +4213,16 @@ def render_reports_module(
                 display: block !important;
                 margin: 14px 0 8px 0 !important;
             }
+            .rep-emp-divider-banner {
+                background: linear-gradient(135deg, #0f4c5c 0%, #1c7285 100%);
+                color: #ffffff !important;
+                font-size: 17px !important;
+                font-weight: 800 !important;
+                text-align: center !important;
+                padding: 10px 16px;
+                border-radius: 10px;
+                margin: 22px 0 12px 0;
+            }
             .rep-filters-wrap input,
             .rep-filters-wrap [data-baseweb="select"] > div,
             .rep-filters-wrap [data-baseweb="select"] span {
@@ -4211,9 +4255,12 @@ def render_reports_module(
             st.markdown('<div class="rep-lbl-center">الشهر</div>', unsafe_allow_html=True)
             rep_ym = st.text_input("الشهر", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp", label_visibility="collapsed")
         with c_e:
-            emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees if (e.get("status") or "active") == "active"}
-            if not emp_map:
-                emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees}
+            active_emp_list = [e for e in employees if (e.get("status") or "active") == "active"]
+            if not active_emp_list:
+                active_emp_list = list(employees)
+            emp_map: Dict[str, Any] = {"الكل": None}
+            for e in active_emp_list:
+                emp_map[f"{e.get('name_ar')} (#{e.get('employee_no')})"] = e
             st.markdown('<div class="rep-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
             sel_e = st.selectbox("اسم الموظف", list(emp_map.keys()), key="main_rep_emp_sel", label_visibility="collapsed")
     else:
@@ -4226,6 +4273,7 @@ def render_reports_module(
             rep_ym = st.text_input("الشهر", value=get_payroll_cycle_key_for_date(date.today()), key="main_rep_ym_inp", label_visibility="collapsed")
         sel_e = None
         emp_map = {}
+        active_emp_list = []
 
     st.markdown("</div>", unsafe_allow_html=True)
 
@@ -4295,6 +4343,56 @@ def render_reports_module(
         out.sort(key=lambda x: str(x.get("الموظف") or ""))
         return out
 
+    def _build_late_rows_for_employee(e_obj: Dict[str, Any], target_ids: set) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for att in attendance_logs:
+            aid = str(att.get("employee_id") or "").strip()
+            if aid not in target_ids:
+                continue
+            w_d = parse_date_safe(att.get("work_date"))
+            w_ym = w_d.strftime("%Y-%m") if w_d else str(att.get("work_date") or "")[:7]
+            if ym_prefix and w_ym != ym_prefix:
+                continue
+            bd = _compute_attendance_breakdown(att, e_obj, 15, 5)
+            late_in_m = int(bd.get("late_in") or 0)
+            early_out_m = int(bd.get("early_out") or 0)
+            tot_m = late_in_m + early_out_m
+            if tot_m > 0:
+                dt_txt = w_d.strftime("%d/%m/%Y") if w_d else str(att.get("work_date") or "")[:10]
+                out.append({
+                    "التاريخ": dt_txt or "—",
+                    "تأخير دخول": f"{late_in_m} دقيقة",
+                    "انصراف مبكر": f"{early_out_m} دقيقة",
+                    "الإجمالي": f"{tot_m} دقيقة",
+                })
+        return out
+
+    def _build_adv_rows_for_employee(target_ids: set) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for adv in advances:
+            aid = str(adv.get("employee_id") or "").strip()
+            if aid not in target_ids:
+                continue
+            st_a = str(adv.get("status") or "").strip().lower()
+            if st_a in ("rejected", "cancelled", "cancelled_by_employee"):
+                continue
+            start_m = str(adv.get("start_payroll_month") or "").strip()[:7]
+            cnt_m = max(1, int(adv.get("installments_count") or 1))
+            end_m = _add_months_ym(start_m, cnt_m - 1) if start_m else ""
+            if ym_prefix and start_m and end_m:
+                if not (start_m <= ym_prefix <= end_m):
+                    continue
+            mode_ar = "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور"
+            inst_val = float(adv.get("monthly_installment") or adv.get("total_amount") or 0)
+            rem_val = float(adv.get("remaining_amount") or 0)
+            out.append({
+                "نظام السداد": mode_ar,
+                "القسط الشهري": f"{inst_val:,.2f} ج",
+                "المتبقي": f"{rem_val:,.2f} ج",
+                "بداية الخصم": start_m or "—",
+            })
+        return out
+
     monthly_cols = ["الموظف", "التاريخ", "القيمة", "السبب"]
 
     if rep_type == "تقرير الجزاءات الشهري":
@@ -4319,12 +4417,24 @@ def render_reports_module(
             st.info("لا توجد سجلات إجازات في الشهر المحدد.")
 
     else:
-        if sel_e and sel_e in emp_map:
-            e_obj = emp_map[sel_e]
-            target_ids = _emp_identifiers(e_obj)
+        selected_emps_to_show: List[Dict[str, Any]] = []
+        if sel_e == "الكل":
+            selected_emps_to_show = list(active_emp_list)
+        elif sel_e and sel_e in emp_map and emp_map[sel_e] is not None:
+            selected_emps_to_show = [emp_map[sel_e]]
 
-            comp_pr_cols = ["التاريخ", "القيمة", "السبب"]
-            comp_lv_cols = ["نوع الإجازة", "التاريخ", "المدة", "السبب"]
+        comp_pr_cols = ["التاريخ", "القيمة", "السبب"]
+        comp_lv_cols = ["نوع الإجازة", "التاريخ", "المدة", "السبب"]
+        comp_late_cols = ["التاريخ", "تأخير دخول", "انصراف مبكر", "الإجمالي"]
+        comp_adv_cols = ["نظام السداد", "القسط الشهري", "المتبقي", "بداية الخصم"]
+
+        all_pdf_blocks: List[Dict[str, Any]] = []
+
+        for idx_emp, e_obj in enumerate(selected_emps_to_show):
+            target_ids = _emp_identifiers(e_obj)
+            if sel_e == "الكل":
+                e_hdr = f"{e_obj.get('name_ar') or '—'} (#{e_obj.get('employee_no') or '—'})"
+                st.markdown(f'<div class="rep-emp-divider-banner">{e_hdr}</div>', unsafe_allow_html=True)
 
             st.markdown('<div class="rep-sec-title">الجزاءات</div>', unsafe_allow_html=True)
             emp_pen_rows = _build_pr_rows_for_filter("penalty", only_emp_ids=target_ids)
@@ -4347,27 +4457,51 @@ def render_reports_module(
             else:
                 st.info("لا توجد إجازات للموظف في هذا الشهر.")
 
+            st.markdown('<div class="rep-sec-title">التأخيرات</div>', unsafe_allow_html=True)
+            emp_late_rows = _build_late_rows_for_employee(e_obj, target_ids)
+            if emp_late_rows:
+                _render_centered_html_table(emp_late_rows, comp_late_cols)
+            else:
+                st.info("لا توجد تأخيرات للموظف في هذا الشهر.")
+
+            st.markdown('<div class="rep-sec-title">السلف</div>', unsafe_allow_html=True)
+            emp_adv_rows = _build_adv_rows_for_employee(target_ids)
+            if emp_adv_rows:
+                _render_centered_html_table(emp_adv_rows, comp_adv_cols)
+            else:
+                st.info("لا توجد سلف للموظف في هذا الشهر.")
+
+            all_pdf_blocks.append({
+                "emp_obj": e_obj,
+                "pen_rows": emp_pen_rows,
+                "rew_rows": emp_rew_rows,
+                "lv_rows": emp_lv_rows,
+                "late_rows": emp_late_rows,
+                "adv_rows": emp_adv_rows,
+            })
+
+            if sel_e == "الكل" and idx_emp < len(selected_emps_to_show) - 1:
+                st.divider()
+
+        if all_pdf_blocks:
             st.write("")
             pdf_bytes = _build_comprehensive_report_pdf_bytes(
                 org_name="معامل ا.د أسامة عبد المتعال منصور",
-                emp_obj=e_obj,
                 ym_str=ym_prefix or get_payroll_cycle_key_for_date(date.today()),
-                pen_rows=emp_pen_rows,
-                rew_rows=emp_rew_rows,
-                lv_rows=emp_lv_rows,
+                employee_blocks=all_pdf_blocks,
             )
             _, pdf_btn_mid, _ = st.columns([1.4, 2.2, 1.4])
             with pdf_btn_mid:
                 if pdf_bytes:
-                    safe_emp_no = str(e_obj.get("employee_no") or "emp").strip()
+                    file_tag_part = "all_employees" if sel_e == "الكل" else str((all_pdf_blocks[0]["emp_obj"].get("employee_no") or "emp")).strip()
                     st.download_button(
                         "📄 تصدير التقرير الشامل (Export PDF)",
                         data=pdf_bytes,
-                        file_name=f"comprehensive_report_{safe_emp_no}_{ym_prefix}.pdf",
+                        file_name=f"comprehensive_report_{file_tag_part}_{ym_prefix}.pdf",
                         mime="application/pdf",
                         type="primary",
                         use_container_width=True,
-                        key=f"export_comp_rep_pdf_{safe_emp_no}_{ym_prefix}",
+                        key=f"export_comp_rep_pdf_{file_tag_part}_{ym_prefix}",
                     )
                 else:
                     st.warning("تعذر إنشاء ملف PDF؛ يرجى التأكد من إضافة reportlab و arabic-reshaper و python-bidi في requirements.txt.")
