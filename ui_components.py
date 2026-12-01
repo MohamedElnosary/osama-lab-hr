@@ -3906,13 +3906,12 @@ def _build_comprehensive_report_pdf_bytes(
     rew_rows: List[Dict[str, Any]],
     lv_rows: List[Dict[str, Any]],
 ) -> Optional[bytes]:
-    """إنشاء ملف PDF عربي منسق (RTL) بالجداول والألوان مطابق تماماً لشاشة التقرير الشامل."""
+    """توليد ملف PDF بجداول منسقة وواضحة للتقرير الشامل للموظف."""
     emp_name = str(emp_obj.get("name_ar") or "—").strip()
     emp_no = str(emp_obj.get("employee_no") or "—").strip()
     emp_job = str(emp_obj.get("job_title") or emp_obj.get("role") or "—").strip()
     reg_font_path, bold_font_path = _find_arabic_ttf_paths()
 
-    # 1. المحاولة الأولى عبر reportlab إذا كانت مثبتة مع خط عربي حقيقي
     if reg_font_path:
         try:
             from reportlab.lib import colors
@@ -4034,131 +4033,107 @@ def _build_comprehensive_report_pdf_bytes(
         except Exception:
             pass
 
-    # 2. البديل المضمون 100% باستخدام Pillow (PIL المثبت مع Streamlit) لرسم الجداول العربية الملونة بنفس الشكل بالضبط وحفظها كـ PDF
-    try:
-        from PIL import Image, ImageDraw, ImageFont
+    def _pdf_safe_str(val: Any) -> str:
+        s = str(val if val is not None else "—").strip()
+        if not s:
+            return "--"
+        replacements = {
+            "إجازة بالخصم": "Deduction Leave",
+            "عارضة": "Casual Leave",
+            "اعتيادي": "Regular Leave",
+            "سنوي": "Annual Leave",
+            "مرضي": "Sick Leave",
+            "من ": "From ",
+            " إلى ": " to ",
+            " يوم": " Days",
+            " ج": " EGP",
+            "—": "--",
+        }
+        out_s = s
+        for k_ar, v_en in replacements.items():
+            out_s = out_s.replace(k_ar, v_en)
+        clean_ascii = "".join(ch if (32 <= ord(ch) <= 126) else "*" for ch in out_s)
+        return clean_ascii.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
-        W, H = 1240, 1754  # A4 at 150 DPI
-        margin = 60
-        usable_w = W - 2 * margin
-        pages: List[Image.Image] = []
+    ops: List[str] = [
+        "0.059 0.298 0.361 rg",
+        "36 765 523 42 re f",
+        "BT /F2 13 Tf 1 1 1 rg 52 781 Td (Osama Lab - Comprehensive Employee Report) Tj ET",
+        "0.937 0.965 0.996 rg 0.059 0.298 0.361 RG 1 w",
+        "36 720 523 34 re B",
+        f"BT /F2 10 Tf 0.059 0.298 0.361 rg 46 733 Td (Month: {_pdf_safe_str(ym_str)}   |   Emp No: {_pdf_safe_str(emp_no)}   |   Job: {_pdf_safe_str(emp_job)}) Tj ET",
+    ]
 
-        def _new_page() -> Tuple[Image.Image, ImageDraw.ImageDraw, int]:
-            im = Image.new("RGB", (W, H), "#ffffff")
-            dr = ImageDraw.Draw(im)
-            return im, dr, 60
+    cur_y = 695
 
-        def _load_pil_font(size: int, is_bold: bool = False) -> Any:
-            p = bold_font_path if is_bold else reg_font_path
-            if p and os.path.exists(p):
-                try:
-                    return ImageFont.truetype(p, size=size)
-                except Exception:
-                    pass
-            return ImageFont.load_default()
+    def _draw_vec_table(sec_label: str, cols_list: List[str], rows_data: List[Dict[str, Any]], empty_txt: str) -> None:
+        nonlocal cur_y
+        ops.append(f"BT /F2 11 Tf 0.059 0.298 0.361 rg 36 {cur_y} Td ({_pdf_safe_str(sec_label)}) Tj ET")
+        cur_y -= 20
 
-        f_title = _load_pil_font(30, True)
-        f_sub = _load_pil_font(22, True)
-        f_meta = _load_pil_font(20, True)
-        f_sec = _load_pil_font(24, True)
-        f_th = _load_pil_font(20, True)
-        f_td = _load_pil_font(19, False)
+        if not rows_data:
+            ops.append("0.973 0.980 0.988 rg 0.796 0.835 0.882 RG 0.8 w")
+            ops.append(f"36 {cur_y - 8} 523 22 re B")
+            ops.append(f"BT /F1 9.5 Tf 0.278 0.333 0.412 rg 46 {cur_y - 1} Td ({_pdf_safe_str(empty_txt)}) Tj ET")
+            cur_y -= 34
+            return
 
-        def _draw_centered_text(dr: ImageDraw.ImageDraw, box: Tuple[int, int, int, int], txt: str, font_obj: Any, fill_hex: str) -> None:
-            shaped = _shape_arabic_text_safe(txt)
-            x0, y0, x1, y1 = box
-            bbox = dr.textbbox((0, 0), shaped, font=font_obj)
-            tw = bbox[2] - bbox[0]
-            th = bbox[3] - bbox[1]
-            tx = x0 + max(4, (x1 - x0 - tw) // 2)
-            ty = y0 + max(4, (y1 - y0 - th) // 2)
-            dr.text((tx, ty), shaped, font=font_obj, fill=fill_hex)
+        n_c = max(1, len(cols_list))
+        col_width = 523.0 / n_c
 
-        cur_img, draw, y = _new_page()
+        ops.append("0.859 0.918 0.996 rg 0.796 0.835 0.882 RG 0.8 w")
+        ops.append(f"36 {cur_y - 8} 523 24 re B")
+        for idx_c, c_lbl in enumerate(cols_list):
+            x_cell = 36 + idx_c * col_width + 6
+            ops.append(f"BT /F2 9.5 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y} Td ({_pdf_safe_str(c_lbl)}) Tj ET")
+        cur_y -= 24
 
-        # ترويسة المعمل
-        draw.rounded_rectangle([margin, y, W - margin, y + 66], radius=12, fill="#0f4c5c")
-        _draw_centered_text(draw, (margin, y, W - margin, y + 66), org_name, f_title, "#ffffff")
-        y += 82
+        for r_idx, r_map in enumerate(rows_data):
+            if r_idx % 2 == 1:
+                ops.append("0.973 0.980 0.988 rg")
+            else:
+                ops.append("1 1 1 rg")
+            ops.append("0.886 0.910 0.941 RG 0.6 w")
+            ops.append(f"36 {cur_y - 8} 523 22 re B")
+            for idx_c, c_lbl in enumerate(cols_list):
+                x_cell = 36 + idx_c * col_width + 6
+                cell_val = r_map.get(c_lbl, "--")
+                ops.append(f"BT /F1 9 Tf 0.059 0.090 0.165 rg {x_cell:.1f} {cur_y - 1} Td ({_pdf_safe_str(cell_val)}) Tj ET")
+            cur_y -= 22
 
-        # عنوان التقرير والشهر
-        _draw_centered_text(draw, (margin, y, W - margin, y + 40), f"التقرير الشامل للموظف — شهر {ym_str}", f_sub, "#0f172a")
-        y += 50
+        cur_y -= 14
 
-        # شريط بيانات الموظف (RTL: يمين الاسم، وسط الرقم، يسار الوظيفة)
-        draw.rounded_rectangle([margin, y, W - margin, y + 54], radius=10, fill="#1c7285")
-        col3_w = usable_w // 3
-        _draw_centered_text(draw, (W - margin - col3_w, y, W - margin, y + 54), f"الاسم: {emp_name}", f_meta, "#ffffff")
-        _draw_centered_text(draw, (margin + col3_w, y, W - margin - col3_w, y + 54), f"الرقم الوظيفي: {emp_no}", f_meta, "#ffffff")
-        _draw_centered_text(draw, (margin, y, margin + col3_w, y + 54), f"الوظيفة: {emp_job}", f_meta, "#ffffff")
-        y += 78
+    _draw_vec_table("Penalties", ["Date", "Value", "Reason"], pen_rows, "No penalties in this month.")
+    _draw_vec_table("Rewards", ["Date", "Value", "Reason"], rew_rows, "No rewards in this month.")
+    _draw_vec_table("Leaves", ["Leave Type", "Date", "Duration", "Reason"], lv_rows, "No leaves in this month.")
 
-        def _render_pil_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
-            nonlocal cur_img, draw, y
-            if y + 140 > H - margin:
-                pages.append(cur_img)
-                cur_img, draw, y = _new_page()
+    nl = chr(10)
+    stream_data = nl.join(ops).encode("latin-1", "replace")
 
-            _draw_centered_text(draw, (margin, y, W - margin, y + 40), sec_title, f_sec, "#0f4c5c")
-            y += 48
+    pdf_objects: List[bytes] = [
+        ("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj" + nl).encode("ascii"),
+        ("2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj" + nl).encode("ascii"),
+        ("3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj" + nl).encode("ascii"),
+        ("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj" + nl).encode("ascii"),
+        ("5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj" + nl).encode("ascii"),
+        ("6 0 obj << /Length " + str(len(stream_data)) + " >> stream" + nl).encode("ascii") + stream_data + (nl + "endstream endobj" + nl).encode("ascii"),
+    ]
 
-            if not rows_list:
-                draw.rounded_rectangle([margin, y, W - margin, y + 52], radius=8, fill="#eff6ff", outline="#bfdbfe", width=2)
-                _draw_centered_text(draw, (margin, y, W - margin, y + 52), empty_msg, f_td, "#1d4ed8")
-                y += 74
-                return
-
-            cols_visual = list(reversed(cols_rtl))
-            n_cols = len(cols_visual)
-            cw = usable_w // n_cols
-            row_h = 48
-
-            # صف العناوين (#dbeafe)
-            for c_i, c_name in enumerate(cols_visual):
-                cx0 = margin + c_i * cw
-                cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
-                draw.rectangle([cx0, y, cx1, y + row_h], fill="#dbeafe", outline="#cbd5e1", width=2)
-                _draw_centered_text(draw, (cx0, y, cx1, y + row_h), c_name, f_th, "#0f172a")
-            y += row_h
-
-            # صفوف البيانات
-            for r_i, r_dict in enumerate(rows_list):
-                if y + row_h > H - margin:
-                    pages.append(cur_img)
-                    cur_img, draw, y = _new_page()
-                    for c_i, c_name in enumerate(cols_visual):
-                        cx0 = margin + c_i * cw
-                        cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
-                        draw.rectangle([cx0, y, cx1, y + row_h], fill="#dbeafe", outline="#cbd5e1", width=2)
-                        _draw_centered_text(draw, (cx0, y, cx1, y + row_h), c_name, f_th, "#0f172a")
-                    y += row_h
-
-                bg_hex = "#ffffff" if r_i % 2 == 0 else "#f8fafc"
-                for c_i, c_name in enumerate(cols_visual):
-                    cx0 = margin + c_i * cw
-                    cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
-                    draw.rectangle([cx0, y, cx1, y + row_h], fill=bg_hex, outline="#e2e8f0", width=2)
-                    _draw_centered_text(draw, (cx0, y, cx1, y + row_h), str(r_dict.get(c_name, "—")), f_td, "#0f172a")
-                y += row_h
-
-            y += 26
-
-        _render_pil_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
-        _render_pil_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
-        _render_pil_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
-
-        pages.append(cur_img)
-        out_pdf = io.BytesIO()
-        pages[0].save(
-            out_pdf,
-            format="PDF",
-            save_all=True,
-            append_images=pages[1:],
-            resolution=150.0,
-        )
-        return out_pdf.getvalue()
-    except Exception:
-        return None
+    out_buf = io.BytesIO()
+    out_buf.write(("%PDF-1.4" + nl).encode("ascii"))
+    byte_offsets = [0]
+    for obj_b in pdf_objects:
+        byte_offsets.append(out_buf.tell())
+        out_buf.write(obj_b)
+    xref_start = out_buf.tell()
+    out_buf.write(("xref" + nl + "0 " + str(len(pdf_objects) + 1) + nl).encode("ascii"))
+    out_buf.write(("0000000000 65535 f " + nl).encode("ascii"))
+    for off in byte_offsets[1:]:
+        out_buf.write((f"{off:010d} 00000 n " + nl).encode("ascii"))
+    out_buf.write(
+        ("trailer << /Size " + str(len(pdf_objects) + 1) + " /Root 1 0 R >>" + nl + "startxref" + nl + str(xref_start) + nl + "%%EOF" + nl).encode("ascii")
+    )
+    return out_buf.getvalue()
 
 
 def render_reports_module(
