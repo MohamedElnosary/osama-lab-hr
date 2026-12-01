@@ -230,11 +230,11 @@ def build_regulation_pdf_bytes(
         for ch in s:
             code_p = ord(ch)
             if code_p == 92:
-                out_chars.append("\\")
+                out_chars.append(chr(92) + chr(92))
             elif code_p == 40:
-                out_chars.append("\(")
+                out_chars.append(chr(92) + "(")
             elif code_p == 41:
-                out_chars.append("\)")
+                out_chars.append(chr(92) + ")")
             elif 32 <= code_p <= 126:
                 out_chars.append(ch)
             else:
@@ -465,7 +465,8 @@ def render_regulations_module(
     saved_regs = _load_saved_regulations_safe()
 
     if not can_manage_reg:
-        st.markdown('<div class="reg-sec-bold-center">اللوائح المعتمدة</div>', unsafe_allow_html=True)
+        st.markdown('<div class="reg-sec-bold-center">لوائح المعمل</div>', unsafe_allow_html=True)
+        saved_regs = [r for r in saved_regs if bool(r.get("active", True))]
         if not saved_regs:
             st.info("لا توجد لوائح معتمدة متاحة للتحميل حالياً.")
             return
@@ -524,7 +525,7 @@ def render_regulations_module(
 
     col_add_box, col_del_box = st.columns([1.4, 1.2])
     with col_add_box:
-        st.markdown('<div class="reg-lbl-bold-center">إضافة عمود جديد للجدول</div>', unsafe_allow_html=True)
+        st.markdown('<div class="reg-lbl-bold-center">إضافة عمود</div>', unsafe_allow_html=True)
         ac1, ac2 = st.columns([2.2, 1.0])
         with ac1:
             new_col_name = st.text_input(
@@ -545,7 +546,7 @@ def render_regulations_module(
                     st.rerun()
 
     with col_del_box:
-        st.markdown('<div class="reg-lbl-bold-center">حذف عمود من الجدول</div>', unsafe_allow_html=True)
+        st.markdown('<div class="reg-lbl-bold-center">حذف عمود</div>', unsafe_allow_html=True)
         removable_cols = [c for idx_c, c in enumerate(cur_cols) if idx_c > 0]
         if removable_cols:
             dc1, dc2 = st.columns([2.2, 1.0])
@@ -765,25 +766,9 @@ def render_regulations_module(
                     _render_reg_html_table(r_rows_s, r_cols_s)
 
                 pdf_bytes_s = build_regulation_pdf_bytes(org_name, r_title_s, r_dt_txt, r_cols_s, r_rows_s)
+                cur_act_flag = bool(reg_rec.get("active", True))
                 act_c1, act_c2 = st.columns(2)
                 with act_c1:
-                    if st.button("تعديل اللائحة", key=f"reg_edit_btn_{idx_s}_{r_uid_s}", use_container_width=True):
-                        if not isinstance(st.session_state.get("local_regulations_store"), list):
-                            st.session_state["local_regulations_store"] = list(all_saved_now)
-                        if not any(str(x.get("_reg_uid") or "") == r_uid_s for x in st.session_state["local_regulations_store"]):
-                            rec_copy = dict(reg_rec)
-                            rec_copy["_reg_uid"] = r_uid_s
-                            rec_copy["columns_rtl"] = list(r_cols_s)
-                            rec_copy["rows_data"] = [dict(x) for x in r_rows_s]
-                            st.session_state["local_regulations_store"].append(rec_copy)
-                        st.session_state["reg_editing_uid"] = r_uid_s
-                        st.session_state["reg_cols_list"] = list(r_cols_s)
-                        st.session_state["reg_draft_rows"] = [dict(x) for x in r_rows_s]
-                        st.session_state["reg_pending_title"] = r_title_s
-                        st.session_state["reg_pending_eff_dt"] = r_dt_obj or date.today()
-                        st.session_state["reg_form_version"] = int(st.session_state.get("reg_form_version") or 0) + 1
-                        st.rerun()
-                with act_c2:
                     if pdf_bytes_s:
                         st.download_button(
                             "تحميل اللائحة",
@@ -794,3 +779,38 @@ def render_regulations_module(
                             use_container_width=True,
                             key=f"reg_dl_pdf_btn_{idx_s}_{r_uid_s}",
                         )
+                with act_c2:
+                    chosen_state = st.selectbox(
+                        "حالة اللائحة",
+                        ["نشط", "غير نشط"],
+                        index=0 if cur_act_flag else 1,
+                        key=f"reg_status_sel_{idx_s}_{r_uid_s}",
+                        label_visibility="collapsed",
+                    )
+                    new_act_flag = chosen_state == "نشط"
+                    if new_act_flag != cur_act_flag:
+                        if not isinstance(st.session_state.get("local_regulations_store"), list):
+                            st.session_state["local_regulations_store"] = list(all_saved_now)
+                        updated_store_list: List[Dict[str, Any]] = []
+                        found_u = False
+                        for item_s in st.session_state["local_regulations_store"]:
+                            c_item = dict(item_s)
+                            if str(c_item.get("_reg_uid") or c_item.get("id") or "") == r_uid_s or str(c_item.get("title_ar") or "").strip() == r_title_s:
+                                c_item["_reg_uid"] = r_uid_s
+                                c_item["active"] = new_act_flag
+                                updated_store_list.append(c_item)
+                                found_u = True
+                            else:
+                                updated_store_list.append(c_item)
+                        if not found_u:
+                            rec_new_st = dict(reg_rec)
+                            rec_new_st["_reg_uid"] = r_uid_s
+                            rec_new_st["active"] = new_act_flag
+                            updated_store_list.append(rec_new_st)
+                        st.session_state["local_regulations_store"] = updated_store_list
+                        try:
+                            if reg_rec.get("id"):
+                                update_record("regulations", reg_rec["id"], {"active": new_act_flag})
+                        except Exception:
+                            pass
+                        st.rerun()
