@@ -293,6 +293,7 @@ def main() -> None:
     )
 
     page = st.session_state["active_page"]
+    emp_display_name = str(current_user.get("name_ar") or "الموظف").strip()
     page_top_titles = {
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
         "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
@@ -300,6 +301,7 @@ def main() -> None:
         "الموافقات": "الموافقات",
         "التقارير": "التقارير",
         "اللوائح": "لوائح المعمل",
+        "الشكاوى": f"{emp_display_name} — الشكاوى والاقتراحات",
     }
     center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
@@ -328,9 +330,9 @@ def main() -> None:
 
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
         complaints_home_lbl = (
-            f"🔔📩 الشكاوى ({complaints_notif_cnt})"
+            f"🔔📩 الشكاوى والاقتراحات ({complaints_notif_cnt})"
             if complaints_notif_cnt > 0
-            else "📩 الشكاوى"
+            else "📩 الشكاوى والاقتراحات"
         )
         pr_adv_notif_cnt = get_employee_pr_adv_notifications_count(current_user, penalties_rewards, advances)
         pr_adv_home_lbl = (
@@ -427,7 +429,7 @@ def main() -> None:
     elif page == "اللوائح":
         render_regulations_module(current_user=current_user, org_settings=org_settings)
     elif page == "الشكاوى":
-        render_complaints_module(current_user=current_user, employees=employees)
+        render_complaints_module(current_user=current_user, employees=employees, penalties_rewards=penalties_rewards)
 
 
 if __name__ == "__main__":
