@@ -462,12 +462,15 @@ def render_regulations_module(
 
     if not can_manage_reg:
         st.markdown('<div class="reg-sec-bold-center">لوائح المعمل</div>', unsafe_allow_html=True)
-        saved_regs = [r for r in saved_regs if bool(r.get("active", True))]
-        if not saved_regs:
-            st.info("لا توجد لوائح معتمدة متاحة للتحميل حالياً.")
+        emp_visible_regs = [
+            r for r in saved_regs
+            if bool(r.get("active", True)) and bool(r.get("is_active_reg", True))
+        ]
+        if not emp_visible_regs:
+            st.info("لا توجد لوائح نشطة متاحة للتحميل حالياً.")
             return
 
-        for idx_r, reg_item in enumerate(saved_regs):
+        for idx_r, reg_item in enumerate(emp_visible_regs):
             r_title = str(reg_item.get("title_ar") or f"لائحة #{idx_r + 1}").strip()
             r_eff_d = parse_date_safe(reg_item.get("effective_date"))
             r_eff_str = r_eff_d.strftime("%d/%m/%Y") if r_eff_d else str(reg_item.get("effective_date") or "—")
