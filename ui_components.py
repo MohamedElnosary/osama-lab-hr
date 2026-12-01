@@ -3750,6 +3750,169 @@ def render_attendance_and_payroll(
 # =====================================================================
 # 6. التقارير المستقلة
 # =====================================================================
+def _build_comprehensive_report_pdf_bytes(
+    org_name: str,
+    emp_obj: Dict[str, Any],
+    ym_str: str,
+    pen_rows: List[Dict[str, Any]],
+    rew_rows: List[Dict[str, Any]],
+    lv_rows: List[Dict[str, Any]],
+) -> Optional[bytes]:
+    """إنشاء ملف PDF عربي منسق (RTL) للتقرير الشامل للموظف باستخدام reportlab + arabic_reshaper + python-bidi أو fpdf2/weasyprint."""
+    emp_name = str(emp_obj.get("name_ar") or "—").strip()
+    emp_no = str(emp_obj.get("employee_no") or "—").strip()
+    emp_job = str(emp_obj.get("job_title") or emp_obj.get("role") or "—").strip()
+
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+        try:
+            import arabic_reshaper
+            from bidi.algorithm import get_display
+
+            def _ar(txt: Any) -> str:
+                s = str(txt if txt is not None else "—")
+                if not s.strip():
+                    return "—"
+                return get_display(arabic_reshaper.reshape(s))
+        except Exception:
+            def _ar(txt: Any) -> str:
+                return str(txt if txt is not None else "—")
+
+        font_name = "Helvetica"
+        font_bold = "Helvetica-Bold"
+        for cand_reg, cand_b in [
+            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+            ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+        ]:
+            if os.path.exists(cand_reg):
+                pdfmetrics.registerFont(TTFont("ArFont", cand_reg))
+                font_name = "ArFont"
+                if os.path.exists(cand_b):
+                    pdfmetrics.registerFont(TTFont("ArFontBold", cand_b))
+                    font_bold = "ArFontBold"
+                else:
+                    font_bold = "ArFont"
+                break
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=A4,
+            rightMargin=28,
+            leftMargin=28,
+            topMargin=28,
+            bottomMargin=28,
+        )
+        story: List[Any] = []
+
+        title_style = ParagraphStyle(
+            "ArTitle",
+            fontName=font_bold,
+            fontSize=15,
+            leading=20,
+            alignment=1,
+            textColor=colors.HexColor("#0f4c5c"),
+        )
+        sub_style = ParagraphStyle(
+            "ArSub",
+            fontName=font_bold,
+            fontSize=11,
+            leading=16,
+            alignment=1,
+            textColor=colors.HexColor("#0f172a"),
+        )
+        sec_style = ParagraphStyle(
+            "ArSec",
+            fontName=font_bold,
+            fontSize=12.5,
+            leading=18,
+            alignment=1,
+            textColor=colors.HexColor("#0f4c5c"),
+        )
+        empty_style = ParagraphStyle(
+            "ArEmpty",
+            fontName=font_name,
+            fontSize=10,
+            leading=14,
+            alignment=1,
+            textColor=colors.HexColor("#475569"),
+        )
+
+        story.append(Paragraph(_ar(org_name), title_style))
+        story.append(Spacer(1, 6))
+        story.append(Paragraph(_ar(f"التقرير الشامل للموظف — شهر {ym_str}"), sub_style))
+        story.append(Spacer(1, 8))
+
+        # بطاقة تعريف الموظف (RTL: من اليمين لليسار)
+        meta_data = [[
+            _ar(f"الوظيفة: {emp_job}"),
+            _ar(f"الرقم الوظيفي: {emp_no}"),
+            _ar(f"الاسم: {emp_name}"),
+        ]]
+        meta_tbl = Table(meta_data, colWidths=[175, 165, 195])
+        meta_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f4c5c")),
+            ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
+            ("FONTNAME", (0, 0), (-1, -1), font_bold),
+            ("FONTSIZE", (0, 0), (-1, -1), 10),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        story.append(meta_tbl)
+        story.append(Spacer(1, 14))
+
+        def _add_rtl_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
+            story.append(Paragraph(_ar(sec_title), sec_style))
+            story.append(Spacer(1, 5))
+            if not rows_list:
+                story.append(Paragraph(_ar(empty_msg), empty_style))
+                story.append(Spacer(1, 10))
+                return
+
+            # في reportlab العمود 0 هو أقصى اليسار، لذا نعكس ترتيب الأعمدة ليظهر العمود الأول على أقصى اليمين
+            cols_visual = list(reversed(cols_rtl))
+            tbl_rows = [[_ar(c) for c in cols_visual]]
+            for r in rows_list:
+                tbl_rows.append([_ar(r.get(c, "—")) for c in cols_visual])
+
+            col_w = [535.0 / len(cols_visual)] * len(cols_visual)
+            t = Table(tbl_rows, colWidths=col_w, repeatRows=1)
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("FONTNAME", (0, 0), (-1, 0), font_bold),
+                ("FONTSIZE", (0, 0), (-1, 0), 10),
+                ("FONTNAME", (0, 1), (-1, -1), font_name),
+                ("FONTSIZE", (0, 1), (-1, -1), 9.5),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ]))
+            story.append(t)
+            story.append(Spacer(1, 12))
+
+        _add_rtl_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
+        _add_rtl_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
+        _add_rtl_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
+
+        doc.build(story)
+        return buf.getvalue()
+    except Exception:
+        return None
+
+
 def render_reports_module(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -3889,36 +4052,40 @@ def render_reports_module(
                 f"إلى {e_d.strftime('%d/%m/%Y') if e_d else str(lr.get('end_date') or '')[:10]}"
             )
             t_name_txt = str(lr.get("type_name") or lr.get("type_code") or "إجازة").strip()
-            reason_disp = lr.get("reason") or t_name_txt or "—"
+            reason_disp = str(lr.get("reason") or "—").strip() or "—"
+            days_num = float(lr.get("days") or 0)
+            days_str = f"{int(days_num) if days_num.is_integer() else days_num:g} يوم"
             out.append({
                 "الموظف": lr.get("employee_name") or emp_obj.get("name_ar") or "—",
+                "نوع الإجازة": t_name_txt,
                 "التاريخ": dt_rng,
-                "القيمة": f"{lr.get('days')} يوم",
+                "المدة": days_str,
+                "القيمة": days_str,
                 "السبب": reason_disp,
             })
         out.sort(key=lambda x: str(x.get("الموظف") or ""))
         return out
 
-    pr_report_cols = ["الموظف", "التاريخ", "القيمة", "السبب"]
+    monthly_cols = ["الموظف", "التاريخ", "القيمة", "السبب"]
 
     if rep_type == "تقرير الجزاءات الشهري":
         rows = _build_pr_rows_for_filter("penalty", only_emp_ids=None)
         if rows:
-            _render_centered_html_table(rows, pr_report_cols)
+            _render_centered_html_table(rows, monthly_cols)
         else:
             st.info("لا توجد سجلات جزاءات في الشهر المحدد.")
 
     elif rep_type == "تقرير المكافآت الشهري":
         rows = _build_pr_rows_for_filter("reward", only_emp_ids=None)
         if rows:
-            _render_centered_html_table(rows, pr_report_cols)
+            _render_centered_html_table(rows, monthly_cols)
         else:
             st.info("لا توجد سجلات مكافآت في الشهر المحدد.")
 
     elif rep_type == "تقرير الإجازات الشهري":
         rows = _build_leave_rows_for_filter(only_emp_ids=None)
         if rows:
-            _render_centered_html_table(rows, pr_report_cols)
+            _render_centered_html_table(rows, monthly_cols)
         else:
             st.info("لا توجد سجلات إجازات في الشهر المحدد.")
 
@@ -3927,58 +4094,54 @@ def render_reports_module(
             e_obj = emp_map[sel_e]
             target_ids = _emp_identifiers(e_obj)
 
+            comp_pr_cols = ["التاريخ", "القيمة", "السبب"]
+            comp_lv_cols = ["نوع الإجازة", "التاريخ", "المدة", "السبب"]
+
             st.markdown('<div class="rep-sec-title">الجزاءات</div>', unsafe_allow_html=True)
             emp_pen_rows = _build_pr_rows_for_filter("penalty", only_emp_ids=target_ids)
             if emp_pen_rows:
-                _render_centered_html_table(emp_pen_rows, pr_report_cols)
+                _render_centered_html_table(emp_pen_rows, comp_pr_cols)
             else:
                 st.info("لا توجد جزاءات للموظف في هذا الشهر.")
 
             st.markdown('<div class="rep-sec-title">المكافآت</div>', unsafe_allow_html=True)
             emp_rew_rows = _build_pr_rows_for_filter("reward", only_emp_ids=target_ids)
             if emp_rew_rows:
-                _render_centered_html_table(emp_rew_rows, pr_report_cols)
+                _render_centered_html_table(emp_rew_rows, comp_pr_cols)
             else:
                 st.info("لا توجد مكافآت للموظف في هذا الشهر.")
 
             st.markdown('<div class="rep-sec-title">الإجازات</div>', unsafe_allow_html=True)
             emp_lv_rows = _build_leave_rows_for_filter(only_emp_ids=target_ids)
             if emp_lv_rows:
-                _render_centered_html_table(emp_lv_rows, pr_report_cols)
+                _render_centered_html_table(emp_lv_rows, comp_lv_cols)
             else:
                 st.info("لا توجد إجازات للموظف في هذا الشهر.")
 
-            unpaid_ded_rows: List[Dict[str, Any]] = []
-            for lr in leave_requests:
-                eid_r = str(lr.get("employee_id") or "").strip()
-                uid_r = str(lr.get("employee_user_id") or "").strip()
-                if not ({eid_r, uid_r} & target_ids):
-                    continue
-                st_r = str(lr.get("status") or "").strip().lower()
-                if st_r.startswith("rejected") or st_r.startswith("cancelled"):
-                    continue
-                t_c = str(lr.get("type_code") or "").strip().lower()
-                t_n = str(lr.get("type_name") or "").strip()
-                if t_c in ("unpaid", "deduction") or "خصم" in t_n:
-                    s_r = parse_date_safe(lr.get("start_date"))
-                    e_r = parse_date_safe(lr.get("end_date"))
-                    if ym_prefix and ((s_r and s_r.strftime("%Y-%m") == ym_prefix) or (e_r and e_r.strftime("%Y-%m") == ym_prefix)):
-                        dt_txt = (
-                            f"من {s_r.strftime('%d/%m/%Y') if s_r else ''} إلى {e_r.strftime('%d/%m/%Y') if e_r else ''}"
-                        )
-                        unpaid_ded_rows.append({
-                            "الموظف": e_obj.get("name_ar") or "—",
-                            "التاريخ": dt_txt,
-                            "القيمة": f"{lr.get('days')} يوم",
-                            "السبب": lr.get("reason") or t_n or "إجازة بالخصم",
-                        })
-            unpaid_ded_rows.sort(key=lambda x: str(x.get("الموظف") or ""))
-
-            st.markdown('<div class="rep-sec-title">الإجازات بالخصم</div>', unsafe_allow_html=True)
-            if unpaid_ded_rows:
-                _render_centered_html_table(unpaid_ded_rows, pr_report_cols)
-            else:
-                st.info("لا توجد إجازات بالخصم للموظف في هذا الشهر.")
+            st.write("")
+            pdf_bytes = _build_comprehensive_report_pdf_bytes(
+                org_name="معامل ا.د أسامة عبد المتعال منصور",
+                emp_obj=e_obj,
+                ym_str=ym_prefix or get_payroll_cycle_key_for_date(date.today()),
+                pen_rows=emp_pen_rows,
+                rew_rows=emp_rew_rows,
+                lv_rows=emp_lv_rows,
+            )
+            _, pdf_btn_mid, _ = st.columns([1.4, 2.2, 1.4])
+            with pdf_btn_mid:
+                if pdf_bytes:
+                    safe_emp_no = str(e_obj.get("employee_no") or "emp").strip()
+                    st.download_button(
+                        "📄 تصدير التقرير الشامل (Export PDF)",
+                        data=pdf_bytes,
+                        file_name=f"comprehensive_report_{safe_emp_no}_{ym_prefix}.pdf",
+                        mime="application/pdf",
+                        type="primary",
+                        use_container_width=True,
+                        key=f"export_comp_rep_pdf_{safe_emp_no}_{ym_prefix}",
+                    )
+                else:
+                    st.warning("تعذر إنشاء ملف PDF؛ يرجى التأكد من إضافة reportlab و arabic-reshaper و python-bidi في requirements.txt.")
 
 # =====================================================================
 # 7. شاشة الـ KPIs (مرتبطة بـ kpi_module.py)
