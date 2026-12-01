@@ -4,7 +4,7 @@ import io
 import os
 import streamlit as st
 
-from db import fetch_table, insert_record, write_audit_log
+from db import fetch_table, insert_record, update_record, write_audit_log
 from kpi_module import apply_full_rtl_styles
 from rules_engine import get_effective_permissions, parse_date_safe
 
@@ -416,7 +416,7 @@ def render_regulations_module(
     if "reg_form_version" not in st.session_state:
         st.session_state["reg_form_version"] = 0
 
-    # تطبيق قيم التحرير المعلقة قبل إنشاء الـ widgets لتجنب StreamlitWidgetAlreadyInstantiatedError
+    # تطبيق القيم المعلقة قبل إنشاء عناصر الإدخال لتجنب StreamlitWidgetAlreadyInstantiatedError
     if "reg_pending_title" in st.session_state:
         st.session_state["reg_main_title_inp"] = st.session_state.pop("reg_pending_title")
     if "reg_pending_eff_dt" in st.session_state:
@@ -479,44 +479,18 @@ def render_regulations_module(
 
     st.divider()
 
-    # تعديل أسماء الأعمدة مباشرة بالضغط والكتابة + Enter، وبجوارها إضافة عمود جديد للجدول
+    # صف إدراج عمود جديد وحذف عمود (بحيث يمكن إضافة وحذف الأعمدة الإضافية بسهولة لأي لائحة)
     cur_cols: List[str] = list(st.session_state["reg_cols_list"])
-    col_rename_area, col_add_new_area = st.columns([1.6, 1.0])
+    f_ver = int(st.session_state.get("reg_form_version") or 0)
 
-    with col_rename_area:
-        st.markdown('<div class="reg-lbl-bold-center">تعديل أسماء الأعمدة (اكتب الاسم الجديد واضغط Enter)</div>', unsafe_allow_html=True)
-        r_sub_cols = st.columns(max(1, len(cur_cols)))
-        cols_changed = False
-        for c_i, c_orig in enumerate(cur_cols):
-            with r_sub_cols[c_i]:
-                edited_c_name = st.text_input(
-                    f"عمود {c_i + 1}",
-                    value=c_orig,
-                    key=f"reg_inline_col_edit_{st.session_state['reg_form_version']}_{c_i}",
-                    label_visibility="collapsed",
-                )
-                clean_ec = str(edited_c_name or "").strip()
-                if clean_ec and clean_ec != c_orig:
-                    cur_cols[c_i] = clean_ec
-                    upd_rows: List[Dict[str, Any]] = []
-                    for r_item in st.session_state["reg_draft_rows"]:
-                        nr = dict(r_item)
-                        if c_orig in nr and c_orig != clean_ec:
-                            nr[clean_ec] = nr.pop(c_orig)
-                        upd_rows.append(nr)
-                    st.session_state["reg_draft_rows"] = upd_rows
-                    cols_changed = True
-        if cols_changed:
-            st.session_state["reg_cols_list"] = cur_cols
-            st.rerun()
-
-    with col_add_new_area:
+    col_add_box, col_del_box = st.columns([1.4, 1.2])
+    with col_add_box:
         st.markdown('<div class="reg-lbl-bold-center">إضافة عمود جديد للجدول</div>', unsafe_allow_html=True)
-        ac1, ac2 = st.columns([2.0, 1.0])
+        ac1, ac2 = st.columns([2.2, 1.0])
         with ac1:
             new_col_name = st.text_input(
                 "إضافة عمود جديد للجدول",
-                key=f"reg_new_col_name_inp_{st.session_state['reg_form_version']}",
+                key=f"reg_new_col_name_inp_{f_ver}",
                 placeholder="مثال: ملاحظات",
                 label_visibility="collapsed",
             )
@@ -528,21 +502,93 @@ def render_regulations_module(
                     st.session_state["reg_cols_list"] = cur_cols
                     for r_item in st.session_state["reg_draft_rows"]:
                         r_item.setdefault(clean_new_c, "")
+                    st.session_state["reg_form_version"] = f_ver + 1
                     st.rerun()
 
-    # جدول المعاينة (بدون عنوان "الجدول" فوقه، والمسلسل أوتوماتيك ومساحته صغيرة، والبند هو الأكبر)
+    with col_del_box:
+        st.markdown('<div class="reg-lbl-bold-center">حذف عمود من الجدول</div>', unsafe_allow_html=True)
+        removable_cols = [c for idx_c, c in enumerate(cur_cols) if idx_c > 0]
+        if removable_cols:
+            dc1, dc2 = st.columns([2.2, 1.0])
+            with dc1:
+                col_to_del = st.selectbox(
+                    "اختر العمود لحذفه",
+                    removable_cols,
+                    key=f"reg_del_col_sel_{f_ver}",
+                    label_visibility="collapsed",
+                )
+            with dc2:
+                if st.button("🗑️ حذف عمود", key="reg_del_col_btn", use_container_width=True):
+                    if col_to_del in cur_cols:
+                        cur_cols.remove(col_to_del)
+                        st.session_state["reg_cols_list"] = cur_cols
+                        for r_item in st.session_state["reg_draft_rows"]:
+                            r_item.pop(col_to_del, None)
+                        st.session_state["reg_form_version"] = f_ver + 1
+                        st.rerun()
+        else:
+            st.caption("لا توجد أعمدة إضافية قابلة للحذف.")
+
+    # صف عناوين الأعمدة نفسها: كل عمود عبارة عن حقل إدخال نصي يمكن تعديله مباشرة والضغط على Enter لحفظ اسمه
+    st.markdown('<div class="reg-lbl-bold-center">عناوين الأعمدة (عدّل اسم العمود مباشرة واضغط Enter)</div>', unsafe_allow_html=True)
+    serial_col_name = cur_cols[0] if cur_cols else "مسلسل"
+    hdr_ratios: List[float] = []
+    for c_h in cur_cols:
+        low_h = str(c_h or "").strip()
+        if c_h == serial_col_name or "مسلسل" in low_h:
+            hdr_ratios.append(0.8)
+        elif "بند" in low_h or "بيان" in low_h or "وصف" in low_h:
+            hdr_ratios.append(3.4)
+        elif "مقدار" in low_h or "قيمة" in low_h:
+            hdr_ratios.append(1.4)
+        else:
+            hdr_ratios.append(1.5)
+
+    hdr_input_cols = st.columns(hdr_ratios)
+    renamed_map: Dict[int, str] = {}
+    any_hdr_changed = False
+    for h_i, h_orig in enumerate(cur_cols):
+        with hdr_input_cols[h_i]:
+            val_h = st.text_input(
+                f"عنوان_{h_i}",
+                value=h_orig,
+                key=f"reg_hdr_box_{f_ver}_{h_i}",
+                label_visibility="collapsed",
+            )
+            clean_h = str(val_h or "").strip()
+            renamed_map[h_i] = clean_h if clean_h else h_orig
+            if clean_h and clean_h != h_orig:
+                any_hdr_changed = True
+
+    if any_hdr_changed:
+        new_cols_list: List[str] = []
+        old_to_new: Dict[str, str] = {}
+        for h_i, h_orig in enumerate(cur_cols):
+            target_h = renamed_map[h_i]
+            while target_h in new_cols_list:
+                target_h = f"{target_h} "
+            new_cols_list.append(target_h)
+            old_to_new[h_orig] = target_h
+        st.session_state["reg_cols_list"] = new_cols_list
+        upd_draft: List[Dict[str, Any]] = []
+        for r_item in st.session_state["reg_draft_rows"]:
+            nr: Dict[str, Any] = {}
+            for k_old, v_old in r_item.items():
+                nr[old_to_new.get(k_old, k_old)] = v_old
+            upd_draft.append(nr)
+        st.session_state["reg_draft_rows"] = upd_draft
+        st.session_state["reg_form_version"] = f_ver + 1
+        st.rerun()
+
+    # جدول البيانات (المسلسل تلقائي 1, 2, 3... ومساحته صغيرة، والبند هو الأكبر، والمقدار أصغر)
     active_cols: List[str] = list(st.session_state["reg_cols_list"])
     serial_col_name = active_cols[0] if active_cols else "مسلسل"
     draft_rows: List[Dict[str, Any]] = list(st.session_state["reg_draft_rows"])
 
-    th_cells = "".join(
-        f"<th style='width:{_get_col_width_pct(c, len(active_cols))}; background:#dbeafe; color:#0f172a; font-weight:800; font-size:14.5px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center;'>{c}</th>"
-        for c in active_cols
-    )
     body_tr_html: List[str] = []
     if not draft_rows:
         empty_tds = "".join(
-            f"<td style='width:{_get_col_width_pct(c, len(active_cols))}; background:#ffffff; color:#64748b; font-weight:700; font-size:13.5px; padding:10px 8px; border:1px solid #e2e8f0; text-align:center;'>{'1' if c == serial_col_name else '—'}</td>"
+            f"<td style='width:{_get_col_width_pct(c, len(active_cols))}; background:#ffffff; color:#64748b; font-weight:800; font-size:13.5px; padding:10px 8px; border:1px solid #e2e8f0; text-align:center;'>{'1' if c == serial_col_name else '—'}</td>"
             for c in active_cols
         )
         body_tr_html.append(f"<tr>{empty_tds}</tr>")
@@ -562,28 +608,27 @@ def render_regulations_module(
             body_tr_html.append(f"<tr>{''.join(tds_list)}</tr>")
 
     st.markdown(
-        f"<div style='width:100%; overflow-x:auto; direction:rtl; margin:8px 0 12px 0;'>"
+        f"<div style='width:100%; overflow-x:auto; direction:rtl; margin:4px 0 12px 0;'>"
         f"<table style='width:100%; table-layout:fixed; border-collapse:collapse; direction:rtl; font-family:Cairo,sans-serif; background:#ffffff; border-radius:8px; overflow:hidden;'>"
-        f"<thead><tr>{th_cells}</tr></thead>"
         f"<tbody>{''.join(body_tr_html)}</tbody>"
         f"</table>"
         f"</div>",
         unsafe_allow_html=True,
     )
 
-    # إدخال بند جديد داخل الجدول (المسلسل تلقائي ولا يتم إدخاله يدوياً، والبند يأخذ العرض الأكبر)
+    # إدخال بند جديد داخل الجدول (المسلسل تلقائي، والبند يأخذ العرض الأكبر، والمقدار أصغر)
     non_serial_cols = [c for c in active_cols if c != serial_col_name]
     next_serial_num = str(len(draft_rows) + 1)
 
     st.markdown('<div class="reg-lbl-bold-center">إضافة بند جديد إلى الجدول</div>', unsafe_allow_html=True)
-    with st.form(f"reg_add_item_row_form_{st.session_state['reg_form_version']}", clear_on_submit=True):
+    with st.form(f"reg_add_item_row_form_{f_ver}", clear_on_submit=True):
         entered_vals: Dict[str, str] = {}
         if non_serial_cols:
             ratios: List[float] = []
             for cn in non_serial_cols:
                 low_cn = str(cn or "").strip()
                 if "بند" in low_cn or "بيان" in low_cn or "وصف" in low_cn:
-                    ratios.append(3.6)
+                    ratios.append(3.8)
                 elif "مقدار" in low_cn or "قيمة" in low_cn:
                     ratios.append(1.4)
                 else:
@@ -594,7 +639,7 @@ def render_regulations_module(
                     st.markdown(f'<div class="reg-lbl-bold-center">{c_nm}</div>', unsafe_allow_html=True)
                     entered_vals[c_nm] = st.text_input(
                         c_nm,
-                        key=f"reg_row_inp_{st.session_state['reg_form_version']}_{c_nm}",
+                        key=f"reg_row_inp_{f_ver}_{c_nm}",
                         label_visibility="collapsed",
                     )
 
@@ -609,13 +654,10 @@ def render_regulations_module(
             st.session_state["reg_draft_rows"].append(new_row_obj)
             st.rerun()
 
-    # زر حفظ اللائحة / تعديل اللائحة
-    is_editing_now = st.session_state.get("reg_editing_index") is not None
-    save_btn_label = "تعديل اللائحة" if is_editing_now else "💾 حفظ اللائحة"
-
+    # زر حفظ اللائحة
     _, mid_save_col, _ = st.columns([1.5, 2.0, 1.5])
     with mid_save_col:
-        save_reg_clicked = st.button(save_btn_label, type="primary", key="reg_save_main_btn", use_container_width=True)
+        save_reg_clicked = st.button("💾 حفظ اللائحة", type="primary", key="reg_save_main_btn", use_container_width=True)
 
     if save_reg_clicked:
         clean_title = str(reg_title_val or "").strip()
@@ -673,13 +715,13 @@ def render_regulations_module(
             st.session_state["reg_cols_list"] = ["مسلسل", "البند", "المقدار"]
             st.session_state["reg_pending_title"] = ""
             st.session_state["reg_pending_eff_dt"] = date.today()
-            st.session_state["reg_form_version"] = int(st.session_state.get("reg_form_version") or 0) + 1
+            st.session_state["reg_form_version"] = f_ver + 1
             st.success(f"✅ تم حفظ اللائحة ({clean_title}).")
             st.rerun()
 
     st.markdown("</div>", unsafe_allow_html=True)
 
-    # عرض اللوائح المحفوظة أسفل الشاشة مع أزرار (إيديت) و (تحميل اللائحة)
+    # عرض اللوائح المحفوظة أسفل الشاشة مع أزرار (تعديل اللائحة) و (تحميل اللائحة)
     st.divider()
     st.markdown('<div class="reg-sec-bold-center">اللوائح المحفوظة</div>', unsafe_allow_html=True)
     all_saved_now = _load_saved_regulations_safe()
@@ -703,14 +745,15 @@ def render_regulations_module(
                 pdf_bytes_s = build_regulation_pdf_bytes(org_name, r_title_s, r_dt_txt, r_cols_s, r_rows_s)
                 act_c1, act_c2 = st.columns(2)
                 with act_c1:
-                    if st.button("✏️ إيديت", key=f"reg_edit_btn_{idx_s}", use_container_width=True):
+                    if st.button("تعديل اللائحة", key=f"reg_edit_btn_{idx_s}", use_container_width=True):
                         st.session_state["reg_cols_list"] = list(r_cols_s)
                         st.session_state["reg_draft_rows"] = [dict(x) for x in r_rows_s]
                         st.session_state["reg_pending_title"] = r_title_s
                         st.session_state["reg_pending_eff_dt"] = r_dt_obj or date.today()
                         st.session_state["reg_form_version"] = int(st.session_state.get("reg_form_version") or 0) + 1
-                        if isinstance(st.session_state.get("local_regulations_store"), list) and idx_s < len(st.session_state["local_regulations_store"]):
-                            st.session_state["reg_editing_index"] = idx_s
+                        if not isinstance(st.session_state.get("local_regulations_store"), list):
+                            st.session_state["local_regulations_store"] = list(all_saved_now)
+                        st.session_state["reg_editing_index"] = idx_s
                         st.rerun()
                 with act_c2:
                     if pdf_bytes_s:
