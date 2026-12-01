@@ -5,6 +5,7 @@ from complaints_module import render_complaints_module
 from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
 from ui_components import (
+    get_employee_pr_adv_notifications_count,
     get_pending_approvals_count,
     render_admin_and_staff,
     render_approvals_inbox,
@@ -325,8 +326,15 @@ def main() -> None:
                 st.rerun()
             st.markdown("</div>", unsafe_allow_html=True)
 
+        pr_adv_notif_cnt = get_employee_pr_adv_notifications_count(current_user, penalties_rewards, advances)
+        pr_adv_home_lbl = (
+            f"🔔💰 الجزاءات والمكافآت والسلف ({pr_adv_notif_cnt})"
+            if pr_adv_notif_cnt > 0
+            else "💰 الجزاءات والمكافآت والسلف"
+        )
+
         paired_rows = [
-            (("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"), ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف")),
+            (("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"), ("الجزاءات والمكافآت والسلف", pr_adv_home_lbl)),
             (("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"), ("الموافقات", approvals_lbl)),
             (("التقارير", "📑 التقارير"), ("اللوائح", "📜 اللوائح")),
             (("الشكاوى", "📩 الشكاوى"), ("الـ KPIs", "🎯 الـ KPIs")),
