@@ -2438,8 +2438,10 @@ def render_penalties_rewards_advances(
             _render_centered_html_table(preview_rows, ["رقم القسط", "الشهر", "قيمة القسط (ج)"])
 
         with st.form("add_advance_form", clear_on_submit=True):
-            st.markdown('<div class="pr-adv-lbl-center">سبب السلفة (اختياري)</div>', unsafe_allow_html=True)
-            adv_reason = st.text_input("سبب السلفة (اختياري)", placeholder="سبب السلفة (اختياري)", label_visibility="collapsed")
+            _, mid_adv_reason_col, _ = st.columns([1.0, 1.4, 1.0])
+            with mid_adv_reason_col:
+                st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
+                adv_reason = st.text_input("السبب", placeholder="السبب", label_visibility="collapsed")
 
             _, mid_adv_btn, _ = st.columns([1.0, 2.0, 1.0])
             with mid_adv_btn:
