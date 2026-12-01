@@ -723,6 +723,57 @@ def get_pending_items_bundle(
 
 
 
+import json as _notif_json
+
+_NOTIF_SEEN_PATH = "/tmp/osama_lab_seen_pr_adv_notifs.json"
+
+
+def _load_persisted_seen_notifs(uid: str) -> set:
+    out = set(st.session_state.get(f"seen_pr_adv_notif_ids_{uid}") or [])
+    try:
+        if os.path.exists(_NOTIF_SEEN_PATH):
+            with open(_NOTIF_SEEN_PATH, "r", encoding="utf-8") as f:
+                raw_m = _notif_json.load(f)
+            if isinstance(raw_m, dict) and isinstance(raw_m.get(uid), list):
+                out.update(str(x) for x in raw_m[uid])
+    except Exception:
+        pass
+    return out
+
+
+def _save_persisted_seen_notifs(uid: str, seen_set: set) -> None:
+    st.session_state[f"seen_pr_adv_notif_ids_{uid}"] = list(seen_set)
+    try:
+        raw_m: Dict[str, Any] = {}
+        if os.path.exists(_NOTIF_SEEN_PATH):
+            with open(_NOTIF_SEEN_PATH, "r", encoding="utf-8") as f:
+                loaded = _notif_json.load(f)
+            if isinstance(loaded, dict):
+                raw_m = loaded
+        raw_m[uid] = list(seen_set)
+        with open(_NOTIF_SEEN_PATH, "w", encoding="utf-8") as f:
+            _notif_json.dump(raw_m, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _build_pr_notif_key(pr: Dict[str, Any]) -> str:
+    return (
+        f"pr_{str(pr.get('id') or '')}_"
+        f"{str(pr.get('entry_type') or '')}_"
+        f"{str(pr.get('calculated_amount') or pr.get('value') or '')}_"
+        f"{str(pr.get('status') or '').strip().lower()}"
+    )
+
+
+def _build_adv_notif_key(adv: Dict[str, Any]) -> str:
+    return (
+        f"adv_{str(adv.get('id') or '')}_"
+        f"{str(adv.get('total_amount') or '')}_"
+        f"{str(adv.get('status') or '').strip().lower()}"
+    )
+
+
 def get_employee_pr_adv_notifications_count(
     current_user: Dict[str, Any],
     penalties_rewards: List[Dict[str, Any]],
@@ -733,8 +784,8 @@ def get_employee_pr_adv_notifications_count(
     if not my_ids:
         return 0
 
-    seen_key = f"seen_pr_adv_notif_ids_{str(current_user.get('id') or '')}"
-    seen_ids = set(st.session_state.get(seen_key) or [])
+    uid = str(current_user.get("id") or "")
+    seen_ids = _load_persisted_seen_notifs(uid)
 
     unread_count = 0
     for pr in penalties_rewards:
@@ -744,7 +795,7 @@ def get_employee_pr_adv_notifications_count(
         creator = str(pr.get("created_by") or "").strip()
         st_p = str(pr.get("status") or "").strip().lower()
         if (creator and creator not in my_ids) or st_p == "approved":
-            pid = f"pr_{str(pr.get('id') or '')}_{st_p}"
+            pid = _build_pr_notif_key(pr)
             if pid not in seen_ids:
                 unread_count += 1
 
@@ -755,7 +806,7 @@ def get_employee_pr_adv_notifications_count(
         creator_a = str(adv.get("created_by") or "").strip()
         st_a = str(adv.get("status") or "").strip().lower()
         if (creator_a and creator_a not in my_ids) or st_a == "gm_approved":
-            adv_k = f"adv_{str(adv.get('id') or '')}_{st_a}"
+            adv_k = _build_adv_notif_key(adv)
             if adv_k not in seen_ids:
                 unread_count += 1
 
@@ -2154,6 +2205,23 @@ def render_penalties_rewards_advances(
     advances: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
+    _uid_mark = str(current_user.get("id") or "")
+    _my_ids_mark = _emp_identifiers(current_user)
+    if _my_ids_mark:
+        _seen_all = _load_persisted_seen_notifs(_uid_mark)
+        for _pr_m in penalties_rewards:
+            if str(_pr_m.get("employee_id") or "").strip() in _my_ids_mark:
+                _cr_m = str(_pr_m.get("created_by") or "").strip()
+                _st_m = str(_pr_m.get("status") or "").strip().lower()
+                if (_cr_m and _cr_m not in _my_ids_mark) or _st_m == "approved":
+                    _seen_all.add(_build_pr_notif_key(_pr_m))
+        for _adv_m in advances:
+            if str(_adv_m.get("employee_id") or "").strip() in _my_ids_mark:
+                _cra_m = str(_adv_m.get("created_by") or "").strip()
+                _sta_m = str(_adv_m.get("status") or "").strip().lower()
+                if (_cra_m and _cra_m not in _my_ids_mark) or _sta_m == "gm_approved":
+                    _seen_all.add(_build_adv_notif_key(_adv_m))
+        _save_persisted_seen_notifs(_uid_mark, _seen_all)
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
