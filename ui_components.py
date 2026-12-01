@@ -3750,6 +3750,154 @@ def render_attendance_and_payroll(
 # =====================================================================
 # 6. التقارير المستقلة
 # =====================================================================
+def _shape_arabic_text_safe(text_val: Any) -> str:
+    """تشكيل الحروف العربية وعكس اتجاهها للعرض السليم داخل PDF حتى بدون مكتبات خارجية."""
+    s = str(text_val if text_val is not None else "—")
+    if not s.strip():
+        return "—"
+    try:
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        return get_display(arabic_reshaper.reshape(s))
+    except Exception:
+        pass
+
+    # خريطة تشكيل الحروف العربية الأساسية (Isolated, Final, Initial, Medial)
+    forms = {
+        "ء": ("\uFE80", "\uFE80", "\uFE80", "\uFE80"),
+        "آ": ("\uFE81", "\uFE82", "\uFE81", "\uFE82"),
+        "أ": ("\uFE83", "\uFE84", "\uFE83", "\uFE84"),
+        "ؤ": ("\uFE85", "\uFE86", "\uFE85", "\uFE86"),
+        "إ": ("\uFE87", "\uFE88", "\uFE87", "\uFE88"),
+        "ئ": ("\uFE89", "\uFE8A", "\uFE8B", "\uFE8C"),
+        "ا": ("\uFE8D", "\uFE8E", "\uFE8D", "\uFE8E"),
+        "ب": ("\uFE8F", "\uFE90", "\uFE91", "\uFE92"),
+        "ة": ("\uFE93", "\uFE94", "\uFE93", "\uFE94"),
+        "ت": ("\uFE95", "\uFE96", "\uFE97", "\uFE98"),
+        "ث": ("\uFE99", "\uFE9A", "\uFE9B", "\uFE9C"),
+        "ج": ("\uFE9D", "\uFE9E", "\uFE9F", "\uFEA0"),
+        "ح": ("\uFEA1", "\uFEA2", "\uFEA3", "\uFEA4"),
+        "خ": ("\uFEA5", "\uFEA6", "\uFEA7", "\uFEA8"),
+        "د": ("\uFEA9", "\uFEAA", "\uFEA9", "\uFEAA"),
+        "ذ": ("\uFEAB", "\uFEAC", "\uFEAB", "\uFEAC"),
+        "ر": ("\uFEAD", "\uFEAE", "\uFEAD", "\uFEAE"),
+        "ز": ("\uFEAF", "\uFEB0", "\uFEAF", "\uFEB0"),
+        "س": ("\uFEB1", "\uFEB2", "\uFEB3", "\uFEB4"),
+        "ش": ("\uFEB5", "\uFEB6", "\uFEB7", "\uFEB8"),
+        "ص": ("\uFEB9", "\uFEBA", "\uFEBB", "\uFEBC"),
+        "ض": ("\uFEBD", "\uFEBE", "\uFEBF", "\uFEC0"),
+        "ط": ("\uFEC1", "\uFEC2", "\uFEC3", "\uFEC4"),
+        "ظ": ("\uFEC5", "\uFEC6", "\uFEC7", "\uFEC8"),
+        "ع": ("\uFEC9", "\uFECA", "\uFECB", "\uFECC"),
+        "غ": ("\uFECD", "\uFECE", "\uFECF", "\uFED0"),
+        "ف": ("\uFED1", "\uFED2", "\uFED3", "\uFED4"),
+        "ق": ("\uFED5", "\uFED6", "\uFED7", "\uFED8"),
+        "ك": ("\uFED9", "\uFEDA", "\uFEDB", "\uFEDC"),
+        "ل": ("\uFEDD", "\uFEDE", "\uFEDF", "\uFEE0"),
+        "م": ("\uFEE1", "\uFEE2", "\uFEE3", "\uFEE4"),
+        "ن": ("\uFEE5", "\uFEE6", "\uFEE7", "\uFEE8"),
+        "ه": ("\uFEE9", "\uFEEA", "\uFEEB", "\uFEEC"),
+        "و": ("\uFEED", "\uFEEE", "\uFEED", "\uFEEE"),
+        "ى": ("\uFEEF", "\uFEF0", "\uFEEF", "\uFEF0"),
+        "ي": ("\uFEF1", "\uFEF2", "\uFEF3", "\uFEF4"),
+    }
+    non_join_next = set("ءآأؤإادذرزوةى")
+    la_ligatures = {
+        "آ": ("\uFEF5", "\uFEF6"),
+        "أ": ("\uFEF7", "\uFEF8"),
+        "إ": ("\uFEF9", "\uFEFA"),
+        "ا": ("\uFEFB", "\uFEFC"),
+    }
+
+    has_ar = any("\u0600" <= ch <= "\u06FF" for ch in s)
+    if not has_ar:
+        return s
+
+    # دمج لام ألف أولاً
+    merged: List[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "ل" and i + 1 < len(s) and s[i + 1] in la_ligatures:
+            merged.append("LA_" + s[i + 1])
+            i += 2
+        else:
+            merged.append(s[i])
+            i += 1
+
+    shaped_chars: List[str] = []
+    for idx, tok in enumerate(merged):
+        prev_tok = merged[idx - 1] if idx > 0 else ""
+        next_tok = merged[idx + 1] if idx + 1 < len(merged) else ""
+
+        prev_connects = False
+        if prev_tok:
+            if prev_tok.startswith("LA_"):
+                prev_connects = False
+            elif prev_tok in forms and prev_tok not in non_join_next:
+                prev_connects = True
+
+        next_connects = False
+        if next_tok:
+            if next_tok.startswith("LA_") or next_tok in forms:
+                next_connects = True
+
+        if tok.startswith("LA_"):
+            alef_ch = tok[3:]
+            iso_f, fin_f = la_ligatures[alef_ch]
+            shaped_chars.append(fin_f if prev_connects else iso_f)
+        elif tok in forms:
+            iso_f, fin_f, ini_f, med_f = forms[tok]
+            can_next = next_connects and (tok not in non_join_next)
+            if prev_connects and can_next:
+                shaped_chars.append(med_f)
+            elif prev_connects:
+                shaped_chars.append(fin_f)
+            elif can_next:
+                shaped_chars.append(ini_f)
+            else:
+                shaped_chars.append(iso_f)
+        else:
+            shaped_chars.append(tok)
+
+    # عكس المقاطع العربية مع الحفاظ على ترتيب الأرقام والحروف اللاتينية من اليسار لليمين
+    shaped_str = "".join(shaped_chars)
+    runs: List[Tuple[bool, str]] = []
+    for ch in shaped_str:
+        is_ltr = ("0" <= ch <= "9") or ("A" <= ch <= "Z") or ("a" <= ch <= "z") or ch in "/.-:#"
+        if runs and runs[-1][0] == is_ltr:
+            runs[-1] = (is_ltr, runs[-1][1] + ch)
+        else:
+            runs.append((is_ltr, ch))
+
+    visual_parts: List[str] = []
+    for is_ltr, seg in reversed(runs):
+        visual_parts.append(seg if is_ltr else seg[::-1])
+    return "".join(visual_parts)
+
+
+def _find_arabic_ttf_paths() -> Tuple[Optional[str], Optional[str]]:
+    candidates = [
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"),
+        ("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"),
+        ("/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
+        ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+        ("C:/Windows/Fonts/tahoma.ttf", "C:/Windows/Fonts/tahomabd.ttf"),
+    ]
+    for reg_p, bold_p in candidates:
+        if os.path.exists(reg_p):
+            return reg_p, (bold_p if os.path.exists(bold_p) else reg_p)
+    # البحث التلقائي في /usr/share/fonts
+    for root_dir in ("/usr/share/fonts", "/usr/local/share/fonts"):
+        if os.path.exists(root_dir):
+            for dirpath, _, filenames in os.walk(root_dir):
+                for fn in filenames:
+                    if fn.lower().endswith(".ttf") and any(k in fn.lower() for k in ("dejavu", "noto", "arabic", "free", "amiri", "cairo")):
+                        full_p = os.path.join(dirpath, fn)
+                        return full_p, full_p
+    return None, None
+
+
 def _build_comprehensive_report_pdf_bytes(
     org_name: str,
     emp_obj: Dict[str, Any],
@@ -3758,204 +3906,259 @@ def _build_comprehensive_report_pdf_bytes(
     rew_rows: List[Dict[str, Any]],
     lv_rows: List[Dict[str, Any]],
 ) -> Optional[bytes]:
-    """إنشاء ملف PDF صالح ومنسق للتقرير الشامل للموظف مع محاولة استخدام reportlab + arabic_reshaper + bidi أولاً ثم بديل PDF مدمج مضمون."""
+    """إنشاء ملف PDF عربي منسق (RTL) بالجداول والألوان مطابق تماماً لشاشة التقرير الشامل."""
     emp_name = str(emp_obj.get("name_ar") or "—").strip()
     emp_no = str(emp_obj.get("employee_no") or "—").strip()
     emp_job = str(emp_obj.get("job_title") or emp_obj.get("role") or "—").strip()
+    reg_font_path, bold_font_path = _find_arabic_ttf_paths()
 
-    try:
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import ParagraphStyle
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
+    # 1. المحاولة الأولى عبر reportlab إذا كانت مثبتة مع خط عربي حقيقي
+    if reg_font_path:
         try:
-            import arabic_reshaper
-            from bidi.algorithm import get_display
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import ParagraphStyle
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-            def _ar(txt: Any) -> str:
-                s = str(txt if txt is not None else "—")
-                if not s.strip():
-                    return "—"
-                return get_display(arabic_reshaper.reshape(s))
+            pdfmetrics.registerFont(TTFont("ArFont", reg_font_path))
+            pdfmetrics.registerFont(TTFont("ArFontBold", bold_font_path or reg_font_path))
+
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(
+                buf,
+                pagesize=A4,
+                rightMargin=28,
+                leftMargin=28,
+                topMargin=28,
+                bottomMargin=28,
+            )
+            story: List[Any] = []
+
+            title_style = ParagraphStyle(
+                "ArTitle",
+                fontName="ArFontBold",
+                fontSize=15,
+                leading=21,
+                alignment=1,
+                textColor=colors.HexColor("#0f4c5c"),
+            )
+            sub_style = ParagraphStyle(
+                "ArSub",
+                fontName="ArFontBold",
+                fontSize=11.5,
+                leading=17,
+                alignment=1,
+                textColor=colors.HexColor("#0f172a"),
+            )
+            sec_style = ParagraphStyle(
+                "ArSec",
+                fontName="ArFontBold",
+                fontSize=13,
+                leading=19,
+                alignment=1,
+                textColor=colors.HexColor("#0f4c5c"),
+            )
+            empty_style = ParagraphStyle(
+                "ArEmpty",
+                fontName="ArFont",
+                fontSize=10.5,
+                leading=15,
+                alignment=1,
+                textColor=colors.HexColor("#475569"),
+            )
+
+            story.append(Paragraph(_shape_arabic_text_safe(org_name), title_style))
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(_shape_arabic_text_safe(f"التقرير الشامل للموظف — شهر {ym_str}"), sub_style))
+            story.append(Spacer(1, 8))
+
+            meta_data = [[
+                _shape_arabic_text_safe(f"الوظيفة: {emp_job}"),
+                _shape_arabic_text_safe(f"الرقم الوظيفي: {emp_no}"),
+                _shape_arabic_text_safe(f"الاسم: {emp_name}"),
+            ]]
+            meta_tbl = Table(meta_data, colWidths=[175, 165, 195])
+            meta_tbl.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f4c5c")),
+                ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
+                ("FONTNAME", (0, 0), (-1, -1), "ArFontBold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 10.5),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("TOPPADDING", (0, 0), (-1, -1), 9),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+            ]))
+            story.append(meta_tbl)
+            story.append(Spacer(1, 14))
+
+            def _add_rtl_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
+                story.append(Paragraph(_shape_arabic_text_safe(sec_title), sec_style))
+                story.append(Spacer(1, 6))
+                if not rows_list:
+                    story.append(Paragraph(_shape_arabic_text_safe(empty_msg), empty_style))
+                    story.append(Spacer(1, 12))
+                    return
+
+                cols_visual = list(reversed(cols_rtl))
+                tbl_rows = [[_shape_arabic_text_safe(c) for c in cols_visual]]
+                for r in rows_list:
+                    tbl_rows.append([_shape_arabic_text_safe(r.get(c, "—")) for c in cols_visual])
+
+                col_w = [535.0 / len(cols_visual)] * len(cols_visual)
+                t = Table(tbl_rows, colWidths=col_w, repeatRows=1)
+                t.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                    ("FONTNAME", (0, 0), (-1, 0), "ArFontBold"),
+                    ("FONTSIZE", (0, 0), (-1, 0), 10.5),
+                    ("FONTNAME", (0, 1), (-1, -1), "ArFont"),
+                    ("FONTSIZE", (0, 1), (-1, -1), 10),
+                    ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#cbd5e1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("TOPPADDING", (0, 0), (-1, -1), 7),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ]))
+                story.append(t)
+                story.append(Spacer(1, 14))
+
+            _add_rtl_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
+            _add_rtl_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
+            _add_rtl_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
+
+            doc.build(story)
+            return buf.getvalue()
         except Exception:
-            def _ar(txt: Any) -> str:
-                return str(txt if txt is not None else "—")
+            pass
 
-        font_name = "Helvetica"
-        font_bold = "Helvetica-Bold"
-        for cand_reg, cand_b in [
-            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-            ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
-            ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
-        ]:
-            if os.path.exists(cand_reg):
-                pdfmetrics.registerFont(TTFont("ArFont", cand_reg))
-                font_name = "ArFont"
-                if os.path.exists(cand_b):
-                    pdfmetrics.registerFont(TTFont("ArFontBold", cand_b))
-                    font_bold = "ArFontBold"
-                else:
-                    font_bold = "ArFont"
-                break
+    # 2. البديل المضمون 100% باستخدام Pillow (PIL المثبت مع Streamlit) لرسم الجداول العربية الملونة بنفس الشكل بالضبط وحفظها كـ PDF
+    try:
+        from PIL import Image, ImageDraw, ImageFont
 
-        buf = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buf,
-            pagesize=A4,
-            rightMargin=28,
-            leftMargin=28,
-            topMargin=28,
-            bottomMargin=28,
-        )
-        story: List[Any] = []
+        W, H = 1240, 1754  # A4 at 150 DPI
+        margin = 60
+        usable_w = W - 2 * margin
+        pages: List[Image.Image] = []
 
-        title_style = ParagraphStyle(
-            "ArTitle",
-            fontName=font_bold,
-            fontSize=15,
-            leading=20,
-            alignment=1,
-            textColor=colors.HexColor("#0f4c5c"),
-        )
-        sub_style = ParagraphStyle(
-            "ArSub",
-            fontName=font_bold,
-            fontSize=11,
-            leading=16,
-            alignment=1,
-            textColor=colors.HexColor("#0f172a"),
-        )
-        sec_style = ParagraphStyle(
-            "ArSec",
-            fontName=font_bold,
-            fontSize=12.5,
-            leading=18,
-            alignment=1,
-            textColor=colors.HexColor("#0f4c5c"),
-        )
-        empty_style = ParagraphStyle(
-            "ArEmpty",
-            fontName=font_name,
-            fontSize=10,
-            leading=14,
-            alignment=1,
-            textColor=colors.HexColor("#475569"),
-        )
+        def _new_page() -> Tuple[Image.Image, ImageDraw.ImageDraw, int]:
+            im = Image.new("RGB", (W, H), "#ffffff")
+            dr = ImageDraw.Draw(im)
+            return im, dr, 60
 
-        story.append(Paragraph(_ar(org_name), title_style))
-        story.append(Spacer(1, 6))
-        story.append(Paragraph(_ar(f"التقرير الشامل للموظف — شهر {ym_str}"), sub_style))
-        story.append(Spacer(1, 8))
+        def _load_pil_font(size: int, is_bold: bool = False) -> Any:
+            p = bold_font_path if is_bold else reg_font_path
+            if p and os.path.exists(p):
+                try:
+                    return ImageFont.truetype(p, size=size)
+                except Exception:
+                    pass
+            return ImageFont.load_default()
 
-        meta_data = [[
-            _ar(f"الوظيفة: {emp_job}"),
-            _ar(f"الرقم الوظيفي: {emp_no}"),
-            _ar(f"الاسم: {emp_name}"),
-        ]]
-        meta_tbl = Table(meta_data, colWidths=[175, 165, 195])
-        meta_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f4c5c")),
-            ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
-            ("FONTNAME", (0, 0), (-1, -1), font_bold),
-            ("FONTSIZE", (0, 0), (-1, -1), 10),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 8),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
-        ]))
-        story.append(meta_tbl)
-        story.append(Spacer(1, 14))
+        f_title = _load_pil_font(30, True)
+        f_sub = _load_pil_font(22, True)
+        f_meta = _load_pil_font(20, True)
+        f_sec = _load_pil_font(24, True)
+        f_th = _load_pil_font(20, True)
+        f_td = _load_pil_font(19, False)
 
-        def _add_rtl_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
-            story.append(Paragraph(_ar(sec_title), sec_style))
-            story.append(Spacer(1, 5))
+        def _draw_centered_text(dr: ImageDraw.ImageDraw, box: Tuple[int, int, int, int], txt: str, font_obj: Any, fill_hex: str) -> None:
+            shaped = _shape_arabic_text_safe(txt)
+            x0, y0, x1, y1 = box
+            bbox = dr.textbbox((0, 0), shaped, font=font_obj)
+            tw = bbox[2] - bbox[0]
+            th = bbox[3] - bbox[1]
+            tx = x0 + max(4, (x1 - x0 - tw) // 2)
+            ty = y0 + max(4, (y1 - y0 - th) // 2)
+            dr.text((tx, ty), shaped, font=font_obj, fill=fill_hex)
+
+        cur_img, draw, y = _new_page()
+
+        # ترويسة المعمل
+        draw.rounded_rectangle([margin, y, W - margin, y + 66], radius=12, fill="#0f4c5c")
+        _draw_centered_text(draw, (margin, y, W - margin, y + 66), org_name, f_title, "#ffffff")
+        y += 82
+
+        # عنوان التقرير والشهر
+        _draw_centered_text(draw, (margin, y, W - margin, y + 40), f"التقرير الشامل للموظف — شهر {ym_str}", f_sub, "#0f172a")
+        y += 50
+
+        # شريط بيانات الموظف (RTL: يمين الاسم، وسط الرقم، يسار الوظيفة)
+        draw.rounded_rectangle([margin, y, W - margin, y + 54], radius=10, fill="#1c7285")
+        col3_w = usable_w // 3
+        _draw_centered_text(draw, (W - margin - col3_w, y, W - margin, y + 54), f"الاسم: {emp_name}", f_meta, "#ffffff")
+        _draw_centered_text(draw, (margin + col3_w, y, W - margin - col3_w, y + 54), f"الرقم الوظيفي: {emp_no}", f_meta, "#ffffff")
+        _draw_centered_text(draw, (margin, y, margin + col3_w, y + 54), f"الوظيفة: {emp_job}", f_meta, "#ffffff")
+        y += 78
+
+        def _render_pil_section(sec_title: str, cols_rtl: List[str], rows_list: List[Dict[str, Any]], empty_msg: str) -> None:
+            nonlocal cur_img, draw, y
+            if y + 140 > H - margin:
+                pages.append(cur_img)
+                cur_img, draw, y = _new_page()
+
+            _draw_centered_text(draw, (margin, y, W - margin, y + 40), sec_title, f_sec, "#0f4c5c")
+            y += 48
+
             if not rows_list:
-                story.append(Paragraph(_ar(empty_msg), empty_style))
-                story.append(Spacer(1, 10))
+                draw.rounded_rectangle([margin, y, W - margin, y + 52], radius=8, fill="#eff6ff", outline="#bfdbfe", width=2)
+                _draw_centered_text(draw, (margin, y, W - margin, y + 52), empty_msg, f_td, "#1d4ed8")
+                y += 74
                 return
 
             cols_visual = list(reversed(cols_rtl))
-            tbl_rows = [[_ar(c) for c in cols_visual]]
-            for r in rows_list:
-                tbl_rows.append([_ar(r.get(c, "—")) for c in cols_visual])
+            n_cols = len(cols_visual)
+            cw = usable_w // n_cols
+            row_h = 48
 
-            col_w = [535.0 / len(cols_visual)] * len(cols_visual)
-            t = Table(tbl_rows, colWidths=col_w, repeatRows=1)
-            t.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-                ("FONTNAME", (0, 0), (-1, 0), font_bold),
-                ("FONTSIZE", (0, 0), (-1, 0), 10),
-                ("FONTNAME", (0, 1), (-1, -1), font_name),
-                ("FONTSIZE", (0, 1), (-1, -1), 9.5),
-                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]))
-            story.append(t)
-            story.append(Spacer(1, 12))
+            # صف العناوين (#dbeafe)
+            for c_i, c_name in enumerate(cols_visual):
+                cx0 = margin + c_i * cw
+                cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
+                draw.rectangle([cx0, y, cx1, y + row_h], fill="#dbeafe", outline="#cbd5e1", width=2)
+                _draw_centered_text(draw, (cx0, y, cx1, y + row_h), c_name, f_th, "#0f172a")
+            y += row_h
 
-        _add_rtl_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
-        _add_rtl_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
-        _add_rtl_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
+            # صفوف البيانات
+            for r_i, r_dict in enumerate(rows_list):
+                if y + row_h > H - margin:
+                    pages.append(cur_img)
+                    cur_img, draw, y = _new_page()
+                    for c_i, c_name in enumerate(cols_visual):
+                        cx0 = margin + c_i * cw
+                        cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
+                        draw.rectangle([cx0, y, cx1, y + row_h], fill="#dbeafe", outline="#cbd5e1", width=2)
+                        _draw_centered_text(draw, (cx0, y, cx1, y + row_h), c_name, f_th, "#0f172a")
+                    y += row_h
 
-        doc.build(story)
-        return buf.getvalue()
+                bg_hex = "#ffffff" if r_i % 2 == 0 else "#f8fafc"
+                for c_i, c_name in enumerate(cols_visual):
+                    cx0 = margin + c_i * cw
+                    cx1 = (W - margin) if c_i == n_cols - 1 else (cx0 + cw)
+                    draw.rectangle([cx0, y, cx1, y + row_h], fill=bg_hex, outline="#e2e8f0", width=2)
+                    _draw_centered_text(draw, (cx0, y, cx1, y + row_h), str(r_dict.get(c_name, "—")), f_td, "#0f172a")
+                y += row_h
+
+            y += 26
+
+        _render_pil_section("الجزاءات", ["التاريخ", "القيمة", "السبب"], pen_rows, "لا توجد جزاءات للموظف في هذا الشهر.")
+        _render_pil_section("المكافآت", ["التاريخ", "القيمة", "السبب"], rew_rows, "لا توجد مكافآت للموظف في هذا الشهر.")
+        _render_pil_section("الإجازات", ["نوع الإجازة", "التاريخ", "المدة", "السبب"], lv_rows, "لا توجد إجازات للموظف في هذا الشهر.")
+
+        pages.append(cur_img)
+        out_pdf = io.BytesIO()
+        pages[0].save(
+            out_pdf,
+            format="PDF",
+            save_all=True,
+            append_images=pages[1:],
+            resolution=150.0,
+        )
+        return out_pdf.getvalue()
     except Exception:
-        # بديل PDF مدمج بلغة بايثون النقية لضمان عدم فشل التصدير أبداً
-        def _esc_pdf(s: str) -> str:
-            ascii_s = s.encode("ascii", "ignore").decode("ascii")
-            return ascii_s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-        lines_out = [
-            f"Comprehensive Report - Month: {ym_str}",
-            f"Employee No: {emp_no} | Job: {emp_job}",
-            f"Penalties count: {len(pen_rows)} | Rewards count: {len(rew_rows)} | Leaves count: {len(lv_rows)}",
-        ]
-        for idx_l, lr_item in enumerate(lv_rows, start=1):
-            lines_out.append(f"Leave #{idx_l}: {lr_item.get('التاريخ', '')} | {lr_item.get('المدة', '')}")
-
-        content_ops = ["BT", "/F1 12 Tf", "50 760 Td", "16 TL"]
-        for ln_t in lines_out:
-            content_ops.append(f"({_esc_pdf(ln_t)}) Tj T*")
-        content_ops.append("ET")
-        stream_bytes = ("\n".join(content_ops)).encode("latin-1", "replace")
-
-        objs: List[bytes] = []
-        objs.append(b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
-        objs.append(b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n")
-        objs.append(
-            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
-            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
-        )
-        objs.append(b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n")
-        objs.append(
-            f"5 0 obj << /Length {len(stream_bytes)} >> stream\n".encode("ascii")
-            + stream_bytes
-            + b"\nendstream endobj\n"
-        )
-
-        pdf_buf = io.BytesIO()
-        pdf_buf.write(b"%PDF-1.4\n")
-        offsets = [0]
-        for ob in objs:
-            offsets.append(pdf_buf.tell())
-            pdf_buf.write(ob)
-        xref_pos = pdf_buf.tell()
-        pdf_buf.write(f"xref\n0 {len(objs) + 1}\n".encode("ascii"))
-        pdf_buf.write(b"0000000000 65535 f \n")
-        for off in offsets[1:]:
-            pdf_buf.write(f"{off:010d} 00000 n \n".encode("ascii"))
-        pdf_buf.write(
-            f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
-        )
-        return pdf_buf.getvalue()
+        return None
 
 
 def render_reports_module(
