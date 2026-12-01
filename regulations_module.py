@@ -355,7 +355,7 @@ def render_regulations_module(
             .reg-center-box textarea,
             .reg-center-box [data-testid="stDateInput"] input {
                 text-align: center !important;
-                font-weight: 700 !important;
+                font-weight: 800 !important;
             }
         </style>
         """,
