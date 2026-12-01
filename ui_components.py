@@ -2506,6 +2506,8 @@ def render_penalties_rewards_advances(
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
+                    st.session_state["pr_adv_active_sub_btn"] = "track_adv"
+                    st.session_state["show_pr_create_modal"] = False
                     st.success("✅ تم إرسال طلب السلفة.")
                     st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
