@@ -722,6 +722,46 @@ def get_pending_items_bundle(
     }
 
 
+
+def get_employee_pr_adv_notifications_count(
+    current_user: Dict[str, Any],
+    penalties_rewards: List[Dict[str, Any]],
+    advances: List[Dict[str, Any]],
+) -> int:
+    """حساب عدد الإشعارات الجديدة للموظف الخاصة بالجزاءات والمكافآت والسلف التي أنشأها أو اعتمدها المدير/السينيور."""
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return 0
+
+    seen_key = f"seen_pr_adv_notif_ids_{str(current_user.get('id') or '')}"
+    seen_ids = set(st.session_state.get(seen_key) or [])
+
+    unread_count = 0
+    for pr in penalties_rewards:
+        eid = str(pr.get("employee_id") or "").strip()
+        if eid not in my_ids:
+            continue
+        creator = str(pr.get("created_by") or "").strip()
+        st_p = str(pr.get("status") or "").strip().lower()
+        if (creator and creator not in my_ids) or st_p == "approved":
+            pid = f"pr_{str(pr.get('id') or '')}_{st_p}"
+            if pid not in seen_ids:
+                unread_count += 1
+
+    for adv in advances:
+        aid_emp = str(adv.get("employee_id") or "").strip()
+        if aid_emp not in my_ids:
+            continue
+        creator_a = str(adv.get("created_by") or "").strip()
+        st_a = str(adv.get("status") or "").strip().lower()
+        if (creator_a and creator_a not in my_ids) or st_a == "gm_approved":
+            adv_k = f"adv_{str(adv.get('id') or '')}_{st_a}"
+            if adv_k not in seen_ids:
+                unread_count += 1
+
+    return unread_count
+
+
 def get_pending_approvals_count(
     current_user: Dict[str, Any],
     leave_requests: List[Dict[str, Any]],
@@ -2513,6 +2553,19 @@ def render_penalties_rewards_advances(
         st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "track_adv":
+        seen_key_adv = f"seen_pr_adv_notif_ids_{user_id}"
+        seen_set_adv = set(st.session_state.get(seen_key_adv) or [])
+        my_adv_notifs = [
+            a for a in advances
+            if str(a.get("employee_id") or "").strip() in my_ids
+            and ((str(a.get("created_by") or "").strip() and str(a.get("created_by") or "").strip() not in my_ids) or str(a.get("status") or "").strip().lower() == "gm_approved")
+        ]
+        if my_adv_notifs:
+            for a_it in my_adv_notifs:
+                a_k = f"adv_{str(a_it.get('id') or '')}_{str(a_it.get('status') or '').strip().lower()}"
+                seen_set_adv.add(a_k)
+            st.session_state[seen_key_adv] = list(seen_set_adv)
+            st.info(f"🔔 يوجد ({len(my_adv_notifs)}) تحديث/إشعار مسجل لك في السلف.")
         st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
         st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
         track_ym = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="adv_track_ym", label_visibility="collapsed")
