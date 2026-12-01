@@ -6,7 +6,23 @@ import streamlit as st
 
 from db import fetch_table, insert_record, update_record, write_audit_log
 from kpi_module import apply_full_rtl_styles, get_effective_org_state, save_org_settings_patch
-from payroll_engine import calculate_penalty_or_reward_amount, get_payroll_cycle_key_for_date
+try:
+    from payroll_engine import calculate_penalty_or_reward_amount as _pe_calc_pr
+except Exception:
+    _pe_calc_pr = None
+
+
+def _calc_pr_amount_safe(base_salary: float, calc_mode: str, val: float) -> float:
+    if callable(_pe_calc_pr):
+        try:
+            return float(_pe_calc_pr(base_salary, calc_mode, val))
+        except Exception:
+            pass
+    b = float(base_salary or 0.0)
+    v = float(val or 0.0)
+    if str(calc_mode or "").strip().lower() == "days":
+        return round_half_up_2((b / 30.0) * v)
+    return round_half_up_2(v)
 from rules_engine import get_effective_permissions, parse_date_safe, round_half_up_2
 
 _SHARED_COMPLAINTS_FILE = "/tmp/osama_lab_complaints_shared.json"
@@ -177,7 +193,7 @@ def _push_decision_to_payroll_if_needed(
 
     entry_type_code = "penalty" if f_type == "جزاء" else "reward"
     base_sal = float(emp_obj.get("base_salary") or 0.0)
-    calc_amt = calculate_penalty_or_reward_amount(base_sal, "days", f_days)
+    calc_amt = _calc_pr_amount_safe(base_sal, "days", f_days)
     cmp_dt = parse_date_safe(cmp_item.get("complaint_date")) or date.today()
     pay_ym = get_payroll_cycle_key_for_date(cmp_dt)
     reason_txt = f"قرار شكوى ({cmp_item.get('title_ar') or ''}): {cmp_item.get('final_decision_summary') or f_type}"
