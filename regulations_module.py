@@ -780,14 +780,11 @@ def render_regulations_module(
                             key=f"reg_dl_pdf_btn_{idx_s}_{r_uid_s}",
                         )
                 with act_c2:
-                    chosen_state = st.selectbox(
-                        "حالة اللائحة",
-                        ["نشط", "غير نشط"],
-                        index=0 if cur_act_flag else 1,
-                        key=f"reg_status_sel_{idx_s}_{r_uid_s}",
-                        label_visibility="collapsed",
+                    new_act_flag = st.checkbox(
+                        "نشط (ظاهر للموظفين)",
+                        value=cur_act_flag,
+                        key=f"reg_active_chk_{idx_s}_{r_uid_s}",
                     )
-                    new_act_flag = chosen_state == "نشط"
                     if new_act_flag != cur_act_flag:
                         if not isinstance(st.session_state.get("local_regulations_store"), list):
                             st.session_state["local_regulations_store"] = list(all_saved_now)
