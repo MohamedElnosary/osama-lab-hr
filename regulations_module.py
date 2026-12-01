@@ -321,6 +321,8 @@ def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
             item_l = dict(r_l)
             if not item_l.get("_reg_uid"):
                 item_l["_reg_uid"] = str(item_l.get("id") or f"local_{idx_l}_{item_l.get('title_ar', '')}")
+            if "active" not in item_l:
+                item_l["active"] = True
             store.append(item_l)
     try:
         db_regs = fetch_table("regulations", order_by="created_at", desc=True, limit=500)
@@ -336,6 +338,8 @@ def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
             item_d["columns_rtl"] = cols_d
             item_d["rows_data"] = rows_d
             item_d["_reg_uid"] = rid_d or f"db_{idx_d}_{rtit_d}"
+            if "active" not in item_d or item_d["active"] is None:
+                item_d["active"] = True
             store.append(item_d)
             if rid_d:
                 seen_ids.add(rid_d)
@@ -398,7 +402,7 @@ def render_regulations_module(
     user_role = (current_user.get("role") or "employee").strip().lower()
     user_id = str(current_user.get("id") or "")
 
-    can_manage_reg = (user_role == "general_manager") and not perms.get("is_monitor_only")
+    can_manage_reg = (str(current_user.get("role") or "").strip().lower() == "general_manager") and not perms.get("is_monitor_only")
 
     org_name = str(org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور").strip()
 
