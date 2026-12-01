@@ -87,7 +87,6 @@ st.markdown(
             margin: 8px 0 14px 0 !important;
         }
 
-        /* جعل كل النصوص داخل الأزرار (الرئيسية، خروج، اللوائح، الشكاوى، وغيرها) بخط عريض Bold وفي المنتصف */
         .stButton > button,
         .stButton > button p,
         .stButton > button span,
@@ -105,7 +104,6 @@ st.markdown(
             line-height: 1.25 !important;
         }
 
-        /* تنسيق صفوف أزرار القائمة الرئيسية بدون أي عنصر مخفي يسبب إزاحة رأسية بين اليمين واليسار */
         .home-menu-wrapper [data-testid="stHorizontalBlock"] {
             max-width: 620px !important;
             margin: 0 auto 10px auto !important;
@@ -143,7 +141,6 @@ st.markdown(
             transform: translateY(-1px) !important;
         }
 
-        /* تمييز زر الداش بورد في المنتصف بأعلى القائمة */
         .home-dash-center {
             max-width: 303px !important;
             margin: 0 auto 12px auto !important;
@@ -300,6 +297,7 @@ def main() -> None:
         "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
         "البصمة والـ Payroll": "البصمة والـ Payroll",
         "الموافقات": "الموافقات",
+        "التقارير": "التقارير",
     }
     center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
@@ -319,7 +317,6 @@ def main() -> None:
     if page == "الرئيسية":
         st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
 
-        # أعلى الكل في المنتصف: الداش بورد
         with st.container():
             st.markdown('<div class="home-dash-center">', unsafe_allow_html=True)
             if st.button("📊 الداش بورد", key="home_mod_btn_الداش بورد", use_container_width=True):
@@ -327,7 +324,6 @@ def main() -> None:
                 st.rerun()
             st.markdown("</div>", unsafe_allow_html=True)
 
-        # صفوف متقابلة (يمين / يسار) على نفس المستوى الأفقي تماماً بالترتيب المطلوب
         paired_rows = [
             (("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"), ("الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف")),
             (("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"), ("الموافقات", approvals_lbl)),
