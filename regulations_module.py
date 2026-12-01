@@ -1,441 +1,655 @@
-from datetime import date, datetime
+from datetime import date
+from typing import Any, Dict, List, Optional, Tuple
 import io
-from typing import Any, Dict, List, Optional
-import pandas as pd
+import os
 import streamlit as st
 
-from db import delete_record, fetch_table, insert_record, update_record, write_audit_log
+from db import fetch_table, insert_record, write_audit_log
+from kpi_module import apply_full_rtl_styles
 from rules_engine import get_effective_permissions, parse_date_safe
 
-BASE_REG_COLUMNS: List[str] = ["مسلسل", "البند", "المقدار"]
 
-
-def _apply_regulations_rtl_styles() -> None:
-    st.markdown(
-        """
-        <style>
-            .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"],
-            [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
-            [data-testid="stText"], [data-testid="stTextInput"], [data-testid="stTextArea"],
-            [data-testid="stDateInput"], [data-testid="stExpander"], [data-testid="stForm"],
-            [data-testid="stDataFrame"], [data-testid="stTable"],
-            .stMarkdown, .stCaption, .stText, p, span, div, label, h1, h2, h3, h4, h5, h6 {
-                direction: rtl !important;
-                text-align: right !important;
-            }
-            [data-testid="stDataFrame"] th, [data-testid="stDataFrame"] td,
-            [data-testid="stTable"] th, [data-testid="stTable"] td {
-                text-align: right !important;
-                direction: rtl !important;
-            }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-def _can_manage_regulations(current_user: Dict[str, Any]) -> bool:
-    perms = get_effective_permissions(current_user)
-    role = str(current_user.get("role") or "employee").strip().lower()
-    return bool(
-        perms.get("manage_settings")
-        or perms.get("manage_payroll")
-        or role in ("general_manager", "hr", "chairman", "vice_chairman")
-    )
-
-
-def _load_regulations_safe() -> List[Dict[str, Any]]:
+def _shape_ar_reg(text_val: Any) -> str:
+    s = str(text_val if text_val is not None else "—")
+    if not s.strip():
+        return "—"
     try:
-        rows = fetch_table("regulations", order_by="created_at", desc=True, limit=500)
-        if rows:
-            valid = [
-                r for r in rows
-                if r.get("active", True) is not False
-                and (str(r.get("title") or "").strip() or isinstance(r.get("items"), list))
-            ]
-            if valid:
-                return valid
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        return get_display(arabic_reshaper.reshape(s))
     except Exception:
         pass
 
-    cached = st.session_state.get("local_regulations_store")
-    if isinstance(cached, list):
-        return [r for r in cached if r.get("active", True) is not False]
-    return []
-
-
-def _get_custom_cols_state(state_key: str) -> List[str]:
-    cols = st.session_state.get(state_key)
-    if isinstance(cols, list):
-        return [
-            str(c).strip()
-            for c in cols
-            if str(c).strip() and str(c).strip() not in BASE_REG_COLUMNS
-        ]
-    return []
-
-
-def _normalize_items_table(
-    raw_items: Any,
-    fallback_content: str = "",
-    extra_cols: Optional[List[str]] = None,
-) -> List[Dict[str, Any]]:
-    ordered_cols = list(BASE_REG_COLUMNS) + [
-        c for c in (extra_cols or []) if c not in BASE_REG_COLUMNS
-    ]
-    rows: List[Dict[str, Any]] = []
-
-    if isinstance(raw_items, list):
-        for idx, item in enumerate(raw_items, start=1):
-            if isinstance(item, dict):
-                row_out: Dict[str, Any] = {}
-                for col_name in ordered_cols:
-                    if col_name == "مسلسل":
-                        sv = item.get("مسلسل") if item.get("مسلسل") is not None else item.get("serial", idx)
-                        row_out["مسلسل"] = sv
-                    elif col_name == "البند":
-                        row_out["البند"] = str(
-                            item.get("البند") or item.get("clause") or item.get("question") or ""
-                        ).strip()
-                    elif col_name == "المقدار":
-                        row_out["المقدار"] = str(
-                            item.get("المقدار")
-                            or item.get("مقدار البند أو التقدير")
-                            or item.get("amount")
-                            or item.get("estimate")
-                            or ""
-                        ).strip()
-                    else:
-                        row_out[col_name] = str(item.get(col_name) or "").strip()
-                if any(str(v or "").strip() for k, v in row_out.items() if k != "مسلسل"):
-                    rows.append(row_out)
-
-    if not rows and str(fallback_content or "").strip():
-        for idx, ln in enumerate([x.strip() for x in str(fallback_content).splitlines() if x.strip()], start=1):
-            base_row: Dict[str, Any] = {"مسلسل": idx, "البند": ln, "المقدار": ""}
-            for ec in (extra_cols or []):
-                if ec not in base_row:
-                    base_row[ec] = ""
-            rows.append(base_row)
-
-    if not rows:
-        empty_r: Dict[str, Any] = {"مسلسل": 1, "البند": "", "المقدار": ""}
-        for ec in (extra_cols or []):
-            if ec not in empty_r:
-                empty_r[ec] = ""
-        rows = [empty_r]
-    return rows
-
-
-def _clean_editable_rows(df_edited: pd.DataFrame) -> List[Dict[str, Any]]:
-    cleaned: List[Dict[str, Any]] = []
-    if df_edited is None or df_edited.empty:
-        return cleaned
-    cols = list(df_edited.columns)
-    auto_seq = 1
-    for _, r in df_edited.iterrows():
-        has_any = any(str(r.get(c) or "").strip() for c in cols if c != "مسلسل")
-        if not has_any:
-            continue
-        raw_seq = r.get("مسلسل")
-        try:
-            seq_num = int(float(raw_seq)) if raw_seq is not None and str(raw_seq).strip() != "" else auto_seq
-        except (ValueError, TypeError):
-            seq_num = auto_seq
-
-        item_dict: Dict[str, Any] = {"مسلسل": seq_num}
-        for c in cols:
-            if c == "مسلسل":
-                continue
-            item_dict[str(c)] = str(r.get(c) or "").strip()
-        cleaned.append(item_dict)
-        auto_seq += 1
-    return cleaned
-
-
-def _save_regulation_record(
-    title: str,
-    items_rows: List[Dict[str, Any]],
-    effective_dt: date,
-    current_user: Dict[str, Any],
-) -> None:
-    user_id = str(current_user.get("id") or "")
-    by_name = str(current_user.get("name_ar") or "")
-    text_summary = "\n".join(
-        " — ".join(str(it.get(k) or "") for k in it.keys() if str(it.get(k) or "").strip())
-        for it in items_rows
-    )
-    payload: Dict[str, Any] = {
-        "title": title.strip(),
-        "content": text_summary,
-        "items": items_rows,
-        "effective_date": effective_dt.isoformat(),
-        "active": True,
-        "created_by": user_id,
+    forms = {
+        "ء": ("\uFE80", "\uFE80", "\uFE80", "\uFE80"),
+        "آ": ("\uFE81", "\uFE82", "\uFE81", "\uFE82"),
+        "أ": ("\uFE83", "\uFE84", "\uFE83", "\uFE84"),
+        "ؤ": ("\uFE85", "\uFE86", "\uFE85", "\uFE86"),
+        "إ": ("\uFE87", "\uFE88", "\uFE87", "\uFE88"),
+        "ئ": ("\uFE89", "\uFE8A", "\uFE8B", "\uFE8C"),
+        "ا": ("\uFE8D", "\uFE8E", "\uFE8D", "\uFE8E"),
+        "ب": ("\uFE8F", "\uFE90", "\uFE91", "\uFE92"),
+        "ة": ("\uFE93", "\uFE94", "\uFE93", "\uFE94"),
+        "ت": ("\uFE95", "\uFE96", "\uFE97", "\uFE98"),
+        "ث": ("\uFE99", "\uFE9A", "\uFE9B", "\uFE9C"),
+        "ج": ("\uFE9D", "\uFE9E", "\uFE9F", "\uFEA0"),
+        "ح": ("\uFEA1", "\uFEA2", "\uFEA3", "\uFEA4"),
+        "خ": ("\uFEA5", "\uFEA6", "\uFEA7", "\uFEA8"),
+        "د": ("\uFEA9", "\uFEAA", "\uFEA9", "\uFEAA"),
+        "ذ": ("\uFEAB", "\uFEAC", "\uFEAB", "\uFEAC"),
+        "ر": ("\uFEAD", "\uFEAE", "\uFEAD", "\uFEAE"),
+        "ز": ("\uFEAF", "\uFEB0", "\uFEAF", "\uFEB0"),
+        "س": ("\uFEB1", "\uFEB2", "\uFEB3", "\uFEB4"),
+        "ش": ("\uFEB5", "\uFEB6", "\uFEB7", "\uFEB8"),
+        "ص": ("\uFEB9", "\uFEBA", "\uFEBB", "\uFEBC"),
+        "ض": ("\uFEBD", "\uFEBE", "\uFEBF", "\uFEC0"),
+        "ط": ("\uFEC1", "\uFEC2", "\uFEC3", "\uFEC4"),
+        "ظ": ("\uFEC5", "\uFEC6", "\uFEC7", "\uFEC8"),
+        "ع": ("\uFEC9", "\uFECA", "\uFECB", "\uFECC"),
+        "غ": ("\uFECD", "\uFECE", "\uFECF", "\uFED0"),
+        "ف": ("\uFED1", "\uFED2", "\uFED3", "\uFED4"),
+        "ق": ("\uFED5", "\uFED6", "\uFED7", "\uFED8"),
+        "ك": ("\uFED9", "\uFEDA", "\uFEDB", "\uFEDC"),
+        "ل": ("\uFEDD", "\uFEDE", "\uFEDF", "\uFEE0"),
+        "م": ("\uFEE1", "\uFEE2", "\uFEE3", "\uFEE4"),
+        "ن": ("\uFEE5", "\uFEE6", "\uFEE7", "\uFEE8"),
+        "ه": ("\uFEE9", "\uFEEA", "\uFEEB", "\uFEEC"),
+        "و": ("\uFEED", "\uFEEE", "\uFEED", "\uFEEE"),
+        "ى": ("\uFEEF", "\uFEF0", "\uFEEF", "\uFEF0"),
+        "ي": ("\uFEF1", "\uFEF2", "\uFEF3", "\uFEF4"),
     }
-    try:
-        insert_record("regulations", payload)
-        write_audit_log(
-            "regulations",
-            "create_regulation",
-            "إضافة",
-            f"إضافة لائحة: {title.strip()} ({len(items_rows)} بند)",
-            by_name=by_name,
-            by_user_id=user_id,
-        )
-    except Exception:
-        local_list = list(st.session_state.get("local_regulations_store") or [])
-        local_list.insert(
-            0,
-            {
-                "id": f"reg_{datetime.utcnow().timestamp()}",
-                "created_at": datetime.utcnow().isoformat() + "Z",
-                **payload,
-            },
-        )
-        st.session_state["local_regulations_store"] = local_list
-
-
-def _update_regulation_record(
-    reg_id: Any,
-    title: str,
-    items_rows: List[Dict[str, Any]],
-    effective_dt: date,
-    current_user: Dict[str, Any],
-) -> None:
-    user_id = str(current_user.get("id") or "")
-    by_name = str(current_user.get("name_ar") or "")
-    text_summary = "\n".join(
-        " — ".join(str(it.get(k) or "") for k in it.keys() if str(it.get(k) or "").strip())
-        for it in items_rows
-    )
-    patch: Dict[str, Any] = {
-        "title": title.strip(),
-        "content": text_summary,
-        "items": items_rows,
-        "effective_date": effective_dt.isoformat(),
+    non_join_next = set("ءآأؤإادذرزوةى")
+    la_ligatures = {
+        "آ": ("\uFEF5", "\uFEF6"),
+        "أ": ("\uFEF7", "\uFEF8"),
+        "إ": ("\uFEF9", "\uFEFA"),
+        "ا": ("\uFEFB", "\uFEFC"),
     }
-    try:
-        update_record("regulations", reg_id, patch)
-        write_audit_log(
-            "regulations",
-            "update_regulation",
-            "تعديل",
-            f"تعديل لائحة: {title.strip()}",
-            by_name=by_name,
-            by_user_id=user_id,
+    if not any("\u0600" <= ch <= "\u06FF" for ch in s):
+        return s
+
+    merged: List[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "ل" and i + 1 < len(s) and s[i + 1] in la_ligatures:
+            merged.append("LA_" + s[i + 1])
+            i += 2
+        else:
+            merged.append(s[i])
+            i += 1
+
+    shaped_chars: List[str] = []
+    for idx, tok in enumerate(merged):
+        prev_tok = merged[idx - 1] if idx > 0 else ""
+        next_tok = merged[idx + 1] if idx + 1 < len(merged) else ""
+        prev_connects = bool(
+            prev_tok and (not prev_tok.startswith("LA_") and prev_tok in forms and prev_tok not in non_join_next)
         )
-    except Exception:
-        local_list = list(st.session_state.get("local_regulations_store") or [])
-        for idx, item in enumerate(local_list):
-            if str(item.get("id")) == str(reg_id):
-                local_list[idx] = {**item, **patch}
-        st.session_state["local_regulations_store"] = local_list
+        next_connects = bool(next_tok and (next_tok.startswith("LA_") or next_tok in forms))
+        if tok.startswith("LA_"):
+            alef_ch = tok[3:]
+            iso_f, fin_f = la_ligatures[alef_ch]
+            shaped_chars.append(fin_f if prev_connects else iso_f)
+        elif tok in forms:
+            iso_f, fin_f, ini_f, med_f = forms[tok]
+            can_next = next_connects and (tok not in non_join_next)
+            if prev_connects and can_next:
+                shaped_chars.append(med_f)
+            elif prev_connects:
+                shaped_chars.append(fin_f)
+            elif can_next:
+                shaped_chars.append(ini_f)
+            else:
+                shaped_chars.append(iso_f)
+        else:
+            shaped_chars.append(tok)
+
+    shaped_str = "".join(shaped_chars)
+    runs: List[Tuple[bool, str]] = []
+    for ch in shaped_str:
+        is_ltr = ("0" <= ch <= "9") or ("A" <= ch <= "Z") or ("a" <= ch <= "z") or ch in "/.-:#"
+        if runs and runs[-1][0] == is_ltr:
+            runs[-1] = (is_ltr, runs[-1][1] + ch)
+        else:
+            runs.append((is_ltr, ch))
+    return "".join((seg if is_ltr else seg[::-1]) for is_ltr, seg in reversed(runs))
 
 
-def _delete_regulation_record(reg_id: Any, title: str, current_user: Dict[str, Any]) -> None:
-    user_id = str(current_user.get("id") or "")
-    by_name = str(current_user.get("name_ar") or "")
+def _find_reg_font() -> Tuple[Optional[str], Optional[str]]:
     try:
-        delete_record("regulations", reg_id)
-        write_audit_log(
-            "regulations",
-            "delete_regulation",
-            "حذف",
-            f"حذف لائحة: {title}",
-            by_name=by_name,
-            by_user_id=user_id,
-        )
-    except Exception:
-        local_list = [
-            item for item in (st.session_state.get("local_regulations_store") or [])
-            if str(item.get("id")) != str(reg_id)
+        candidates = [
+            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            ("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"),
+            ("/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
         ]
-        st.session_state["local_regulations_store"] = local_list
+        for reg_p, bold_p in candidates:
+            if os.path.exists(reg_p):
+                return reg_p, (bold_p if os.path.exists(bold_p) else reg_p)
+    except Exception:
+        pass
+    return None, None
 
 
-def _build_regulation_excel_bytes(
-    reg: Dict[str, Any],
+def build_regulation_pdf_bytes(
     org_name: str,
-    items_rows: List[Dict[str, Any]],
-) -> bytes:
-    buf = io.BytesIO()
-    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        info_df = pd.DataFrame([
-            {
-                "المؤسسة": org_name,
-                "اسم اللائحة": str(reg.get("title") or ""),
-                "تاريخ السريان": str(reg.get("effective_date") or "")[:10],
-            }
-        ])
-        info_df.to_excel(writer, index=False, sheet_name="Regulation_Info")
-        pd.DataFrame(items_rows).to_excel(writer, index=False, sheet_name="Clauses")
-    return buf.getvalue()
+    reg_title: str,
+    effective_date_str: str,
+    columns_rtl: List[str],
+    rows_list: List[Dict[str, Any]],
+) -> Optional[bytes]:
+    """توليد ملف PDF للائحة محددة بجدولها المنظم."""
+    reg_font_path, bold_font_path = _find_reg_font()
+    if reg_font_path:
+        try:
+            from reportlab.lib import colors
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib.styles import ParagraphStyle
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+            pdfmetrics.registerFont(TTFont("RegAr", reg_font_path))
+            pdfmetrics.registerFont(TTFont("RegArBold", bold_font_path or reg_font_path))
+
+            buf = io.BytesIO()
+            doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=28, leftMargin=28, topMargin=28, bottomMargin=28)
+            story: List[Any] = []
+
+            st_title = ParagraphStyle("RegT", fontName="RegArBold", fontSize=15, leading=21, alignment=1, textColor=colors.HexColor("#0f4c5c"))
+            st_sub = ParagraphStyle("RegS", fontName="RegArBold", fontSize=12, leading=18, alignment=1, textColor=colors.HexColor("#0f172a"))
+            st_meta = ParagraphStyle("RegM", fontName="RegArBold", fontSize=10.5, leading=16, alignment=1, textColor=colors.HexColor("#334155"))
+
+            story.append(Paragraph(_shape_ar_reg(org_name), st_title))
+            story.append(Spacer(1, 6))
+            story.append(Paragraph(_shape_ar_reg(f"لائحة: {reg_title}"), st_sub))
+            story.append(Spacer(1, 4))
+            story.append(Paragraph(_shape_ar_reg(f"تاريخ السريان: {effective_date_str}"), st_meta))
+            story.append(Spacer(1, 12))
+
+            cols_visual = list(reversed(columns_rtl))
+            tbl_rows = [[_shape_ar_reg(c) for c in cols_visual]]
+            for r in rows_list:
+                tbl_rows.append([_shape_ar_reg(r.get(c, "—")) for c in cols_visual])
+
+            if len(tbl_rows) == 1:
+                tbl_rows.append([_shape_ar_reg("—") for _ in cols_visual])
+
+            col_w = [535.0 / max(1, len(cols_visual))] * max(1, len(cols_visual))
+            t = Table(tbl_rows, colWidths=col_w, repeatRows=1)
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#dbeafe")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+                ("FONTNAME", (0, 0), (-1, 0), "RegArBold"),
+                ("FONTSIZE", (0, 0), (-1, 0), 10.5),
+                ("FONTNAME", (0, 1), (-1, -1), "RegAr"),
+                ("FONTSIZE", (0, 1), (-1, -1), 10),
+                ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("GRID", (0, 0), (-1, -1), 0.7, colors.HexColor("#cbd5e1")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]))
+            story.append(t)
+            doc.build(story)
+            return buf.getvalue()
+        except Exception:
+            pass
+
+    def _safe_ascii(v: Any) -> str:
+        s = str(v if v is not None else "--").strip() or "--"
+        out_chars: List[str] = []
+        for ch in s:
+            code_p = ord(ch)
+            if code_p == 92:
+                out_chars.append("\\")
+            elif code_p == 40:
+                out_chars.append("\(")
+            elif code_p == 41:
+                out_chars.append("\)")
+            elif 32 <= code_p <= 126:
+                out_chars.append(ch)
+            else:
+                out_chars.append("*")
+        return "".join(out_chars)
+
+    nl = chr(10)
+    p_ops = [
+        "0.059 0.298 0.361 rg",
+        "36 775 523 36 re f",
+        f"BT /F2 12 Tf 1 1 1 rg 52 789 Td (Regulation: {_safe_ascii(reg_title)} | Effective: {_safe_ascii(effective_date_str)}) Tj ET",
+    ]
+    cur_y = 740
+    n_c = max(1, len(columns_rtl))
+    cw = 523.0 / n_c
+    p_ops.append("0.859 0.918 0.996 rg 0.796 0.835 0.882 RG 0.7 w")
+    p_ops.append(f"36 {cur_y - 6} 523 22 re B")
+    for idx_c, c_lbl in enumerate(columns_rtl):
+        x_c = 36 + idx_c * cw + 5
+        p_ops.append(f"BT /F2 9 Tf 0.059 0.090 0.165 rg {x_c:.1f} {cur_y} Td ({_safe_ascii(c_lbl)}) Tj ET")
+    cur_y -= 22
+    for r_idx, r_map in enumerate(rows_list):
+        if cur_y < 60:
+            break
+        p_ops.append("0.973 0.980 0.988 rg" if r_idx % 2 == 1 else "1 1 1 rg")
+        p_ops.append("0.886 0.910 0.941 RG 0.6 w")
+        p_ops.append(f"36 {cur_y - 6} 523 20 re B")
+        for idx_c, c_lbl in enumerate(columns_rtl):
+            x_c = 36 + idx_c * cw + 5
+            p_ops.append(f"BT /F1 8.5 Tf 0.059 0.090 0.165 rg {x_c:.1f} {cur_y} Td ({_safe_ascii(r_map.get(c_lbl, '--'))}) Tj ET")
+        cur_y -= 20
+
+    s_bytes = nl.join(p_ops).encode("latin-1", "replace")
+    objs_map: Dict[int, bytes] = {
+        1: ("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj" + nl).encode("ascii"),
+        2: ("2 0 obj << /Type /Pages /Kids [5 0 R] /Count 1 >> endobj" + nl).encode("ascii"),
+        3: ("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj" + nl).encode("ascii"),
+        4: ("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj" + nl).encode("ascii"),
+        5: ("5 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >> endobj" + nl).encode("ascii"),
+        6: ("6 0 obj << /Length " + str(len(s_bytes)) + " >> stream" + nl).encode("ascii") + s_bytes + (nl + "endstream endobj" + nl).encode("ascii"),
+    }
+    out_buf = io.BytesIO()
+    out_buf.write(("%PDF-1.4" + nl).encode("ascii"))
+    offsets: Dict[int, int] = {}
+    for oid in range(1, 7):
+        offsets[oid] = out_buf.tell()
+        out_buf.write(objs_map[oid])
+    xref_pos = out_buf.tell()
+    out_buf.write(("xref" + nl + "0 7" + nl).encode("ascii"))
+    out_buf.write(("0000000000 65535 f " + nl).encode("ascii"))
+    for oid in range(1, 7):
+        out_buf.write((f"{offsets[oid]:010d} 00000 n " + nl).encode("ascii"))
+    out_buf.write(("trailer << /Size 7 /Root 1 0 R >>" + nl + "startxref" + nl + str(xref_pos) + nl + "%%EOF" + nl).encode("ascii"))
+    return out_buf.getvalue()
+
+
+def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
+    store: List[Dict[str, Any]] = []
+    if isinstance(st.session_state.get("local_regulations_store"), list):
+        store.extend(st.session_state["local_regulations_store"])
+    try:
+        db_regs = fetch_table("regulations", order_by="created_at", desc=True, limit=500)
+        seen_keys = {str(x.get("id") or x.get("title_ar") or "") for x in store}
+        for r in db_regs:
+            k_id = str(r.get("id") or r.get("title_ar") or "")
+            if k_id and k_id not in seen_keys:
+                store.append(r)
+                seen_keys.add(k_id)
+    except Exception:
+        pass
+    return store
+
+
+def _render_reg_html_table(rows_list: List[Dict[str, Any]], cols_rtl: List[str]) -> None:
+    th_html = "".join(f"<th>{c}</th>" for c in cols_rtl)
+    body_tr: List[str] = []
+    for r in rows_list:
+        tds = []
+        for c in cols_rtl:
+            val = r.get(c)
+            disp = "—" if val is None or str(val).strip() == "" else str(val)
+            tds.append(f"<td>{disp}</td>")
+        body_tr.append(f"<tr>{''.join(tds)}</tr>")
+
+    html_out = (
+        "<style>"
+        ".reg-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:8px 0 14px 0;}"
+        ".reg-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:8px;overflow:hidden;}"
+        ".reg-tbl th{background:#dbeafe;color:#0f172a;font-weight:800 !important;font-size:14.5px !important;padding:10px 8px;border:1px solid #cbd5e1;text-align:center !important;white-space:nowrap;}"
+        ".reg-tbl td{padding:9px 8px;border:1px solid #e2e8f0;font-size:14px !important;font-weight:700;color:#0f172a;text-align:center !important;white-space:nowrap;}"
+        ".reg-tbl tbody tr:nth-child(even) td{background:#f8fafc;}"
+        "</style>"
+        f"<div class='reg-tbl-wrap'><table class='reg-tbl'><thead><tr>{th_html}</tr></thead><tbody>{''.join(body_tr)}</tbody></table></div>"
+    )
+    st.markdown(html_out, unsafe_allow_html=True)
 
 
 def render_regulations_module(
     current_user: Dict[str, Any],
     org_settings: Dict[str, Any],
 ) -> None:
-    _apply_regulations_rtl_styles()
-    st.markdown("### 📜 اللوائح")
-    org_name = str((org_settings or {}).get("org_name") or "معامل ا.د أسامة عبد المتعال منصور")
-    can_manage = _can_manage_regulations(current_user)
-    regulations = _load_regulations_safe()
+    apply_full_rtl_styles()
+    perms = get_effective_permissions(current_user)
+    user_role = (current_user.get("role") or "employee").strip().lower()
+    user_id = str(current_user.get("id") or "")
 
-    if can_manage:
-        with st.expander("➕ إضافة لائحة جديدة", expanded=True):
-            c1, c2 = st.columns([3.0, 1.5])
-            with c1:
-                reg_title = st.text_input("اسم اللائحة", placeholder="اكتب اسم اللائحة هنا", key="new_reg_title_inp")
-            with c2:
-                reg_eff_date = st.date_input("تاريخ السريان", value=date.today(), key="new_reg_dt_inp")
+    can_manage_reg = (
+        perms.get("manage_settings")
+        or perms.get("manage_payroll")
+        or user_role in ("general_manager", "hr", "chairman")
+    ) and not perms.get("is_monitor_only")
 
-            extra_cols = _get_custom_cols_state("new_reg_extra_cols")
-            col_add1, col_add2, col_add3 = st.columns([2.5, 1.2, 1.3])
-            with col_add1:
-                new_col_name = st.text_input("إضافة عمود جديد للجدول", placeholder="مثال: ملاحظات", key="new_reg_add_col_inp")
-            with col_add2:
-                st.write("")
-                st.write("")
-                if st.button("➕ إدراج عمود", key="new_reg_insert_col_btn"):
-                    cn = new_col_name.strip()
-                    if cn and cn not in BASE_REG_COLUMNS and cn not in extra_cols:
-                        st.session_state["new_reg_extra_cols"] = extra_cols + [cn]
-                        st.rerun()
-            with col_add3:
-                if extra_cols:
-                    st.write("")
-                    st.write("")
-                    if st.button("↩️ حذف آخر عمود", key="new_reg_pop_col_btn"):
-                        st.session_state["new_reg_extra_cols"] = extra_cols[:-1]
-                        st.rerun()
+    org_name = str(org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور").strip()
 
-            all_cols = list(BASE_REG_COLUMNS) + extra_cols
-            base_seed_row: Dict[str, Any] = {"مسلسل": 1, "البند": "", "المقدار": ""}
-            for ec in extra_cols:
-                base_seed_row[ec] = ""
-            seed_df = pd.DataFrame([base_seed_row])[all_cols]
+    st.markdown(
+        """
+        <style>
+            .reg-lbl-bold-center {
+                font-size: 14.5px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .reg-sec-bold-center {
+                font-size: 16.5px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 14px 0 8px 0 !important;
+            }
+            .reg-saved-card-title {
+                font-size: 16px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 4px 0 6px 0 !important;
+            }
+            .reg-center-box input,
+            .reg-center-box textarea,
+            .reg-center-box [data-testid="stDateInput"] input {
+                text-align: center !important;
+                font-weight: 700 !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
-            st.caption("الجدول: مسلسل — البند — المقدار (مع إمكانية إضافة صفوف أو أعمدة إضافية):")
-            edited_new_df = st.data_editor(
-                seed_df,
-                use_container_width=True,
-                hide_index=True,
-                num_rows="dynamic",
-                key=f"new_reg_items_editor_{len(all_cols)}",
-            )
+    if "reg_cols_list" not in st.session_state:
+        st.session_state["reg_cols_list"] = ["مسلسل", "البند", "المقدار"]
+    if "reg_draft_rows" not in st.session_state:
+        st.session_state["reg_draft_rows"] = [
+            {"مسلسل": "1", "البند": "", "المقدار": ""},
+        ]
+    if "reg_editing_index" not in st.session_state:
+        st.session_state["reg_editing_index"] = None
 
-            if st.button("💾 حفظ اللائحة", type="primary", key="save_new_reg_btn"):
-                clean_rows = _clean_editable_rows(edited_new_df)
-                if not reg_title.strip():
-                    st.error("يرجى إدخال اسم اللائحة.")
-                elif not clean_rows:
-                    st.error("يرجى إدخال بند واحد على الأقل في الجدول.")
-                else:
-                    _save_regulation_record(
-                        title=reg_title,
-                        items_rows=clean_rows,
-                        effective_dt=reg_eff_date,
-                        current_user=current_user,
-                    )
-                    st.session_state["new_reg_extra_cols"] = []
-                    st.success("✅ تم حفظ اللائحة بنجاح.")
-                    st.rerun()
+    saved_regs = _load_saved_regulations_safe()
+
+    if not can_manage_reg:
+        st.markdown('<div class="reg-sec-bold-center">اللوائح المعتمدة</div>', unsafe_allow_html=True)
+        if not saved_regs:
+            st.info("لا توجد لوائح معتمدة متاحة للتحميل حالياً.")
+            return
+
+        for idx_r, reg_item in enumerate(saved_regs):
+            r_title = str(reg_item.get("title_ar") or f"لائحة #{idx_r + 1}").strip()
+            r_eff_d = parse_date_safe(reg_item.get("effective_date"))
+            r_eff_str = r_eff_d.strftime("%d/%m/%Y") if r_eff_d else str(reg_item.get("effective_date") or "—")
+            r_cols = list(reg_item.get("columns_rtl") or ["مسلسل", "البند", "المقدار"])
+            r_rows = list(reg_item.get("rows_data") or [])
+
+            with st.container(border=True):
+                st.markdown(f'<div class="reg-saved-card-title">{r_title}</div>', unsafe_allow_html=True)
+                st.caption(f"تاريخ السريان: {r_eff_str}")
+                if r_rows:
+                    _render_reg_html_table(r_rows, r_cols)
+                pdf_b = build_regulation_pdf_bytes(org_name, r_title, r_eff_str, r_cols, r_rows)
+                if pdf_b:
+                    _, d_mid, _ = st.columns([1.5, 2.0, 1.5])
+                    with d_mid:
+                        st.download_button(
+                            "📥 داونلود (PDF)",
+                            data=pdf_b,
+                            file_name=f"regulation_{idx_r + 1}.pdf",
+                            mime="application/pdf",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"emp_dl_reg_pdf_{idx_r}",
+                        )
+        return
+
+    st.markdown('<div class="reg-center-box">', unsafe_allow_html=True)
+
+    top_c1, top_c2 = st.columns([2.4, 1.2])
+    with top_c1:
+        st.markdown('<div class="reg-lbl-bold-center">اسم اللائحة</div>', unsafe_allow_html=True)
+        reg_title_val = st.text_input(
+            "اسم اللائحة",
+            key="reg_main_title_inp",
+            placeholder="اكتب اسم اللائحة هنا",
+            label_visibility="collapsed",
+        )
+    with top_c2:
+        st.markdown('<div class="reg-lbl-bold-center">تاريخ السريان</div>', unsafe_allow_html=True)
+        reg_eff_dt = st.date_input(
+            "تاريخ السريان",
+            value=date.today(),
+            key="reg_main_eff_date_inp",
+            label_visibility="collapsed",
+        )
 
     st.divider()
-    st.markdown("#### 📚 اللوائح المتاحة")
 
-    if not regulations:
-        st.info("لا توجد لوائح مضافة حتى الآن.")
-        return
+    col_mod_left, col_add_right = st.columns([1.3, 1.3])
+    cur_cols: List[str] = list(st.session_state["reg_cols_list"])
 
-    search_q = st.text_input("بحث باسم اللائحة", placeholder="اكتب اسم اللائحة للبحث...", key="reg_search_inp").strip().lower()
-    filtered_regs = [
-        r for r in regulations
-        if not search_q or search_q in str(r.get("title") or "").lower()
-    ]
-
-    if not filtered_regs:
-        st.info("لا توجد لوائح مطابقة للبحث.")
-        return
-
-    for idx_r, reg in enumerate(filtered_regs):
-        r_title = str(reg.get("title") or "لائحة بدون عنوان")
-        r_eff = str(reg.get("effective_date") or "")[:10]
-        raw_items = reg.get("items") or []
-        detected_extras: List[str] = []
-        if isinstance(raw_items, list):
-            for it in raw_items:
-                if isinstance(it, dict):
-                    for k in it.keys():
-                        ks = str(k).strip()
-                        if ks and ks not in BASE_REG_COLUMNS and ks not in detected_extras:
-                            detected_extras.append(ks)
-
-        items_rows = _normalize_items_table(
-            raw_items,
-            fallback_content=str(reg.get("content") or ""),
-            extra_cols=detected_extras,
-        )
-        ordered_view_cols = list(BASE_REG_COLUMNS) + detected_extras
-        ordered_rows = [
-            {c: row_d.get(c, "") for c in ordered_view_cols}
-            for row_d in items_rows
-        ]
-
-        with st.container(border=True):
-            top_c1, top_c2 = st.columns([3.5, 1.5])
-            top_c1.markdown(f"#### 📌 {r_title}")
-            top_c2.caption(f"تاريخ السريان: `{r_eff or '—'}`")
-
-            st.dataframe(ordered_rows, use_container_width=True, hide_index=True)
-
-            xl_bytes = _build_regulation_excel_bytes(reg, org_name, ordered_rows)
-            safe_fname = "".join(ch for ch in r_title if ch.isalnum() or ch in (" ", "_", "-")).strip().replace(" ", "_") or "regulation"
-
-            act_cols = st.columns([1.8, 1.2, 6.0])
-            with act_cols[0]:
-                st.download_button(
-                    "📥 تحميل اللائحة Excel",
-                    data=xl_bytes,
-                    file_name=f"{safe_fname}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key=f"dl_reg_xl_{reg.get('id') or idx_r}_{idx_r}",
-                    type="primary",
+    with col_mod_left:
+        st.markdown('<div class="reg-lbl-bold-center">تعديل أسماء الأعمدة</div>', unsafe_allow_html=True)
+        if cur_cols:
+            sel_col_idx = st.selectbox(
+                "اختر العمود لتعديل اسمه",
+                list(range(len(cur_cols))),
+                format_func=lambda i: cur_cols[i],
+                key="reg_rename_col_picker",
+                label_visibility="collapsed",
+            )
+            ren_c1, ren_c2 = st.columns([2.2, 1.0])
+            with ren_c1:
+                renamed_val = st.text_input(
+                    "الاسم الجديد للعمود",
+                    value=cur_cols[sel_col_idx],
+                    key=f"reg_rename_col_txt_{sel_col_idx}",
+                    label_visibility="collapsed",
                 )
-
-            if can_manage and reg.get("id") is not None:
-                with act_cols[1]:
-                    if st.button("🗑️ حذف", key=f"del_reg_{reg.get('id') or idx_r}_{idx_r}"):
-                        _delete_regulation_record(reg.get("id"), r_title, current_user)
+            with ren_c2:
+                if st.button("تحديث الاسم", key="reg_apply_rename_col_btn", use_container_width=True):
+                    clean_ren = renamed_val.strip()
+                    if clean_ren:
+                        old_name = cur_cols[sel_col_idx]
+                        cur_cols[sel_col_idx] = clean_ren
+                        st.session_state["reg_cols_list"] = cur_cols
+                        upd_rows = []
+                        for r_item in st.session_state["reg_draft_rows"]:
+                            nr = dict(r_item)
+                            if old_name in nr and old_name != clean_ren:
+                                nr[clean_ren] = nr.pop(old_name)
+                            upd_rows.append(nr)
+                        st.session_state["reg_draft_rows"] = upd_rows
                         st.rerun()
 
-                with st.expander("✏️ تعديل اللائحة وبنودها", expanded=False):
-                    u_title = st.text_input("اسم اللائحة", value=r_title, key=f"u_reg_t_{idx_r}")
-                    u_eff = st.date_input(
-                        "تاريخ السريان",
-                        value=parse_date_safe(reg.get("effective_date")) or date.today(),
-                        key=f"u_reg_d_{idx_r}",
-                    )
-                    u_edited_df = st.data_editor(
-                        pd.DataFrame(ordered_rows),
-                        use_container_width=True,
-                        hide_index=True,
-                        num_rows="dynamic",
-                        key=f"u_reg_items_ed_{idx_r}",
-                    )
-                    if st.button("💾 حفظ التعديل", type="primary", key=f"save_u_reg_{idx_r}"):
-                        u_clean_rows = _clean_editable_rows(u_edited_df)
-                        if u_title.strip() and u_clean_rows:
-                            _update_regulation_record(
-                                reg_id=reg.get("id"),
-                                title=u_title,
-                                items_rows=u_clean_rows,
-                                effective_dt=u_eff,
-                                current_user=current_user,
-                            )
-                            st.success("✅ تم تحديث اللائحة.")
-                            st.rerun()
-                        else:
-                            st.error("يرجى إدخال اسم اللائحة وبند واحد على الأقل.")
+    with col_add_right:
+        st.markdown('<div class="reg-lbl-bold-center">إضافة عمود جديد للجدول</div>', unsafe_allow_html=True)
+        add_c1, add_c2 = st.columns([2.2, 1.1])
+        with add_c1:
+            new_col_name = st.text_input(
+                "إضافة عمود جديد للجدول",
+                key="reg_new_col_name_inp",
+                placeholder="مثال: ملاحظات",
+                label_visibility="collapsed",
+            )
+        with add_c2:
+            if st.button("+ إدراج عمود", key="reg_insert_col_btn", use_container_width=True):
+                clean_new_c = new_col_name.strip()
+                if clean_new_c and clean_new_c not in cur_cols:
+                    cur_cols.append(clean_new_c)
+                    st.session_state["reg_cols_list"] = cur_cols
+                    for r_item in st.session_state["reg_draft_rows"]:
+                        r_item.setdefault(clean_new_c, "")
+                    st.rerun()
+
+    st.markdown('<div class="reg-sec-bold-center">الجدول</div>', unsafe_allow_html=True)
+    active_cols: List[str] = list(st.session_state["reg_cols_list"])
+
+    th_cells = "".join(
+        f"<th style='background:#dbeafe; color:#0f172a; font-weight:800; font-size:14.5px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;'>{c}</th>"
+        for c in active_cols
+    )
+    body_tr_html: List[str] = []
+    for r_idx, r_dict in enumerate(st.session_state["reg_draft_rows"]):
+        bg_c = "#ffffff" if r_idx % 2 == 0 else "#f8fafc"
+        tds_list: List[str] = []
+        for c_name in active_cols:
+            val_txt = str(r_dict.get(c_name) or ("—" if c_name != "مسلسل" else str(r_idx + 1)))
+            tds_list.append(
+                f"<td style='background:{bg_c}; color:#0f172a; font-weight:800; font-size:14px; padding:9px 8px; border:1px solid #e2e8f0; text-align:center; white-space:nowrap;'>{val_txt}</td>"
+            )
+        body_tr_html.append(f"<tr>{''.join(tds_list)}</tr>")
+
+    st.markdown(
+        f"<div style='width:100%; overflow-x:auto; direction:rtl; margin:6px 0 12px 0;'>"
+        f"<table style='width:100%; border-collapse:collapse; direction:rtl; font-family:Cairo,sans-serif; background:#ffffff; border-radius:8px; overflow:hidden;'>"
+        f"<thead><tr>{th_cells}</tr></thead>"
+        f"<tbody>{''.join(body_tr_html)}</tbody>"
+        f"</table>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<div class="reg-lbl-bold-center">إضافة بند جديد إلى الجدول</div>', unsafe_allow_html=True)
+    with st.form("reg_add_item_row_form", clear_on_submit=True):
+        item_cols_ui = st.columns(max(2, len(active_cols)))
+        entered_vals: Dict[str, str] = {}
+        next_serial = str(len(st.session_state["reg_draft_rows"]) + 1)
+
+        for idx_ac, c_nm in enumerate(active_cols):
+            with item_cols_ui[idx_ac % len(item_cols_ui)]:
+                st.markdown(f'<div class="reg-lbl-bold-center">{c_nm}</div>', unsafe_allow_html=True)
+                def_v = next_serial if c_nm == "مسلسل" else ""
+                entered_vals[c_nm] = st.text_input(
+                    c_nm,
+                    value=def_v,
+                    key=f"reg_row_inp_{c_nm}",
+                    label_visibility="collapsed",
+                )
+
+        _, mid_add_row_col, _ = st.columns([1.5, 2.0, 1.5])
+        with mid_add_row_col:
+            add_row_clicked = st.form_submit_button("➕ إضافة بند للجدول", use_container_width=True)
+
+        if add_row_clicked:
+            new_row_obj: Dict[str, Any] = {}
+            for c_nm in active_cols:
+                v_clean = str(entered_vals.get(c_nm) or "").strip()
+                if c_nm == "مسلسل" and not v_clean:
+                    v_clean = next_serial
+                new_row_obj[c_nm] = v_clean
+            st.session_state["reg_draft_rows"].append(new_row_obj)
+            st.rerun()
+
+    _, mid_save_col, _ = st.columns([1.5, 2.0, 1.5])
+    with mid_save_col:
+        save_reg_clicked = st.button("💾 حفظ اللائحة", type="primary", key="reg_save_main_btn", use_container_width=True)
+
+    if save_reg_clicked:
+        clean_title = str(reg_title_val or "").strip()
+        if not clean_title:
+            st.error("❌ يرجى كتابة اسم اللائحة أولاً.")
+        else:
+            populated_rows = [
+                r for r in st.session_state["reg_draft_rows"]
+                if any(str(r.get(c) or "").strip() for c in active_cols if c != "مسلسل")
+            ]
+            for r_i, r_o in enumerate(populated_rows, start=1):
+                if "مسلسل" in active_cols and not str(r_o.get("مسلسل") or "").strip():
+                    r_o["مسلسل"] = str(r_i)
+
+            new_reg_record: Dict[str, Any] = {
+                "title_ar": clean_title,
+                "effective_date": reg_eff_dt.isoformat(),
+                "columns_rtl": list(active_cols),
+                "rows_data": populated_rows,
+                "created_by": user_id,
+            }
+
+            if "local_regulations_store" not in st.session_state or not isinstance(st.session_state["local_regulations_store"], list):
+                st.session_state["local_regulations_store"] = []
+
+            edit_idx = st.session_state.get("reg_editing_index")
+            if edit_idx is not None and 0 <= int(edit_idx) < len(st.session_state["local_regulations_store"]):
+                st.session_state["local_regulations_store"][int(edit_idx)] = new_reg_record
+                st.session_state["reg_editing_index"] = None
+            else:
+                st.session_state["local_regulations_store"].insert(0, new_reg_record)
+
+            try:
+                insert_record("regulations", {
+                    "title_ar": clean_title,
+                    "category_ar": "لائحة المعمل",
+                    "effective_date": reg_eff_dt.isoformat(),
+                    "summary_ar": f"columns:{'|'.join(active_cols)}",
+                    "content_ar": str(populated_rows),
+                    "active": True,
+                    "created_by": user_id,
+                })
+            except Exception:
+                pass
+
+            write_audit_log(
+                "regulations",
+                "save_regulation",
+                "حفظ",
+                f"حفظ لائحة ({clean_title}) بتاريخ سريان {reg_eff_dt.isoformat()}",
+                by_name=current_user.get("name_ar", ""),
+                by_user_id=user_id,
+            )
+
+            st.session_state["reg_draft_rows"] = [{"مسلسل": "1", "البند": "", "المقدار": ""}]
+            st.session_state["reg_cols_list"] = ["مسلسل", "البند", "المقدار"]
+            st.success(f"✅ تم حفظ اللائحة ({clean_title}).")
+            st.rerun()
+
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    st.divider()
+    st.markdown('<div class="reg-sec-bold-center">اللوائح المحفوظة</div>', unsafe_allow_html=True)
+    all_saved_now = _load_saved_regulations_safe()
+
+    if not all_saved_now:
+        st.info("لم يتم حفظ أي لوائح بعد.")
+    else:
+        for idx_s, reg_rec in enumerate(all_saved_now):
+            r_title_s = str(reg_rec.get("title_ar") or f"لائحة #{idx_s + 1}").strip()
+            r_dt_obj = parse_date_safe(reg_rec.get("effective_date"))
+            r_dt_txt = r_dt_obj.strftime("%d/%m/%Y") if r_dt_obj else str(reg_rec.get("effective_date") or "—")
+            r_cols_s = list(reg_rec.get("columns_rtl") or ["مسلسل", "البند", "المقدار"])
+            r_rows_s = list(reg_rec.get("rows_data") or [])
+
+            with st.container(border=True):
+                st.markdown(f'<div class="reg-saved-card-title">{r_title_s}</div>', unsafe_allow_html=True)
+                st.caption(f"تاريخ السريان: {r_dt_txt}")
+                if r_rows_s:
+                    _render_reg_html_table(r_rows_s, r_cols_s)
+
+                pdf_bytes_s = build_regulation_pdf_bytes(org_name, r_title_s, r_dt_txt, r_cols_s, r_rows_s)
+                act_c1, act_c2 = st.columns(2)
+                with act_c1:
+                    if st.button("✏️ إيديت", key=f"reg_edit_btn_{idx_s}", use_container_width=True):
+                        st.session_state["reg_cols_list"] = list(r_cols_s)
+                        st.session_state["reg_draft_rows"] = [dict(x) for x in r_rows_s] if r_rows_s else [
+                            {c: ("1" if c == "مسلسل" else "") for c in r_cols_s}
+                        ]
+                        st.session_state["reg_main_title_inp"] = r_title_s
+                        if r_dt_obj:
+                            st.session_state["reg_main_eff_date_inp"] = r_dt_obj
+                        if isinstance(st.session_state.get("local_regulations_store"), list) and idx_s < len(st.session_state["local_regulations_store"]):
+                            st.session_state["reg_editing_index"] = idx_s
+                        st.rerun()
+                with act_c2:
+                    if pdf_bytes_s:
+                        st.download_button(
+                            "📥 داونلود",
+                            data=pdf_bytes_s,
+                            file_name=f"regulation_{idx_s + 1}.pdf",
+                            mime="application/pdf",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"reg_dl_pdf_btn_{idx_s}",
+                        )
