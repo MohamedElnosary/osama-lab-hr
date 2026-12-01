@@ -1,15 +1,32 @@
 from datetime import date, datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import json
 import os
 import streamlit as st
 
 from db import fetch_table, insert_record, update_record, write_audit_log
 from kpi_module import apply_full_rtl_styles, get_effective_org_state, save_org_settings_patch
-from rules_engine import get_effective_permissions, parse_date_safe
+from payroll_engine import calculate_penalty_or_reward_amount, get_payroll_cycle_key_for_date
+from rules_engine import get_effective_permissions, parse_date_safe, round_half_up_2
 
 _SHARED_COMPLAINTS_FILE = "/tmp/osama_lab_complaints_shared.json"
 _SEEN_COMPLAINTS_NOTIF_FILE = "/tmp/osama_lab_seen_complaints_notifs.json"
+
+DAY_SCALE_OPTIONS: List[float] = [
+    0.25, 0.5,
+    1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0,
+    5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0,
+]
+
+
+def _format_day_scale(val: float) -> str:
+    if abs(val - 0.25) < 1e-6:
+        return "ربع يوم (0.25)"
+    if abs(val - 0.5) < 1e-6:
+        return "نصف يوم (0.5)"
+    if float(val).is_integer():
+        return f"{int(val)} يوم"
+    return f"{val:g} يوم"
 
 
 def _emp_ids_set(emp: Dict[str, Any]) -> set:
@@ -97,6 +114,94 @@ def _load_all_complaints_safe() -> List[Dict[str, Any]]:
     return merged
 
 
+def _resolve_final_decision(cmp_item: Dict[str, Any]) -> Tuple[str, float, str]:
+    """حساب القرار النهائي: متوسط أيام النوع المتفق عليه، أو رأي الأعلى في حال الخلاف."""
+    opinions: List[Dict[str, Any]] = []
+    for role_key, role_ar in [
+        ("senior_decision", "السينيور"),
+        ("manager_decision", "المدير المباشر"),
+        ("gm_decision", "المدير العام"),
+        ("chairman_decision", "رئيس مجلس الإدارة"),
+    ]:
+        dec = cmp_item.get(role_key)
+        if isinstance(dec, dict) and dec.get("decision_type"):
+            opinions.append({
+                "role_ar": role_ar,
+                "type": str(dec.get("decision_type") or "").strip(),
+                "days": float(dec.get("days") or 0.0),
+            })
+
+    if not opinions:
+        return "لفت نظر", 0.0, "لفت نظر"
+
+    distinct_types = {op["type"] for op in opinions}
+    if len(distinct_types) == 1:
+        only_type = next(iter(distinct_types))
+        if only_type in ("جزاء", "مكافأة"):
+            avg_days = round_half_up_2(sum(op["days"] for op in opinions) / len(opinions))
+            return only_type, avg_days, f"{only_type} — متوسط ({_format_day_scale(avg_days)})"
+        return "لفت نظر", 0.0, "لفت نظر"
+
+    # خلاف بين الآراء: نختار الأعلى (الأولوية: جزاء ثم مكافأة ثم لفت نظر، وبأعلى قيمة أيام)
+    tier_rank = {"جزاء": 3, "مكافأة": 2, "لفت نظر": 1}
+    best_op = max(opinions, key=lambda o: (tier_rank.get(o["type"], 0), o["days"]))
+    if best_op["type"] in ("جزاء", "مكافأة"):
+        d_val = round_half_up_2(best_op["days"])
+        return best_op["type"], d_val, f"{best_op['type']} ({_format_day_scale(d_val)}) — رأي الأعلى عند الخلاف"
+    return "لفت نظر", 0.0, "لفت نظر — رأي الأعلى عند الخلاف"
+
+
+def _push_decision_to_payroll_if_needed(
+    cmp_item: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+    penalties_rewards: Optional[List[Dict[str, Any]]],
+    actor_user_id: str,
+) -> None:
+    if cmp_item.get("pushed_to_payroll"):
+        return
+    f_type = str(cmp_item.get("final_decision_type") or "").strip()
+    f_days = float(cmp_item.get("final_decision_days") or 0.0)
+    if f_type not in ("جزاء", "مكافأة") or f_days <= 0:
+        return
+
+    target_emp_id = str(cmp_item.get("target_employee_id") or "").strip()
+    if not target_emp_id:
+        return
+
+    emp_obj = next(
+        (e for e in employees if target_emp_id in _emp_ids_set(e)),
+        None,
+    )
+    if not emp_obj:
+        return
+
+    entry_type_code = "penalty" if f_type == "جزاء" else "reward"
+    base_sal = float(emp_obj.get("base_salary") or 0.0)
+    calc_amt = calculate_penalty_or_reward_amount(base_sal, "days", f_days)
+    cmp_dt = parse_date_safe(cmp_item.get("complaint_date")) or date.today()
+    pay_ym = get_payroll_cycle_key_for_date(cmp_dt)
+    reason_txt = f"قرار شكوى ({cmp_item.get('title_ar') or ''}): {cmp_item.get('final_decision_summary') or f_type}"
+
+    try:
+        insert_record("penalties_rewards", {
+            "employee_id": emp_obj["id"],
+            "entry_type": entry_type_code,
+            "calc_mode": "days",
+            "issue_date": date.today().isoformat(),
+            "payroll_month": pay_ym,
+            "value": float(f_days),
+            "calculated_amount": calc_amt,
+            "title": reason_txt[:120],
+            "reason": reason_txt,
+            "status": "approved",
+            "approved_by_gm": actor_user_id or None,
+            "created_by": actor_user_id or None,
+        })
+        cmp_item["pushed_to_payroll"] = True
+    except Exception:
+        pass
+
+
 def _filter_visible_complaints_for_user(
     current_user: Dict[str, Any],
     all_complaints: List[Dict[str, Any]],
@@ -110,16 +215,46 @@ def _filter_visible_complaints_for_user(
     for c in all_complaints:
         target_id = str(c.get("target_employee_id") or "").strip()
         creator_id = str(c.get("created_by") or "").strip()
-        if target_id in my_ids or creator_id in my_ids:
+        senior_id = str(c.get("senior_id") or "").strip()
+        mgr_id = str(c.get("direct_manager_id") or "").strip()
+        if (
+            target_id in my_ids
+            or creator_id in my_ids
+            or (senior_id and senior_id in my_ids)
+            or (mgr_id and mgr_id in my_ids)
+        ):
             visible.append(c)
     return visible
+
+
+def _can_user_act_on_complaint(current_user: Dict[str, Any], cmp_item: Dict[str, Any]) -> Tuple[bool, str]:
+    user_role = str(current_user.get("role") or "employee").strip().lower()
+    my_ids = _emp_ids_set(current_user)
+    target_id = str(cmp_item.get("target_employee_id") or "").strip()
+    senior_id = str(cmp_item.get("senior_id") or "").strip()
+    mgr_id = str(cmp_item.get("direct_manager_id") or "").strip()
+    stage = str(cmp_item.get("workflow_stage") or "pending_employee").strip()
+
+    if user_role in ("general_manager", "chairman"):
+        return True, user_role
+    if user_role == "manager":
+        if not mgr_id or mgr_id in my_ids:
+            return True, "manager"
+    if user_role == "senior":
+        if not senior_id or senior_id in my_ids:
+            return True, "senior"
+    if target_id and target_id in my_ids and stage == "pending_employee":
+        return True, "employee"
+    if target_id and target_id in my_ids and user_role == "employee":
+        return True, "employee"
+    return False, ""
 
 
 def _build_complaint_notif_key(cmp_item: Dict[str, Any]) -> str:
     return (
         f"cmp_{str(cmp_item.get('_cmp_uid') or cmp_item.get('id') or '')}_"
-        f"{str(cmp_item.get('status') or 'new').strip().lower()}_"
-        f"{str(cmp_item.get('gm_reply') or '').strip()}"
+        f"{str(cmp_item.get('status') or '').strip()}_"
+        f"{str(cmp_item.get('final_decision_summary') or cmp_item.get('employee_reply') or '').strip()}"
     )
 
 
@@ -163,15 +298,19 @@ def _collect_user_complaint_notif_keys(
     visible = _filter_visible_complaints_for_user(current_user, all_complaints)
     keys: List[str] = []
     for c in visible:
-        creator_id = str(c.get("created_by") or "").strip()
         target_id = str(c.get("target_employee_id") or "").strip()
-        has_reply = bool(str(c.get("gm_reply") or "").strip())
-        if user_role in ("general_manager", "hr", "chairman", "vice_chairman"):
-            if creator_id not in my_ids:
-                keys.append(_build_complaint_notif_key(c))
-        else:
-            if (target_id in my_ids and creator_id not in my_ids) or (creator_id in my_ids and has_reply):
-                keys.append(_build_complaint_notif_key(c))
+        senior_id = str(c.get("senior_id") or "").strip()
+        mgr_id = str(c.get("direct_manager_id") or "").strip()
+        stage = str(c.get("workflow_stage") or "pending_employee").strip()
+
+        if target_id in my_ids:
+            keys.append(_build_complaint_notif_key(c))
+        elif user_role == "senior" and (not senior_id or senior_id in my_ids) and stage in ("pending_senior", "pending_employee"):
+            keys.append(_build_complaint_notif_key(c))
+        elif user_role == "manager" and (not mgr_id or mgr_id in my_ids) and stage in ("pending_manager", "pending_senior", "pending_employee"):
+            keys.append(_build_complaint_notif_key(c))
+        elif user_role in ("general_manager", "chairman") and stage in ("pending_gm_chairman", "pending_manager", "pending_senior", "pending_employee"):
+            keys.append(_build_complaint_notif_key(c))
     return keys
 
 
@@ -194,7 +333,7 @@ def get_complaints_notifications_count(
     current_user: Dict[str, Any],
     employees: Optional[List[Dict[str, Any]]] = None,
 ) -> int:
-    """حساب عدد إشعارات الشكاوى غير المقروءة للمستخدم الحالي."""
+    """حساب عدد إشعارات الشكاوى والاقتراحات غير المقروءة للمستخدم الحالي."""
     uid = str(current_user.get("id") or "").strip()
     if not uid:
         return 0
@@ -231,10 +370,10 @@ def _render_complaints_table(rows: List[Dict[str, Any]], cols_rtl: List[str]) ->
 def render_complaints_module(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
+    penalties_rewards: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
     all_complaints = _load_all_complaints_safe()
-    # تصفير عدّاد إشعارات الشكاوى تلقائياً بمجرد فتح شاشة الشكاوى
     mark_complaints_notifications_seen(current_user, all_complaints)
 
     perms = get_effective_permissions(current_user)
@@ -246,8 +385,6 @@ def render_complaints_module(
         user_role in ("general_manager", "hr", "manager", "senior")
         or bool(raw_p.get("create_complaints"))
     ) and not perms.get("is_monitor_only")
-
-    can_manage_all_cmp = user_role in ("general_manager", "hr", "chairman", "vice_chairman")
 
     st.markdown(
         """
@@ -275,9 +412,11 @@ def render_complaints_module(
         unsafe_allow_html=True,
     )
 
-    tab_defs = [("list", "📋 سجل الشكاوى")]
+    tab_defs: List[Tuple[str, str]] = []
     if not perms.get("is_monitor_only"):
-        tab_defs.insert(0, ("create", "➕ تسجيل شكوى جديدة"))
+        tab_defs.append(("create", "➕ تسجيل شكوى جديدة"))
+    tab_defs.append(("reply", "✍️ الرد على الشكاوى"))
+    tab_defs.append(("list", "📋 سجل الشكاوى"))
 
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get("cmp_active_sub_tab") not in valid_keys:
@@ -304,7 +443,7 @@ def render_complaints_module(
 
     if active_tab == "create" and not perms.get("is_monitor_only"):
         st.markdown('<div class="cmp-sec-title">تسجيل شكوى جديدة</div>', unsafe_allow_html=True)
-        cmp_types = ["شكوى إدارية / داخلية"]
+        cmp_types = ["اقتراح / شكوى داخلية"]
         if can_add_patient_cmp:
             cmp_types.insert(0, "شكوى مريض")
 
@@ -314,17 +453,17 @@ def render_complaints_module(
                 st.markdown('<div class="cmp-lbl-center">نوع الشكوى</div>', unsafe_allow_html=True)
                 cmp_kind = st.selectbox("نوع الشكوى", cmp_types, label_visibility="collapsed")
             with c2:
-                st.markdown('<div class="cmp-lbl-center">الموظف المعني (إن وجد)</div>', unsafe_allow_html=True)
+                st.markdown('<div class="cmp-lbl-center">الموظف المعني</div>', unsafe_allow_html=True)
                 target_lbl = st.selectbox("الموظف المعني", list(emp_choices.keys()), label_visibility="collapsed")
             with c3:
                 st.markdown('<div class="cmp-lbl-center">التاريخ</div>', unsafe_allow_html=True)
                 cmp_dt = st.date_input("التاريخ", value=date.today(), label_visibility="collapsed")
 
             st.markdown('<div class="cmp-lbl-center">عنوان الشكوى</div>', unsafe_allow_html=True)
-            cmp_title = st.text_input("عنوان الشكوى", placeholder="اكتب عنواناً مختصراً للشكوى", label_visibility="collapsed")
+            cmp_title = st.text_input("عنوان الشكوى", placeholder="اكتب عنواناً مختصراً للشكوى أو الاقتراح", label_visibility="collapsed")
 
             st.markdown('<div class="cmp-lbl-center">تفاصيل الشكوى</div>', unsafe_allow_html=True)
-            cmp_details = st.text_area("تفاصيل الشكوى", placeholder="اكتب تفاصيل الشكوى كاملة هنا...", label_visibility="collapsed")
+            cmp_details = st.text_area("تفاصيل الشكوى", placeholder="اكتب التفاصيل كاملة هنا...", label_visibility="collapsed")
 
             _, mid_btn, _ = st.columns([1.4, 2.2, 1.4])
             with mid_btn:
@@ -334,11 +473,27 @@ def render_complaints_module(
                 clean_t = str(cmp_title or "").strip()
                 clean_d = str(cmp_details or "").strip()
                 if not clean_t or not clean_d:
-                    st.error("❌ يرجى كتابة عنوان الشكوى وتفاصيلها.")
+                    st.error("❌ يرجى كتابة العنوان والتفاصيل.")
                 else:
                     target_emp_obj = emp_choices.get(target_lbl)
                     target_id = str(target_emp_obj.get("id") or "") if target_emp_obj else ""
                     target_name = str(target_emp_obj.get("name_ar") or "الإدارة") if target_emp_obj else "الإدارة"
+                    t_sen_id = str((target_emp_obj or {}).get("senior_id") or "").strip()
+                    t_mgr_id = str((target_emp_obj or {}).get("direct_manager_id") or "").strip()
+
+                    if target_id:
+                        init_stage = "pending_employee"
+                        init_status_lbl = "منتقلة إلى الموظف للرد (ثم السينيور)" if t_sen_id else "منتقلة إلى الموظف للرد (ثم المدير المباشر)"
+                    elif t_sen_id:
+                        init_stage = "pending_senior"
+                        init_status_lbl = "منتقلة إلى السينيور"
+                    elif t_mgr_id:
+                        init_stage = "pending_manager"
+                        init_status_lbl = "منتقلة إلى المدير المباشر"
+                    else:
+                        init_stage = "pending_gm_chairman"
+                        init_status_lbl = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+
                     uid_cmp = f"cmp_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}_{user_id}"
 
                     rec_obj: Dict[str, Any] = {
@@ -349,8 +504,23 @@ def render_complaints_module(
                         "complaint_date": cmp_dt.isoformat(),
                         "target_employee_id": target_id,
                         "target_employee_name": target_name,
-                        "status": "قيد المراجعة",
+                        "senior_id": t_sen_id,
+                        "direct_manager_id": t_mgr_id,
+                        "workflow_stage": init_stage,
+                        "status": init_status_lbl,
+                        "employee_reply": "",
+                        "senior_reply": "",
+                        "manager_reply": "",
                         "gm_reply": "",
+                        "chairman_reply": "",
+                        "senior_decision": None,
+                        "manager_decision": None,
+                        "gm_decision": None,
+                        "chairman_decision": None,
+                        "final_decision_type": "",
+                        "final_decision_days": 0.0,
+                        "final_decision_summary": "—",
+                        "pushed_to_payroll": False,
                         "created_by": user_id,
                         "created_by_name": str(current_user.get("name_ar") or ""),
                         "created_at": datetime.utcnow().isoformat() + "Z",
@@ -361,21 +531,6 @@ def render_complaints_module(
                     st.session_state["local_complaints_store"].insert(0, rec_obj)
                     _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
 
-                    try:
-                        insert_record("complaints", {
-                            "complaint_type": cmp_kind,
-                            "title_ar": clean_t,
-                            "details_ar": clean_d,
-                            "complaint_date": cmp_dt.isoformat(),
-                            "target_employee_id": target_id or None,
-                            "target_employee_name": target_name,
-                            "status": "قيد المراجعة",
-                            "created_by": user_id,
-                            "created_by_name": str(current_user.get("name_ar") or ""),
-                        })
-                    except Exception:
-                        pass
-
                     write_audit_log(
                         "complaints",
                         "create_complaint",
@@ -384,15 +539,180 @@ def render_complaints_module(
                         by_name=str(current_user.get("name_ar") or ""),
                         by_user_id=user_id,
                     )
-                    st.session_state["cmp_active_sub_tab"] = "list"
-                    st.success("✅ تم تسجيل الشكوى وإرسالها بنجاح.")
+                    st.session_state["cmp_active_sub_tab"] = "reply"
+                    st.success("✅ تم تسجيل الشكوى وتوجيهها حسب المسار المعتمد.")
+                    st.rerun()
+
+    elif active_tab == "reply":
+        st.markdown('<div class="cmp-sec-title">الرد على الشكاوى واتخاذ القرار</div>', unsafe_allow_html=True)
+        visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
+        actionable_cmps = []
+        for c in visible_cmps:
+            ok_act, act_role = _can_user_act_on_complaint(current_user, c)
+            if ok_act:
+                actionable_cmps.append((c, act_role))
+
+        if not actionable_cmps:
+            st.info("لا توجد شكاوى متاحة للرد أو اتخاذ القرار حالياً.")
+            return
+
+        pick_labels = {
+            f"#{i + 1} — {c.get('title_ar')} | الموظف: {c.get('target_employee_name') or 'الإدارة'} | الحالة: {c.get('status')}": (c, r_role)
+            for i, (c, r_role) in enumerate(actionable_cmps)
+        }
+        sel_pick_lbl = st.selectbox("اختر الشكوى للرد", list(pick_labels.keys()), key="cmp_reply_pick_sel")
+        picked_c, actor_role_tag = pick_labels[sel_pick_lbl]
+
+        with st.container(border=True):
+            st.markdown(f"**العنوان:** {picked_c.get('title_ar') or '—'}")
+            st.markdown(f"**النوع:** {picked_c.get('complaint_type') or '—'} | **الموظف المعني:** {picked_c.get('target_employee_name') or 'الإدارة'}")
+            st.markdown(f"**التفاصيل:** {picked_c.get('details_ar') or '—'}")
+            if picked_c.get("employee_reply"):
+                st.info(f"💬 رد الموظف: {picked_c.get('employee_reply')}")
+            if isinstance(picked_c.get("senior_decision"), dict):
+                sd = picked_c["senior_decision"]
+                st.caption(f"قرار السينيور: {sd.get('decision_type')} ({_format_day_scale(float(sd.get('days') or 0))}) — رد: {picked_c.get('senior_reply') or '—'}")
+            if isinstance(picked_c.get("manager_decision"), dict):
+                md = picked_c["manager_decision"]
+                st.caption(f"قرار المدير المباشر: {md.get('decision_type')} ({_format_day_scale(float(md.get('days') or 0))}) — رد: {picked_c.get('manager_reply') or '—'}")
+
+            # اختيار نوع القرار خارج الفورم لكي يظهر فوراً مقياس الأيام (من ربع يوم حتى 10 أيام) عند اختيار جزاء أو مكافأة
+            if actor_role_tag in ("senior", "manager", "general_manager", "chairman"):
+                d_col_type, d_col_days = st.columns(2)
+                with d_col_type:
+                    st.markdown('<div class="cmp-lbl-center">القرار</div>', unsafe_allow_html=True)
+                    dec_type_choice = st.selectbox(
+                        "القرار",
+                        ["جزاء", "مكافأة", "لفت نظر"],
+                        key=f"cmp_dec_type_{picked_c.get('_cmp_uid')}_{actor_role_tag}",
+                        label_visibility="collapsed",
+                    )
+                with d_col_days:
+                    if dec_type_choice in ("جزاء", "مكافأة"):
+                        st.markdown('<div class="cmp-lbl-center">مقدار الجزاء / المكافأة (ربع يوم إلى 10 أيام)</div>', unsafe_allow_html=True)
+                        dec_days_val = st.selectbox(
+                            "مقدار الجزاء / المكافأة",
+                            DAY_SCALE_OPTIONS,
+                            format_func=_format_day_scale,
+                            key=f"cmp_dec_days_{picked_c.get('_cmp_uid')}_{actor_role_tag}",
+                            label_visibility="collapsed",
+                        )
+                    else:
+                        dec_days_val = 0.0
+                        st.caption("قرار لفت نظر لا يتطلب تحديد عدد أيام.")
+            else:
+                dec_type_choice = ""
+                dec_days_val = 0.0
+
+            with st.form(f"cmp_submit_reply_form_{picked_c.get('_cmp_uid')}_{actor_role_tag}"):
+                st.markdown('<div class="cmp-lbl-center">الرد</div>', unsafe_allow_html=True)
+                reply_box_val = st.text_area(
+                    "الرد",
+                    placeholder="اكتب ردك هنا...",
+                    label_visibility="collapsed",
+                )
+
+                _, sub_c_col, _ = st.columns([1.4, 2.2, 1.4])
+                with sub_c_col:
+                    sub_reply_btn = st.form_submit_button("💾 حفظ الرد وتوجيه الشكوى", type="primary", use_container_width=True)
+
+                if sub_reply_btn:
+                    clean_r = str(reply_box_val or "").strip()
+                    updated_rec = dict(picked_c)
+                    t_sen_id = str(updated_rec.get("senior_id") or "").strip()
+                    t_mgr_id = str(updated_rec.get("direct_manager_id") or "").strip()
+
+                    if actor_role_tag == "employee":
+                        updated_rec["employee_reply"] = clean_r
+                        if t_sen_id:
+                            updated_rec["workflow_stage"] = "pending_senior"
+                            updated_rec["status"] = "منتقلة إلى السينيور"
+                        elif t_mgr_id:
+                            updated_rec["workflow_stage"] = "pending_manager"
+                            updated_rec["status"] = "منتقلة إلى المدير المباشر"
+                        else:
+                            updated_rec["workflow_stage"] = "pending_gm_chairman"
+                            updated_rec["status"] = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+
+                    elif actor_role_tag == "senior":
+                        updated_rec["senior_reply"] = clean_r
+                        updated_rec["senior_decision"] = {
+                            "decision_type": dec_type_choice,
+                            "days": float(dec_days_val),
+                        }
+                        if t_mgr_id:
+                            updated_rec["workflow_stage"] = "pending_manager"
+                            updated_rec["status"] = "منتقلة إلى المدير المباشر"
+                        else:
+                            updated_rec["workflow_stage"] = "pending_gm_chairman"
+                            updated_rec["status"] = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+
+                    elif actor_role_tag == "manager":
+                        updated_rec["manager_reply"] = clean_r
+                        updated_rec["manager_decision"] = {
+                            "decision_type": dec_type_choice,
+                            "days": float(dec_days_val),
+                        }
+                        updated_rec["workflow_stage"] = "pending_gm_chairman"
+                        updated_rec["status"] = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+
+                    elif actor_role_tag in ("general_manager", "chairman"):
+                        if actor_role_tag == "general_manager":
+                            updated_rec["gm_reply"] = clean_r
+                            updated_rec["gm_decision"] = {
+                                "decision_type": dec_type_choice,
+                                "days": float(dec_days_val),
+                            }
+                        else:
+                            updated_rec["chairman_reply"] = clean_r
+                            updated_rec["chairman_decision"] = {
+                                "decision_type": dec_type_choice,
+                                "days": float(dec_days_val),
+                            }
+                        f_t, f_d, f_sum = _resolve_final_decision(updated_rec)
+                        updated_rec["final_decision_type"] = f_t
+                        updated_rec["final_decision_days"] = f_d
+                        updated_rec["final_decision_summary"] = f_sum
+                        updated_rec["workflow_stage"] = "completed"
+                        updated_rec["status"] = f"معتمدة — {f_sum}"
+                        _push_decision_to_payroll_if_needed(
+                            updated_rec,
+                            employees=employees,
+                            penalties_rewards=penalties_rewards,
+                            actor_user_id=user_id,
+                        )
+
+                    target_uid_s = str(picked_c.get("_cmp_uid") or "")
+                    merged_updated: List[Dict[str, Any]] = []
+                    replaced_flag = False
+                    for item_x in all_complaints:
+                        if str(item_x.get("_cmp_uid") or "") == target_uid_s:
+                            merged_updated.append(updated_rec)
+                            replaced_flag = True
+                        else:
+                            merged_updated.append(dict(item_x))
+                    if not replaced_flag:
+                        merged_updated.insert(0, updated_rec)
+
+                    st.session_state["local_complaints_store"] = merged_updated
+                    _write_shared_complaints(merged_updated)
+
+                    write_audit_log(
+                        "complaints",
+                        "reply_complaint",
+                        "تعديل",
+                        f"رد/قرار على شكوى ({updated_rec.get('title_ar')}) بواسطة {current_user.get('name_ar')} -> {updated_rec.get('status')}",
+                        by_name=str(current_user.get("name_ar") or ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تم حفظ الرد وتحديث حالة الشكوى بنجاح.")
                     st.rerun()
 
     else:
-        st.markdown('<div class="cmp-sec-title">سجل الشكاوى والمتابعة</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cmp-sec-title">سجل الشكاوى والاقتراحات</div>', unsafe_allow_html=True)
         visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
         if not visible_cmps:
-            st.info("لا توجد شكاوى مسجلة حالياً.")
+            st.info("لا توجد شكاوى أو اقتراحات مسجلة حالياً.")
             return
 
         tbl_rows: List[Dict[str, Any]] = []
@@ -405,56 +725,12 @@ def render_complaints_module(
                 "التاريخ": dt_disp or "—",
                 "الموظف المعني": c.get("target_employee_name") or "الإدارة",
                 "العنوان": c.get("title_ar") or "—",
-                "التفاصيل": c.get("details_ar") or "—",
-                "مقدم الشكوى": c.get("created_by_name") or "—",
-                "الحالة": c.get("status") or "قيد المراجعة",
-                "رد الإدارة": c.get("gm_reply") or "—",
+                "رد الموظف": c.get("employee_reply") or "—",
+                "حالة الشكوى": c.get("status") or "—",
+                "القرار النهائي": c.get("final_decision_summary") or "—",
             })
 
         _render_complaints_table(
             tbl_rows,
-            ["مسلسل", "النوع", "التاريخ", "الموظف المعني", "العنوان", "التفاصيل", "مقدم الشكوى", "الحالة", "رد الإدارة"],
+            ["مسلسل", "النوع", "التاريخ", "الموظف المعني", "العنوان", "رد الموظف", "حالة الشكوى", "القرار النهائي"],
         )
-
-        if can_manage_all_cmp and not perms.get("is_monitor_only"):
-            st.divider()
-            st.markdown('<div class="cmp-sec-title">الرد على شكوى وتحديث حالتها</div>', unsafe_allow_html=True)
-            cmp_pick_map = {
-                f"#{i + 1} — {c.get('title_ar')} ({c.get('target_employee_name') or 'الإدارة'})": c
-                for i, c in enumerate(visible_cmps)
-            }
-            picked_lbl = st.selectbox("اختر الشكوى", list(cmp_pick_map.keys()), key="gm_cmp_reply_sel")
-            picked_cmp = cmp_pick_map[picked_lbl]
-
-            with st.form("gm_reply_complaint_form"):
-                rc1, rc2 = st.columns([1.4, 2.6])
-                with rc1:
-                    st.markdown('<div class="cmp-lbl-center">حالة الشكوى</div>', unsafe_allow_html=True)
-                    st_opts = ["قيد المراجعة", "تم الحل", "مرفوضة / مغلقة"]
-                    cur_st = str(picked_cmp.get("status") or "قيد المراجعة")
-                    new_st = st.selectbox("حالة الشكوى", st_opts, index=st_opts.index(cur_st) if cur_st in st_opts else 0, label_visibility="collapsed")
-                with rc2:
-                    st.markdown('<div class="cmp-lbl-center">رد الإدارة / الإجراء المتخذ</div>', unsafe_allow_html=True)
-                    reply_txt = st.text_input("رد الإدارة", value=str(picked_cmp.get("gm_reply") or ""), label_visibility="collapsed")
-
-                if st.form_submit_button("💾 حفظ الرد وتحديث الحالة", type="primary"):
-                    target_uid = str(picked_cmp.get("_cmp_uid") or "")
-                    updated_all: List[Dict[str, Any]] = []
-                    for item in all_complaints:
-                        c_copy = dict(item)
-                        if str(c_copy.get("_cmp_uid") or "") == target_uid:
-                            c_copy["status"] = new_st
-                            c_copy["gm_reply"] = reply_txt.strip()
-                        updated_all.append(c_copy)
-                    st.session_state["local_complaints_store"] = updated_all
-                    _write_shared_complaints(updated_all)
-                    try:
-                        if picked_cmp.get("id"):
-                            update_record("complaints", picked_cmp["id"], {
-                                "status": new_st,
-                                "gm_reply": reply_txt.strip(),
-                            })
-                    except Exception:
-                        pass
-                    st.success("✅ تم حفظ الرد وتحديث حالة الشكوى.")
-                    st.rerun()
