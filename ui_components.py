@@ -1782,17 +1782,48 @@ def render_leaves_module(
                     if submitted:
                         _sync_leave_days_state()
                         final_days = float(st.session_state.get("calculated_leave_days", 0))
-                        ok, msg = validate_leave_request(
-                            employee=current_user,
-                            leave_type=chosen_type,
-                            start_date=start_dt,
-                            end_date=end_dt,
-                            days_requested=final_days,
-                            existing_requests=leave_requests,
-                            leave_balance=my_bal,
-                            has_attachment=uploaded_file is not None,
-                            reason_text=reason_val,
+                        t_code_low = str(chosen_type.get("code") or "").strip().lower()
+                        t_name_clean = str(chosen_type.get("name_ar") or "").strip()
+                        is_deduction_leave = (
+                            t_code_low in ("unpaid", "deduction", "salary_deduction", "without_pay", "خصم")
+                            or "بالخصم" in t_name_clean
+                            or "خصم" in t_name_clean
                         )
+                        if is_deduction_leave:
+                            if not start_dt or not end_dt or end_dt < start_dt or final_days <= 0:
+                                ok, msg = False, "تاريخ النهاية يجب أن يكون مساوياً أو بعد تاريخ البداية."
+                            else:
+                                my_emp_ids = _emp_identifiers(current_user)
+                                has_overlap = False
+                                for ex_lr in leave_requests:
+                                    ex_emp = str(ex_lr.get("employee_id") or "").strip()
+                                    ex_usr = str(ex_lr.get("employee_user_id") or "").strip()
+                                    if ex_emp not in my_emp_ids and (not ex_usr or ex_usr not in my_emp_ids):
+                                        continue
+                                    ex_st = str(ex_lr.get("status") or "").strip().lower()
+                                    if ex_st.startswith("rejected") or ex_st.startswith("cancelled"):
+                                        continue
+                                    ex_s = parse_date_safe(ex_lr.get("start_date"))
+                                    ex_e = parse_date_safe(ex_lr.get("end_date"))
+                                    if ex_s and ex_e and not (end_dt < ex_s or start_dt > ex_e):
+                                        has_overlap = True
+                                        break
+                                if has_overlap:
+                                    ok, msg = False, "يوجد تداخل مع طلب إجازة آخر لنفس الموظف في نفس الفترة."
+                                else:
+                                    ok, msg = True, "مقبول"
+                        else:
+                            ok, msg = validate_leave_request(
+                                employee=current_user,
+                                leave_type=chosen_type,
+                                start_date=start_dt,
+                                end_date=end_dt,
+                                days_requested=final_days,
+                                existing_requests=leave_requests,
+                                leave_balance=my_bal,
+                                has_attachment=uploaded_file is not None,
+                                reason_text=reason_val,
+                            )
                         if not ok:
                             st.error(f"❌ تعذر قبول الطلب: {msg}")
                         else:
