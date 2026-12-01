@@ -1,6 +1,7 @@
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 import io
+import os
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -3876,25 +3877,30 @@ def _shape_arabic_text_safe(text_val: Any) -> str:
 
 
 def _find_arabic_ttf_paths() -> Tuple[Optional[str], Optional[str]]:
-    candidates = [
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
-        ("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"),
-        ("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"),
-        ("/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
-        ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
-        ("C:/Windows/Fonts/tahoma.ttf", "C:/Windows/Fonts/tahomabd.ttf"),
-    ]
-    for reg_p, bold_p in candidates:
-        if os.path.exists(reg_p):
-            return reg_p, (bold_p if os.path.exists(bold_p) else reg_p)
-    # البحث التلقائي في /usr/share/fonts
-    for root_dir in ("/usr/share/fonts", "/usr/local/share/fonts"):
-        if os.path.exists(root_dir):
-            for dirpath, _, filenames in os.walk(root_dir):
-                for fn in filenames:
-                    if fn.lower().endswith(".ttf") and any(k in fn.lower() for k in ("dejavu", "noto", "arabic", "free", "amiri", "cairo")):
-                        full_p = os.path.join(dirpath, fn)
-                        return full_p, full_p
+    try:
+        candidates = [
+            ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+            ("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf"),
+            ("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf"),
+            ("/usr/share/fonts/truetype/freefont/FreeSans.ttf", "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf"),
+            ("C:/Windows/Fonts/arial.ttf", "C:/Windows/Fonts/arialbd.ttf"),
+            ("C:/Windows/Fonts/tahoma.ttf", "C:/Windows/Fonts/tahomabd.ttf"),
+        ]
+        for reg_p, bold_p in candidates:
+            if reg_p and os.path.exists(reg_p):
+                b_out = bold_p if (bold_p and os.path.exists(bold_p)) else reg_p
+                return reg_p, b_out
+        for root_dir in ("/usr/share/fonts", "/usr/local/share/fonts"):
+            if root_dir and os.path.exists(root_dir):
+                for dirpath, _, filenames in os.walk(root_dir):
+                    for fn in filenames:
+                        low_fn = str(fn or "").lower()
+                        if low_fn.endswith(".ttf") and any(k in low_fn for k in ("dejavu", "noto", "arabic", "free", "amiri", "cairo")):
+                            full_p = os.path.join(dirpath, fn)
+                            if os.path.exists(full_p):
+                                return full_p, full_p
+    except Exception:
+        pass
     return None, None
 
 
