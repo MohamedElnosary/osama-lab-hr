@@ -23,6 +23,28 @@ def _calc_pr_amount_safe(base_salary: float, calc_mode: str, val: float) -> floa
     if str(calc_mode or "").strip().lower() == "days":
         return round_half_up_2((b / 30.0) * v)
     return round_half_up_2(v)
+try:
+    from rules_engine import get_payroll_cycle_key_for_date as _re_get_cycle_key
+except Exception:
+    _re_get_cycle_key = None
+
+
+def _get_cycle_ym_safe(dt_val: date) -> str:
+    if callable(_re_get_cycle_key):
+        try:
+            return str(_re_get_cycle_key(dt_val))[:7]
+        except Exception:
+            pass
+    if dt_val.day >= 21:
+        mo = dt_val.month + 1
+        yr = dt_val.year
+        if mo > 12:
+            mo = 1
+            yr += 1
+        return f"{yr:04d}-{mo:02d}"
+    return f"{dt_val.year:04d}-{dt_val.month:02d}"
+
+
 from rules_engine import get_effective_permissions, parse_date_safe, round_half_up_2
 
 _SHARED_COMPLAINTS_FILE = "/tmp/osama_lab_complaints_shared.json"
@@ -195,7 +217,7 @@ def _push_decision_to_payroll_if_needed(
     base_sal = float(emp_obj.get("base_salary") or 0.0)
     calc_amt = _calc_pr_amount_safe(base_sal, "days", f_days)
     cmp_dt = parse_date_safe(cmp_item.get("complaint_date")) or date.today()
-    pay_ym = get_payroll_cycle_key_for_date(cmp_dt)
+    pay_ym = _get_cycle_ym_safe(cmp_dt)
     reason_txt = f"قرار شكوى ({cmp_item.get('title_ar') or ''}): {cmp_item.get('final_decision_summary') or f_type}"
 
     try:
