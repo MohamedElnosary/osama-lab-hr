@@ -429,7 +429,7 @@ def main() -> None:
     elif page == "اللوائح":
         render_regulations_module(current_user=current_user, org_settings=org_settings)
     elif page == "الشكاوى":
-        render_complaints_module(current_user=current_user, employees=employees, penalties_rewards=penalties_rewards)
+        render_complaints_module(current_user=current_user, employees=employees, penalties_rewards=penalties_rewards, departments=departments)
 
 
 if __name__ == "__main__":
