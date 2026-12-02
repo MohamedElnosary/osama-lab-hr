@@ -104,11 +104,24 @@ def _write_shared_complaints(items: List[Dict[str, Any]]) -> None:
         pass
 
 
-def _load_all_complaints_safe() -> List[Dict[str, Any]]:
-    merged: List[Dict[str, Any]] = []
-    seen_uids = set()
+def _stage_rank(rec: Dict[str, Any]) -> int:
+    st_code = str(rec.get("workflow_stage") or "").strip()
+    has_rep = 1 if str(rec.get("employee_reply") or "").strip() else 0
+    rank_map = {
+        "pending_employee": 0,
+        "pending_senior": 1,
+        "pending_manager": 2,
+        "pending_gm_chairman": 3,
+        "completed": 4,
+    }
+    return rank_map.get(st_code, 0) * 10 + has_rep
 
-    def _add_cmp(raw: Dict[str, Any], prefix: str, idx: int) -> None:
+
+def _load_all_complaints_safe() -> List[Dict[str, Any]]:
+    by_uid: Dict[str, Dict[str, Any]] = {}
+    order_uids: List[str] = []
+
+    def _merge_cmp(raw: Dict[str, Any], prefix: str, idx: int) -> None:
         item = dict(raw)
         uid = str(
             item.get("_cmp_uid")
@@ -116,24 +129,35 @@ def _load_all_complaints_safe() -> List[Dict[str, Any]]:
             or f"{prefix}_{idx}_{item.get('created_at', '')}_{item.get('title_ar', '')}"
         ).strip()
         item["_cmp_uid"] = uid
-        if uid in seen_uids:
-            return
-        seen_uids.add(uid)
-        merged.append(item)
+        if uid not in by_uid:
+            by_uid[uid] = item
+            order_uids.append(uid)
+        else:
+            existing = by_uid[uid]
+            if _stage_rank(item) > _stage_rank(existing):
+                merged_item = dict(existing)
+                for k_v, v_v in item.items():
+                    if v_v not in (None, "", []):
+                        merged_item[k_v] = v_v
+                by_uid[uid] = merged_item
+            else:
+                for k_v, v_v in item.items():
+                    if existing.get(k_v) in (None, "", []) and v_v not in (None, "", []):
+                        existing[k_v] = v_v
 
     if isinstance(st.session_state.get("local_complaints_store"), list):
         for i_l, c_l in enumerate(st.session_state["local_complaints_store"]):
             if isinstance(c_l, dict):
-                _add_cmp(c_l, "local", i_l)
+                _merge_cmp(c_l, "local", i_l)
 
     for i_s, c_s in enumerate(_read_shared_complaints()):
-        _add_cmp(c_s, "shared", i_s)
+        _merge_cmp(c_s, "shared", i_s)
 
     try:
         db_rows = fetch_table("complaints", order_by="created_at", desc=True, limit=1000)
         for i_d, c_d in enumerate(db_rows):
             if isinstance(c_d, dict):
-                _add_cmp(c_d, "db", i_d)
+                _merge_cmp(c_d, "db", i_d)
     except Exception:
         pass
 
@@ -145,11 +169,11 @@ def _load_all_complaints_safe() -> List[Dict[str, Any]]:
             if isinstance(saved_list, list):
                 for i_o, c_o in enumerate(saved_list):
                     if isinstance(c_o, dict):
-                        _add_cmp(c_o, "org", i_o)
+                        _merge_cmp(c_o, "org", i_o)
     except Exception:
         pass
 
-    return merged
+    return [by_uid[u] for u in order_uids if u in by_uid]
 
 
 def _resolve_final_decision(cmp_item: Dict[str, Any]) -> Tuple[str, float, str]:
@@ -838,17 +862,24 @@ def render_complaints_module(
                         t_sen_id = str(updated_rec.get("senior_id") or "").strip()
                         t_mgr_id = str(updated_rec.get("direct_manager_id") or "").strip()
 
+                        gm_and_top_ids = set()
+                        for _e_top in employees:
+                            if str(_e_top.get("role") or "").strip().lower() in ("general_manager", "chairman"):
+                                gm_and_top_ids.update(_emp_ids_set(_e_top))
+
+                        mgr_is_gm = bool(t_mgr_id and t_mgr_id in gm_and_top_ids)
+
                         if actor_role_tag == "employee":
                             updated_rec["employee_reply"] = clean_r
                             if t_sen_id:
                                 updated_rec["workflow_stage"] = "pending_senior"
                                 updated_rec["status"] = "منتقلة إلى السينيور"
-                            elif t_mgr_id:
+                            elif t_mgr_id and not mgr_is_gm:
                                 updated_rec["workflow_stage"] = "pending_manager"
                                 updated_rec["status"] = "منتقلة إلى المدير المباشر"
                             else:
                                 updated_rec["workflow_stage"] = "pending_gm_chairman"
-                                updated_rec["status"] = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+                                updated_rec["status"] = "منتقلة إلى المدير العام"
 
                         elif actor_role_tag == "senior":
                             updated_rec["senior_reply"] = clean_r
@@ -856,12 +887,12 @@ def render_complaints_module(
                                 "decision_type": dec_type_choice,
                                 "days": float(dec_days_val),
                             }
-                            if t_mgr_id:
+                            if t_mgr_id and not mgr_is_gm:
                                 updated_rec["workflow_stage"] = "pending_manager"
                                 updated_rec["status"] = "منتقلة إلى المدير المباشر"
                             else:
                                 updated_rec["workflow_stage"] = "pending_gm_chairman"
-                                updated_rec["status"] = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+                                updated_rec["status"] = "منتقلة إلى المدير العام"
 
                         elif actor_role_tag == "manager":
                             updated_rec["manager_reply"] = clean_r
