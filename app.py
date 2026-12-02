@@ -301,7 +301,7 @@ def main() -> None:
         "الموافقات": "الموافقات",
         "التقارير": "التقارير",
         "اللوائح": "لوائح المعمل",
-        "الشكاوى": f"{emp_display_name} — الشكاوى والاقتراحات",
+        "الشكاوى": "الشكاوى والاقتراحات",
     }
     center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
