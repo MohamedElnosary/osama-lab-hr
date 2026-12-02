@@ -88,6 +88,44 @@ def _read_shared_complaints() -> List[Dict[str, Any]]:
     return []
 
 
+def _persist_complaint_record_to_db(rec: Dict[str, Any]) -> None:
+    """حفظ أو تحديث الشكوى في جدول complaints بقاعدة البيانات إن أمكن."""
+    clean_payload: Dict[str, Any] = {
+        "complaint_type": str(rec.get("complaint_type") or "شكوى مريض"),
+        "complaint_scope": str(rec.get("complaint_scope") or ""),
+        "branch_name": str(rec.get("branch_name") or ""),
+        "visit_no": str(rec.get("visit_no") or ""),
+        "title_ar": str(rec.get("title_ar") or ""),
+        "details_ar": str(rec.get("details_ar") or ""),
+        "complaint_date": str(rec.get("complaint_date") or ""),
+        "target_employee_id": str(rec.get("target_employee_id") or "") or None,
+        "target_employee_name": str(rec.get("target_employee_name") or ""),
+        "senior_id": str(rec.get("senior_id") or "") or None,
+        "direct_manager_id": str(rec.get("direct_manager_id") or "") or None,
+        "workflow_stage": str(rec.get("workflow_stage") or "pending_employee"),
+        "status": str(rec.get("status") or ""),
+        "employee_reply": str(rec.get("employee_reply") or ""),
+        "senior_reply": str(rec.get("senior_reply") or ""),
+        "manager_reply": str(rec.get("manager_reply") or ""),
+        "gm_reply": str(rec.get("gm_reply") or ""),
+        "chairman_reply": str(rec.get("chairman_reply") or ""),
+        "final_decision_type": str(rec.get("final_decision_type") or ""),
+        "final_decision_days": float(rec.get("final_decision_days") or 0.0),
+        "final_decision_summary": str(rec.get("final_decision_summary") or "—"),
+        "created_by": str(rec.get("created_by") or "") or None,
+        "created_by_name": str(rec.get("created_by_name") or ""),
+    }
+    try:
+        if rec.get("id"):
+            update_record("complaints", rec["id"], clean_payload)
+        else:
+            inserted = insert_record("complaints", clean_payload)
+            if isinstance(inserted, dict) and inserted.get("id"):
+                rec["id"] = inserted["id"]
+    except Exception:
+        pass
+
+
 def _write_shared_complaints(items: List[Dict[str, Any]]) -> None:
     sanitized: List[Dict[str, Any]] = []
     for it in items:
@@ -859,8 +897,15 @@ def render_complaints_module(
                     if sub_reply_btn:
                         clean_r = str(reply_box_val or "").strip()
                         updated_rec = dict(picked_c)
-                        t_sen_id = str(updated_rec.get("senior_id") or "").strip()
-                        t_mgr_id = str(updated_rec.get("direct_manager_id") or "").strip()
+                        t_emp_id_lookup = str(updated_rec.get("target_employee_id") or "").strip()
+                        emp_record_found = next(
+                            (e for e in employees if t_emp_id_lookup and t_emp_id_lookup in _emp_ids_set(e)),
+                            None,
+                        )
+                        t_sen_id = str(updated_rec.get("senior_id") or (emp_record_found or {}).get("senior_id") or "").strip()
+                        t_mgr_id = str(updated_rec.get("direct_manager_id") or (emp_record_found or {}).get("direct_manager_id") or "").strip()
+                        updated_rec["senior_id"] = t_sen_id
+                        updated_rec["direct_manager_id"] = t_mgr_id
 
                         gm_and_top_ids = set()
                         for _e_top in employees:
@@ -938,6 +983,7 @@ def render_complaints_module(
                         if not replaced_flag:
                             merged_updated.insert(0, updated_rec)
 
+                        _persist_complaint_record_to_db(updated_rec)
                         st.session_state["local_complaints_store"] = merged_updated
                         _write_shared_complaints(merged_updated)
 
