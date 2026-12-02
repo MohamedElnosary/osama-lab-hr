@@ -413,11 +413,12 @@ def render_complaints_module(
     user_role = str(current_user.get("role") or "employee").strip().lower()
     raw_p = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
 
-    # تسجيل شكوى مريض خاصة بالمدير العام أو الموظف الذي يمنحه المدير العام صلاحية create_complaints فقط
     can_create_patient_complaint = (
         user_role == "general_manager"
         or bool(raw_p.get("create_complaints"))
     ) and not perms.get("is_monitor_only")
+
+    can_manage_internal_items = user_role in ("general_manager", "chairman", "vice_chairman", "hr") and not perms.get("is_monitor_only")
 
     st.markdown(
         """
@@ -481,11 +482,12 @@ def render_complaints_module(
     tab_defs: List[Tuple[str, str]] = []
     if can_create_patient_complaint:
         tab_defs.append(("patient_cmp", "🏥 تسجيل شكوى مريض"))
+    tab_defs.append(("patient_reply", "✍️ الرد على شكوى المريض"))
+    tab_defs.append(("patient_log", "📋 سجل شكاوى المرضى"))
     if not perms.get("is_monitor_only"):
-        tab_defs.append(("suggestions", "💡 الاقتراحات"))
-    tab_defs.append(("reply", "✍️ الرد على الشكاوى"))
-    tab_defs.append(("list", "📋 سجل الشكاوى"))
-    tab_defs.append(("suggestions_log", "🗂️ سجل الاقتراحات"))
+        tab_defs.append(("internal_create", "💡 الاقتراحات والشكاوى الداخلية"))
+    tab_defs.append(("internal_reply", "💬 الرد على الاقتراحات والشكاوى الداخلية"))
+    tab_defs.append(("internal_log", "🗂️ سجل الاقتراحات والشكاوى الداخلية"))
 
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get("cmp_active_sub_tab") not in valid_keys:
@@ -505,97 +507,6 @@ def render_complaints_module(
     st.markdown("</div>", unsafe_allow_html=True)
 
     active_tab = st.session_state["cmp_active_sub_tab"]
-
-    emp_choices: Dict[str, Any] = {"عامة / الإدارة": None}
-    for e in employees:
-        if (e.get("status") or "active") == "active":
-            emp_choices[f"{e.get('name_ar')} (#{e.get('employee_no')})"] = e
-
-    def _save_new_complaint_or_suggestion(
-        kind_label: str,
-        target_lbl: str,
-        cmp_dt: date,
-        cmp_title: str,
-        cmp_details: str,
-        next_tab_key: str,
-    ) -> None:
-        clean_t = str(cmp_title or "").strip()
-        clean_d = str(cmp_details or "").strip()
-        if not clean_t or not clean_d:
-            st.error("❌ يرجى كتابة العنوان والتفاصيل.")
-            return
-
-        target_emp_obj = emp_choices.get(target_lbl)
-        target_id = str(target_emp_obj.get("id") or "") if target_emp_obj else ""
-        target_name = str(target_emp_obj.get("name_ar") or "الإدارة") if target_emp_obj else "الإدارة"
-        t_sen_id = str((target_emp_obj or {}).get("senior_id") or "").strip()
-        t_mgr_id = str((target_emp_obj or {}).get("direct_manager_id") or "").strip()
-
-        if target_id:
-            init_stage = "pending_employee"
-            init_status_lbl = (
-                "منتقلة إلى الموظف للرد (ثم السينيور)"
-                if t_sen_id
-                else "منتقلة إلى الموظف للرد (ثم المدير المباشر)"
-            )
-        elif t_sen_id:
-            init_stage = "pending_senior"
-            init_status_lbl = "منتقلة إلى السينيور"
-        elif t_mgr_id:
-            init_stage = "pending_manager"
-            init_status_lbl = "منتقلة إلى المدير المباشر"
-        else:
-            init_stage = "pending_gm_chairman"
-            init_status_lbl = "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
-
-        uid_cmp = f"cmp_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}_{user_id}"
-
-        rec_obj: Dict[str, Any] = {
-            "_cmp_uid": uid_cmp,
-            "complaint_type": kind_label,
-            "title_ar": clean_t,
-            "details_ar": clean_d,
-            "complaint_date": cmp_dt.isoformat(),
-            "target_employee_id": target_id,
-            "target_employee_name": target_name,
-            "senior_id": t_sen_id,
-            "direct_manager_id": t_mgr_id,
-            "workflow_stage": init_stage,
-            "status": init_status_lbl,
-            "employee_reply": "",
-            "senior_reply": "",
-            "manager_reply": "",
-            "gm_reply": "",
-            "chairman_reply": "",
-            "senior_decision": None,
-            "manager_decision": None,
-            "gm_decision": None,
-            "chairman_decision": None,
-            "final_decision_type": "",
-            "final_decision_days": 0.0,
-            "final_decision_summary": "—",
-            "pushed_to_payroll": False,
-            "created_by": user_id,
-            "created_by_name": str(current_user.get("name_ar") or ""),
-            "created_at": datetime.utcnow().isoformat() + "Z",
-        }
-
-        if not isinstance(st.session_state.get("local_complaints_store"), list):
-            st.session_state["local_complaints_store"] = []
-        st.session_state["local_complaints_store"].insert(0, rec_obj)
-        _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
-
-        write_audit_log(
-            "complaints",
-            "create_complaint",
-            "إضافة",
-            f"تسجيل {kind_label}: {clean_t}",
-            by_name=str(current_user.get("name_ar") or ""),
-            by_user_id=user_id,
-        )
-        st.session_state["cmp_active_sub_tab"] = next_tab_key
-        st.success(f"✅ تم حفظ وإرسال ({kind_label}) بنجاح.")
-        st.rerun()
 
     patient_emp_choices: Dict[str, Any] = {}
     for e in employees:
@@ -627,6 +538,16 @@ def render_complaints_module(
         "خطأ نتيجة في وحدة الميكروبيولوجي",
         "خطأ نتيجة في وحدة الهيماتولوجي",
         "نظافة المكان",
+    ]
+
+    visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
+    patient_items = [
+        c for c in visible_cmps
+        if not bool(c.get("is_internal_suggestion")) and str(c.get("complaint_type") or "").strip() == "شكوى مريض"
+    ]
+    internal_items = [
+        c for c in visible_cmps
+        if bool(c.get("is_internal_suggestion")) or str(c.get("complaint_type") or "").strip() in ("اقتراح", "شكوى", "اقتراح / شكوى داخلية")
     ]
 
     if active_tab == "patient_cmp" and can_create_patient_complaint:
@@ -694,7 +615,14 @@ def render_complaints_module(
                         t_sen_id = str(target_emp_obj.get("senior_id") or "").strip()
                         t_mgr_id = str(target_emp_obj.get("direct_manager_id") or "").strip()
 
-                        if t_sen_id:
+                        if target_id:
+                            init_stage = "pending_employee"
+                            init_status_lbl = (
+                                "منتقلة إلى الموظف للرد (ثم السينيور)"
+                                if t_sen_id
+                                else "منتقلة إلى الموظف للرد (ثم المدير المباشر)"
+                            )
+                        elif t_sen_id:
                             init_stage = "pending_senior"
                             init_status_lbl = "منتقلة إلى السينيور"
                         elif t_mgr_id:
@@ -753,113 +681,33 @@ def render_complaints_module(
                             by_name=str(current_user.get("name_ar") or ""),
                             by_user_id=user_id,
                         )
-                        st.session_state["cmp_active_sub_tab"] = "reply"
+                        st.session_state["cmp_active_sub_tab"] = "patient_reply"
                         st.success("✅ تم حفظ شكوى المريض وتوجيهها بنجاح.")
                         st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    elif active_tab == "suggestions" and not perms.get("is_monitor_only"):
-        st.markdown('<div class="cmp-sec-title">الاقتراحات والشكاوى</div>', unsafe_allow_html=True)
-        st.markdown('<div class="cmp-form-box">', unsafe_allow_html=True)
-        with st.form("create_suggestion_or_complaint_form", clear_on_submit=True):
-            s1, s2 = st.columns(2)
-            with s1:
-                st.markdown('<div class="cmp-lbl-center">النوع</div>', unsafe_allow_html=True)
-                picked_sug_type = st.selectbox(
-                    "النوع",
-                    ["اقتراح", "شكوى"],
-                    label_visibility="collapsed",
-                )
-            with s2:
-                st.markdown('<div class="cmp-lbl-center">التاريخ</div>', unsafe_allow_html=True)
-                cmp_dt_s = st.date_input("التاريخ", value=date.today(), label_visibility="collapsed")
-
-            st.markdown('<div class="cmp-lbl-center">التفاصيل</div>', unsafe_allow_html=True)
-            cmp_details_s = st.text_area("التفاصيل", placeholder="اكتب التفاصيل هنا...", label_visibility="collapsed")
-
-            _, mid_btn_s, _ = st.columns([1.6, 1.8, 1.6])
-            with mid_btn_s:
-                sub_cmp_s = st.form_submit_button("💾 إرسال", type="primary", use_container_width=True)
-
-            if sub_cmp_s:
-                clean_d = str(cmp_details_s or "").strip()
-                if not clean_d:
-                    st.error("❌ يرجى كتابة التفاصيل.")
-                else:
-                    uid_cmp = f"cmp_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}_{user_id}"
-                    short_title = clean_d[:60] + ("..." if len(clean_d) > 60 else "")
-                    rec_obj: Dict[str, Any] = {
-                        "_cmp_uid": uid_cmp,
-                        "complaint_type": picked_sug_type,
-                        "is_internal_suggestion": True,
-                        "title_ar": short_title,
-                        "details_ar": clean_d,
-                        "complaint_date": cmp_dt_s.isoformat(),
-                        "target_employee_id": "",
-                        "target_employee_name": "المدير العام ورئيس مجلس الإدارة",
-                        "senior_id": "",
-                        "direct_manager_id": "",
-                        "workflow_stage": "pending_gm_chairman",
-                        "status": "منتقلة إلى المدير العام ورئيس مجلس الإدارة",
-                        "employee_reply": "",
-                        "senior_reply": "",
-                        "manager_reply": "",
-                        "gm_reply": "",
-                        "chairman_reply": "",
-                        "senior_decision": None,
-                        "manager_decision": None,
-                        "gm_decision": None,
-                        "chairman_decision": None,
-                        "final_decision_type": "",
-                        "final_decision_days": 0.0,
-                        "final_decision_summary": "—",
-                        "pushed_to_payroll": False,
-                        "created_by": user_id,
-                        "created_by_name": str(current_user.get("name_ar") or ""),
-                        "created_at": datetime.utcnow().isoformat() + "Z",
-                    }
-
-                    if not isinstance(st.session_state.get("local_complaints_store"), list):
-                        st.session_state["local_complaints_store"] = []
-                    st.session_state["local_complaints_store"].insert(0, rec_obj)
-                    _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
-
-                    write_audit_log(
-                        "complaints",
-                        "create_internal_suggestion",
-                        "إضافة",
-                        f"إرسال ({picked_sug_type}) داخلي إلى المدير العام ورئيس مجلس الإدارة",
-                        by_name=str(current_user.get("name_ar") or ""),
-                        by_user_id=user_id,
-                    )
-                    st.session_state["cmp_active_sub_tab"] = "suggestions_log"
-                    st.success(f"✅ تم إرسال ({picked_sug_type}) إلى المدير العام ورئيس مجلس الإدارة بنجاح.")
-                    st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    elif active_tab == "reply":
-        st.markdown('<div class="cmp-sec-title">الرد على الشكاوى واتخاذ القرار</div>', unsafe_allow_html=True)
-        visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
+    elif active_tab == "patient_reply":
+        st.markdown('<div class="cmp-sec-title">الرد على شكوى المريض</div>', unsafe_allow_html=True)
         actionable_cmps = []
-        for c in visible_cmps:
+        for c in patient_items:
             ok_act, act_role = _can_user_act_on_complaint(current_user, c)
             if ok_act:
                 actionable_cmps.append((c, act_role))
 
         if not actionable_cmps:
-            st.info("لا توجد شكاوى متاحة للرد أو اتخاذ القرار حالياً.")
+            st.info("لا توجد شكاوى مرضى متاحة للرد أو اتخاذ القرار حالياً.")
             return
 
         pick_labels = {
-            f"#{i + 1} — {c.get('title_ar')} | الموظف: {c.get('target_employee_name') or 'الإدارة'} | الحالة: {c.get('status')}": (c, r_role)
+            f"#{i + 1} — {c.get('title_ar')} | الموظف: {c.get('target_employee_name') or '—'} | الحالة: {c.get('status')}": (c, r_role)
             for i, (c, r_role) in enumerate(actionable_cmps)
         }
-        sel_pick_lbl = st.selectbox("اختر الشكوى للرد", list(pick_labels.keys()), key="cmp_reply_pick_sel")
+        sel_pick_lbl = st.selectbox("اختر شكوى المريض للرد", list(pick_labels.keys()), key="cmp_reply_pick_sel")
         picked_c, actor_role_tag = pick_labels[sel_pick_lbl]
 
         with st.container(border=True):
-            st.markdown(f"**العنوان:** {picked_c.get('title_ar') or '—'}")
-            st.markdown(f"**النوع:** {picked_c.get('complaint_type') or '—'} | **الموظف المعني:** {picked_c.get('target_employee_name') or 'الإدارة'}")
+            st.markdown(f"**الموظف المعني:** {picked_c.get('target_employee_name') or '—'} | **الفرع:** {picked_c.get('branch_name') or '—'}")
+            st.markdown(f"**الشكوى خاصة بـ:** {picked_c.get('complaint_scope') or '—'} | **رقم الزيارة:** {picked_c.get('visit_no') or '—'}")
             st.markdown(f"**التفاصيل:** {picked_c.get('details_ar') or '—'}")
             if picked_c.get("employee_reply"):
                 st.info(f"💬 رد الموظف: {picked_c.get('employee_reply')}")
@@ -994,51 +842,15 @@ def render_complaints_module(
                         "complaints",
                         "reply_complaint",
                         "تعديل",
-                        f"رد/قرار على شكوى ({updated_rec.get('title_ar')}) بواسطة {current_user.get('name_ar')} -> {updated_rec.get('status')}",
+                        f"رد/قرار على شكوى مريض ({updated_rec.get('title_ar')}) بواسطة {current_user.get('name_ar')} -> {updated_rec.get('status')}",
                         by_name=str(current_user.get("name_ar") or ""),
                         by_user_id=user_id,
                     )
                     st.success("✅ تم حفظ الرد وتحديث حالة الشكوى بنجاح.")
                     st.rerun()
 
-    elif active_tab == "suggestions_log":
-        st.markdown('<div class="cmp-sec-title">سجل الاقتراحات</div>', unsafe_allow_html=True)
-        visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
-        internal_items = [
-            c for c in visible_cmps
-            if bool(c.get("is_internal_suggestion")) or str(c.get("complaint_type") or "").strip() in ("اقتراح", "شكوى", "اقتراح / شكوى داخلية")
-        ]
-        if not internal_items:
-            st.info("لا توجد اقتراحات أو شكاوى داخلية مسجلة حالياً.")
-            return
-
-        sug_rows: List[Dict[str, Any]] = []
-        for idx_s, c in enumerate(internal_items, start=1):
-            d_p = parse_date_safe(c.get("complaint_date"))
-            dt_disp = d_p.strftime("%d/%m/%Y") if d_p else str(c.get("complaint_date") or "")[:10]
-            admin_resp = str(c.get("gm_reply") or c.get("chairman_reply") or "").strip()
-            sug_rows.append({
-                "مسلسل": idx_s,
-                "النوع": c.get("complaint_type") or "—",
-                "التاريخ": dt_disp or "—",
-                "مقدم الطلب": c.get("created_by_name") or "—",
-                "التفاصيل": c.get("details_ar") or "—",
-                "الحالة": c.get("status") or "—",
-                "رد الإدارة": admin_resp or "—",
-            })
-
-        _render_complaints_table(
-            sug_rows,
-            ["مسلسل", "النوع", "التاريخ", "مقدم الطلب", "التفاصيل", "الحالة", "رد الإدارة"],
-        )
-
-    else:
-        st.markdown('<div class="cmp-sec-title">سجل الشكاوى</div>', unsafe_allow_html=True)
-        visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
-        patient_items = [
-            c for c in visible_cmps
-            if not bool(c.get("is_internal_suggestion")) and str(c.get("complaint_type") or "").strip() == "شكوى مريض"
-        ]
+    elif active_tab == "patient_log":
+        st.markdown('<div class="cmp-sec-title">سجل شكاوى المرضى</div>', unsafe_allow_html=True)
         if not patient_items:
             st.info("لا توجد شكاوى مرضى مسجلة حالياً.")
             return
@@ -1063,4 +875,166 @@ def render_complaints_module(
         _render_complaints_table(
             tbl_rows,
             ["مسلسل", "رقم الزيارة", "التاريخ", "الموظف المعني", "الشكوى خاصة بـ", "الفرع", "التفاصيل", "رد الموظف", "حالة الشكوى", "القرار النهائي"],
+        )
+
+    elif active_tab == "internal_create" and not perms.get("is_monitor_only"):
+        st.markdown('<div class="cmp-sec-title">الاقتراحات والشكاوى الداخلية</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cmp-form-box">', unsafe_allow_html=True)
+        with st.form("create_suggestion_or_complaint_form", clear_on_submit=True):
+            s1, s2 = st.columns(2)
+            with s1:
+                st.markdown('<div class="cmp-lbl-center">النوع</div>', unsafe_allow_html=True)
+                picked_sug_type = st.selectbox(
+                    "النوع",
+                    ["اقتراح", "شكوى"],
+                    label_visibility="collapsed",
+                )
+            with s2:
+                st.markdown('<div class="cmp-lbl-center">التاريخ</div>', unsafe_allow_html=True)
+                cmp_dt_s = st.date_input("التاريخ", value=date.today(), label_visibility="collapsed")
+
+            st.markdown('<div class="cmp-lbl-center">التفاصيل</div>', unsafe_allow_html=True)
+            cmp_details_s = st.text_area("التفاصيل", placeholder="اكتب التفاصيل هنا...", label_visibility="collapsed")
+
+            _, mid_btn_s, _ = st.columns([1.6, 1.8, 1.6])
+            with mid_btn_s:
+                sub_cmp_s = st.form_submit_button("💾 إرسال", type="primary", use_container_width=True)
+
+            if sub_cmp_s:
+                clean_d = str(cmp_details_s or "").strip()
+                if not clean_d:
+                    st.error("❌ يرجى كتابة التفاصيل.")
+                else:
+                    uid_cmp = f"cmp_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}_{user_id}"
+                    short_title = clean_d[:60] + ("..." if len(clean_d) > 60 else "")
+                    rec_obj: Dict[str, Any] = {
+                        "_cmp_uid": uid_cmp,
+                        "complaint_type": picked_sug_type,
+                        "is_internal_suggestion": True,
+                        "title_ar": short_title,
+                        "details_ar": clean_d,
+                        "complaint_date": cmp_dt_s.isoformat(),
+                        "target_employee_id": "",
+                        "target_employee_name": "المدير العام ورئيس مجلس الإدارة",
+                        "senior_id": "",
+                        "direct_manager_id": "",
+                        "workflow_stage": "pending_gm_chairman",
+                        "status": "منتقلة إلى المدير العام ورئيس مجلس الإدارة",
+                        "employee_reply": "",
+                        "senior_reply": "",
+                        "manager_reply": "",
+                        "gm_reply": "",
+                        "chairman_reply": "",
+                        "senior_decision": None,
+                        "manager_decision": None,
+                        "gm_decision": None,
+                        "chairman_decision": None,
+                        "final_decision_type": "",
+                        "final_decision_days": 0.0,
+                        "final_decision_summary": "—",
+                        "pushed_to_payroll": False,
+                        "created_by": user_id,
+                        "created_by_name": str(current_user.get("name_ar") or ""),
+                        "created_at": datetime.utcnow().isoformat() + "Z",
+                    }
+
+                    if not isinstance(st.session_state.get("local_complaints_store"), list):
+                        st.session_state["local_complaints_store"] = []
+                    st.session_state["local_complaints_store"].insert(0, rec_obj)
+                    _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
+
+                    write_audit_log(
+                        "complaints",
+                        "create_internal_suggestion",
+                        "إضافة",
+                        f"إرسال ({picked_sug_type}) داخلي إلى المدير العام ورئيس مجلس الإدارة",
+                        by_name=str(current_user.get("name_ar") or ""),
+                        by_user_id=user_id,
+                    )
+                    st.session_state["cmp_active_sub_tab"] = "internal_log"
+                    st.success(f"✅ تم إرسال ({picked_sug_type}) إلى المدير العام ورئيس مجلس الإدارة بنجاح.")
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    elif active_tab == "internal_reply":
+        st.markdown('<div class="cmp-sec-title">الرد على الاقتراحات والشكاوى الداخلية</div>', unsafe_allow_html=True)
+        if not can_manage_internal_items:
+            st.info("هذا التبويب مخصص للمدير العام ورئيس مجلس الإدارة للرد على الاقتراحات والشكاوى الداخلية.")
+            return
+        if not internal_items:
+            st.info("لا توجد اقتراحات أو شكاوى داخلية متاحة للرد حالياً.")
+            return
+
+        int_pick_map = {
+            f"#{i + 1} — {c.get('complaint_type')} | مقدم الطلب: {c.get('created_by_name') or '—'} | الحالة: {c.get('status')}": c
+            for i, c in enumerate(internal_items)
+        }
+        sel_int_lbl = st.selectbox("اختر اقتراحاً أو شكوى داخلية للرد", list(int_pick_map.keys()), key="int_cmp_reply_sel")
+        picked_int = int_pick_map[sel_int_lbl]
+
+        with st.container(border=True):
+            st.markdown(f"**النوع:** {picked_int.get('complaint_type') or '—'} | **مقدم الطلب:** {picked_int.get('created_by_name') or '—'}")
+            st.markdown(f"**التفاصيل:** {picked_int.get('details_ar') or '—'}")
+
+            with st.form(f"int_cmp_reply_form_{picked_int.get('_cmp_uid')}"):
+                st.markdown('<div class="cmp-lbl-center">رد الإدارة</div>', unsafe_allow_html=True)
+                int_reply_txt = st.text_area("رد الإدارة", value=str(picked_int.get("gm_reply") or picked_int.get("chairman_reply") or ""), label_visibility="collapsed")
+
+                st.markdown('<div class="cmp-lbl-center">حالة الطلب</div>', unsafe_allow_html=True)
+                int_st_opts = ["تم الاطلاع والرد", "قيد الدراسة", "مغلق"]
+                cur_ist = str(picked_int.get("status") or "")
+                picked_ist = st.selectbox("حالة الطلب", int_st_opts, index=int_st_opts.index(cur_ist) if cur_ist in int_st_opts else 0, label_visibility="collapsed")
+
+                _, mid_ir_btn, _ = st.columns([1.6, 1.8, 1.6])
+                with mid_ir_btn:
+                    sub_ir_btn = st.form_submit_button("💾 حفظ الرد", type="primary", use_container_width=True)
+
+                if sub_ir_btn:
+                    upd_int = dict(picked_int)
+                    upd_int["gm_reply"] = int_reply_txt.strip()
+                    upd_int["chairman_reply"] = int_reply_txt.strip()
+                    upd_int["status"] = picked_ist
+                    upd_int["workflow_stage"] = "completed"
+
+                    t_uid = str(picked_int.get("_cmp_uid") or "")
+                    merged_u: List[Dict[str, Any]] = []
+                    found_i = False
+                    for ix in all_complaints:
+                        if str(ix.get("_cmp_uid") or "") == t_uid:
+                            merged_u.append(upd_int)
+                            found_i = True
+                        else:
+                            merged_u.append(dict(ix))
+                    if not found_i:
+                        merged_u.insert(0, upd_int)
+
+                    st.session_state["local_complaints_store"] = merged_u
+                    _write_shared_complaints(merged_u)
+                    st.success("✅ تم حفظ الرد وتحديث الحالة بنجاح.")
+                    st.rerun()
+
+    else:
+        st.markdown('<div class="cmp-sec-title">سجل الاقتراحات والشكاوى الداخلية</div>', unsafe_allow_html=True)
+        if not internal_items:
+            st.info("لا توجد اقتراحات أو شكاوى داخلية مسجلة حالياً.")
+            return
+
+        sug_rows: List[Dict[str, Any]] = []
+        for idx_s, c in enumerate(internal_items, start=1):
+            d_p = parse_date_safe(c.get("complaint_date"))
+            dt_disp = d_p.strftime("%d/%m/%Y") if d_p else str(c.get("complaint_date") or "")[:10]
+            admin_resp = str(c.get("gm_reply") or c.get("chairman_reply") or "").strip()
+            sug_rows.append({
+                "مسلسل": idx_s,
+                "النوع": c.get("complaint_type") or "—",
+                "التاريخ": dt_disp or "—",
+                "مقدم الطلب": c.get("created_by_name") or "—",
+                "التفاصيل": c.get("details_ar") or "—",
+                "الحالة": c.get("status") or "—",
+                "رد الإدارة": admin_resp or "—",
+            })
+
+        _render_complaints_table(
+            sug_rows,
+            ["مسلسل", "النوع", "التاريخ", "مقدم الطلب", "التفاصيل", "الحالة", "رد الإدارة"],
         )
