@@ -69,10 +69,9 @@ def _format_day_scale(val: float) -> str:
 
 def _emp_ids_set(emp: Dict[str, Any]) -> set:
     ids = set()
-    if emp.get("id"):
-        ids.add(str(emp["id"]).strip())
-    if emp.get("team_user_id"):
-        ids.add(str(emp["team_user_id"]).strip())
+    for k in ("id", "team_user_id", "employee_no"):
+        if emp.get(k) is not None and str(emp.get(k)).strip():
+            ids.add(str(emp.get(k)).strip())
     return {x for x in ids if x}
 
 
@@ -342,7 +341,25 @@ def _filter_visible_complaints_for_user(
     return visible
 
 
-def _can_user_act_on_complaint(current_user: Dict[str, Any], cmp_item: Dict[str, Any]) -> Tuple[bool, str]:
+def _derive_automatic_status(rec: Dict[str, Any]) -> str:
+    stage = str(rec.get("workflow_stage") or "pending_employee").strip()
+    if stage == "completed":
+        f_sum = str(rec.get("final_decision_summary") or "").strip()
+        return f"مغلقة — القرار النهائي: {f_sum}" if f_sum and f_sum != "—" else "مغلقة"
+    if stage == "pending_gm_chairman":
+        return "منتقلة إلى المدير العام ورئيس مجلس الإدارة"
+    if stage == "pending_manager":
+        return "منتقلة إلى المدير المباشر"
+    if stage == "pending_senior":
+        return "منتقلة إلى السينيور"
+    return "منتقلة إلى الموظف للرد"
+
+
+def _can_user_act_on_complaint(
+    current_user: Dict[str, Any],
+    cmp_item: Dict[str, Any],
+    employees: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[bool, str]:
     user_role = str(current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_ids_set(current_user)
     target_id = str(cmp_item.get("target_employee_id") or "").strip()
@@ -360,13 +377,23 @@ def _can_user_act_on_complaint(current_user: Dict[str, Any], cmp_item: Dict[str,
         return False, ""
 
     if user_role == "manager":
-        if stage == "pending_manager" and (not mgr_id or mgr_id in my_ids):
-            return True, "manager"
+        if stage == "pending_manager":
+            if not mgr_id or mgr_id in my_ids:
+                return True, "manager"
+            if employees:
+                target_emp = next((e for e in employees if target_id and target_id in _emp_ids_set(e)), None)
+                if target_emp and str(target_emp.get("direct_manager_id") or "").strip() in my_ids:
+                    return True, "manager"
         return False, ""
 
     if user_role == "senior":
-        if stage == "pending_senior" and (not senior_id or senior_id in my_ids):
-            return True, "senior"
+        if stage == "pending_senior":
+            if not senior_id or senior_id in my_ids:
+                return True, "senior"
+            if employees:
+                target_emp = next((e for e in employees if target_id and target_id in _emp_ids_set(e)), None)
+                if target_emp and str(target_emp.get("senior_id") or "").strip() in my_ids:
+                    return True, "senior"
         return False, ""
 
     if target_id and target_id in my_ids and stage == "pending_employee" and not has_emp_rep:
@@ -790,7 +817,7 @@ def render_complaints_module(
     elif active_tab == "patient_reply":
         actionable_cmps = []
         for c in patient_items:
-            ok_act, act_role = _can_user_act_on_complaint(current_user, c)
+            ok_act, act_role = _can_user_act_on_complaint(current_user, c, employees=employees)
             if ok_act:
                 actionable_cmps.append((c, act_role))
 
@@ -983,6 +1010,7 @@ def render_complaints_module(
                         if not replaced_flag:
                             merged_updated.insert(0, updated_rec)
 
+                        updated_rec["status"] = _derive_automatic_status(updated_rec)
                         _persist_complaint_record_to_db(updated_rec)
                         st.session_state["local_complaints_store"] = merged_updated
                         _write_shared_complaints(merged_updated)
@@ -1017,7 +1045,7 @@ def render_complaints_module(
                 "الفرع": c.get("branch_name") or "—",
                 "التفاصيل": c.get("details_ar") or "—",
                 "رد الموظف": c.get("employee_reply") or "—",
-                "حالة الشكوى": c.get("status") or "—",
+                "حالة الشكوى": _derive_automatic_status(c),
                 "القرار النهائي": c.get("final_decision_summary") or "—",
             })
 
