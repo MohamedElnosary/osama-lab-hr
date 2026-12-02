@@ -418,7 +418,14 @@ def render_complaints_module(
         or bool(raw_p.get("create_complaints"))
     ) and not perms.get("is_monitor_only")
 
-    can_manage_internal_items = user_role in ("general_manager", "chairman", "vice_chairman", "hr") and not perms.get("is_monitor_only")
+    # الاقتراحات والشكاوى الداخلية متاحة لكل الموظفين ما عدا المدير العام ورئيس مجلس الإدارة
+    can_create_internal_suggestion = (
+        user_role not in ("general_manager", "chairman")
+        and not perms.get("is_monitor_only")
+    )
+
+    # الرد على الاقتراحات والشكاوى الداخلية موجود للمدير العام ورئيس مجلس الإدارة ونائب رئيس مجلس الإدارة فقط
+    can_manage_internal_items = user_role in ("general_manager", "chairman", "vice_chairman")
 
     st.markdown(
         """
@@ -426,7 +433,7 @@ def render_complaints_module(
             .cmp-subtabs-box [data-testid="stHorizontalBlock"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
-                gap: 8px !important;
+                gap: 6px !important;
                 justify-content: center !important;
                 align-items: center !important;
                 margin: 6px auto 14px auto !important;
@@ -442,10 +449,13 @@ def render_complaints_module(
             .cmp-subtabs-box .stButton > button p,
             .cmp-subtabs-box .stButton > button span {
                 font-weight: 800 !important;
-                font-size: 13.5px !important;
-                padding: 0.30rem 0.72rem !important;
-                min-height: 34px !important;
+                font-size: 12.2px !important;
+                padding: 0.24rem 0.56rem !important;
+                min-height: 32px !important;
                 line-height: 1.2 !important;
+                white-space: nowrap !important;
+                text-overflow: clip !important;
+                overflow: visible !important;
             }
             .cmp-sec-title {
                 font-size: 16.5px !important;
@@ -484,9 +494,10 @@ def render_complaints_module(
         tab_defs.append(("patient_cmp", "🏥 تسجيل شكوى مريض"))
     tab_defs.append(("patient_reply", "✍️ الرد على شكوى المريض"))
     tab_defs.append(("patient_log", "📋 سجل شكاوى المرضى"))
-    if not perms.get("is_monitor_only"):
+    if can_create_internal_suggestion:
         tab_defs.append(("internal_create", "💡 الاقتراحات والشكاوى الداخلية"))
-    tab_defs.append(("internal_reply", "💬 الرد على الاقتراحات والشكاوى الداخلية"))
+    if can_manage_internal_items:
+        tab_defs.append(("internal_reply", "💬 الرد على الاقتراحات والشكاوى الداخلية"))
     tab_defs.append(("internal_log", "🗂️ سجل الاقتراحات والشكاوى الداخلية"))
 
     valid_keys = [k for k, _ in tab_defs]
@@ -615,14 +626,7 @@ def render_complaints_module(
                         t_sen_id = str(target_emp_obj.get("senior_id") or "").strip()
                         t_mgr_id = str(target_emp_obj.get("direct_manager_id") or "").strip()
 
-                        if target_id:
-                            init_stage = "pending_employee"
-                            init_status_lbl = (
-                                "منتقلة إلى الموظف للرد (ثم السينيور)"
-                                if t_sen_id
-                                else "منتقلة إلى الموظف للرد (ثم المدير المباشر)"
-                            )
-                        elif t_sen_id:
+                        if t_sen_id:
                             init_stage = "pending_senior"
                             init_status_lbl = "منتقلة إلى السينيور"
                         elif t_mgr_id:
@@ -877,7 +881,7 @@ def render_complaints_module(
             ["مسلسل", "رقم الزيارة", "التاريخ", "الموظف المعني", "الشكوى خاصة بـ", "الفرع", "التفاصيل", "رد الموظف", "حالة الشكوى", "القرار النهائي"],
         )
 
-    elif active_tab == "internal_create" and not perms.get("is_monitor_only"):
+    elif active_tab == "internal_create" and can_create_internal_suggestion:
         st.markdown('<div class="cmp-sec-title">الاقتراحات والشكاوى الداخلية</div>', unsafe_allow_html=True)
         st.markdown('<div class="cmp-form-box">', unsafe_allow_html=True)
         with st.form("create_suggestion_or_complaint_form", clear_on_submit=True):
@@ -956,11 +960,8 @@ def render_complaints_module(
                     st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
 
-    elif active_tab == "internal_reply":
+    elif active_tab == "internal_reply" and can_manage_internal_items:
         st.markdown('<div class="cmp-sec-title">الرد على الاقتراحات والشكاوى الداخلية</div>', unsafe_allow_html=True)
-        if not can_manage_internal_items:
-            st.info("هذا التبويب مخصص للمدير العام ورئيس مجلس الإدارة للرد على الاقتراحات والشكاوى الداخلية.")
-            return
         if not internal_items:
             st.info("لا توجد اقتراحات أو شكاوى داخلية متاحة للرد حالياً.")
             return
