@@ -265,19 +265,29 @@ def _can_user_act_on_complaint(current_user: Dict[str, Any], cmp_item: Dict[str,
     senior_id = str(cmp_item.get("senior_id") or "").strip()
     mgr_id = str(cmp_item.get("direct_manager_id") or "").strip()
     stage = str(cmp_item.get("workflow_stage") or "pending_employee").strip()
+    has_emp_rep = bool(str(cmp_item.get("employee_reply") or "").strip())
+
+    if stage == "completed":
+        return False, ""
 
     if user_role in ("general_manager", "chairman"):
-        return True, user_role
+        if stage == "pending_gm_chairman":
+            return True, user_role
+        return False, ""
+
     if user_role == "manager":
-        if not mgr_id or mgr_id in my_ids:
+        if stage == "pending_manager" and (not mgr_id or mgr_id in my_ids):
             return True, "manager"
+        return False, ""
+
     if user_role == "senior":
-        if not senior_id or senior_id in my_ids:
+        if stage == "pending_senior" and (not senior_id or senior_id in my_ids):
             return True, "senior"
-    if target_id and target_id in my_ids and stage == "pending_employee":
+        return False, ""
+
+    if target_id and target_id in my_ids and stage == "pending_employee" and not has_emp_rep:
         return True, "employee"
-    if target_id and target_id in my_ids and user_role == "employee":
-        return True, "employee"
+
     return False, ""
 
 
@@ -698,7 +708,7 @@ def render_complaints_module(
                 actionable_cmps.append((c, act_role))
 
         if not actionable_cmps:
-            st.info("لا توجد شكاوى مرضى متاحة للرد أو اتخاذ القرار حالياً.")
+            st.info("لا توجد شكاوى متاحة للرد أو اتخاذ القرار حالياً.")
             return
 
         for idx_ac, (picked_c, actor_role_tag) in enumerate(actionable_cmps, start=1):
@@ -706,7 +716,6 @@ def render_complaints_module(
             with st.container(border=True):
                 st.markdown(f'<div class="cmp-sec-title">شكوى {idx_ac}</div>', unsafe_allow_html=True)
 
-                # جدول بيانات الشكوى: اسم الموظف، رقم الزيارة، الشكوى خاصة بـ، الفرع
                 hdr_row = [{
                     "اسم الموظف": picked_c.get("target_employee_name") or "—",
                     "رقم الزيارة": picked_c.get("visit_no") or "—",
@@ -718,7 +727,6 @@ def render_complaints_module(
                     ["اسم الموظف", "رقم الزيارة", "الشكوى خاصة بـ", "الفرع"],
                 )
 
-                # بوكس التفاصيل بعرض كامل
                 st.markdown('<div class="cmp-lbl-center">تفاصيل</div>', unsafe_allow_html=True)
                 st.text_area(
                     "تفاصيل",
@@ -729,13 +737,12 @@ def render_complaints_module(
                     label_visibility="collapsed",
                 )
 
-                # بوكس رد الموظف
                 emp_rep_txt = str(picked_c.get("employee_reply") or "").strip()
-                if emp_rep_txt or actor_role_tag != "employee":
+                if actor_role_tag != "employee" and emp_rep_txt:
                     st.markdown('<div class="cmp-lbl-center">رد الموظف</div>', unsafe_allow_html=True)
                     st.text_area(
                         "رد الموظف",
-                        value=emp_rep_txt if emp_rep_txt else "لم يتم إضافة رد الموظف بعد.",
+                        value=emp_rep_txt,
                         disabled=True,
                         height=75,
                         key=f"cmp_emp_rep_view_{c_uid}_{idx_ac}",
@@ -882,11 +889,11 @@ def render_complaints_module(
                             "complaints",
                             "reply_complaint",
                             "تعديل",
-                            f"رد/قرار على شكوى مريض ({updated_rec.get('title_ar')}) بواسطة {current_user.get('name_ar')} -> {updated_rec.get('status')}",
+                            f"رد/قرار على شكوى ({updated_rec.get('title_ar')}) بواسطة {current_user.get('name_ar')} -> {updated_rec.get('status')}",
                             by_name=str(current_user.get("name_ar") or ""),
                             by_user_id=user_id,
                         )
-                        st.success("✅ تم حفظ القرار وتحديث الشكوى بنجاح.")
+                        st.success("✅ تم حفظ الإجراء وتحديث حالة الشكوى بنجاح.")
                         st.rerun()
 
     elif active_tab == "patient_log":
