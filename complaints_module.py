@@ -658,7 +658,10 @@ def render_complaints_module(
                         t_sen_id = str(target_emp_obj.get("senior_id") or "").strip()
                         t_mgr_id = str(target_emp_obj.get("direct_manager_id") or "").strip()
 
-                        if t_sen_id:
+                        if target_id:
+                            init_stage = "pending_employee"
+                            init_status_lbl = "منتقلة إلى الموظف للرد"
+                        elif t_sen_id:
                             init_stage = "pending_senior"
                             init_status_lbl = "منتقلة إلى السينيور"
                         elif t_mgr_id:
@@ -885,7 +888,7 @@ def render_complaints_module(
                             updated_rec["final_decision_days"] = f_d
                             updated_rec["final_decision_summary"] = f_sum
                             updated_rec["workflow_stage"] = "completed"
-                            updated_rec["status"] = f"معتمدة — {f_sum}"
+                            updated_rec["status"] = f"مغلقة — القرار النهائي: {f_sum}"
                             _push_decision_to_payroll_if_needed(
                                 updated_rec,
                                 employees=employees,
