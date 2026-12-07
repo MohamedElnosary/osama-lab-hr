@@ -1751,14 +1751,8 @@ def render_leaves_module(
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
     if not tab_defs:
-        if show_lv_log:
-            tab_defs.append(("log", "📋 سجل الإجازات"))
-        if show_lv_bal:
-            tab_defs.append(("bal", "⚖️ الرصيد"))
-        if can_manage_all_balances:
-            tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
-        if not tab_defs:
-            tab_defs = [("log", "📋 سجل الإجازات")]
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
 
     st.markdown(
         """
@@ -2345,7 +2339,8 @@ def render_penalties_rewards_advances(
     if can_view_hr_settle:
         tab_defs.append(("settle_adv", "🏦 سداد السلف"))
     if not tab_defs:
-        tab_defs = [("req_adv", "💳 طلب سلفة"), ("track_pr", "📊 تتبع الجزاءات والمكافآت"), ("track_adv", "📌 تتبع السلف")]
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
 
     st.markdown(
         """
@@ -3086,7 +3081,8 @@ def render_attendance_and_payroll(
     if can_view_all_payroll_sheet:
         tab_defs.append(("all_pay", "📊 شيت المرتبات"))
     if not tab_defs:
-        tab_defs = [("sheet", "📋 شيت البصمة"), ("my_pay", "💵 شيت المرتب")]
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
 
     st.markdown(
         """
@@ -5074,8 +5070,9 @@ def render_admin_and_staff(
         admin_tab_defs.append(("perms", "🔐 الصلاحيات"))
     if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_kpi_cfg", True):
         admin_tab_defs.append(("kpi_cfg", "🎯 KPIs"))
-    if not admin_tab_defs:
-        admin_tab_defs = [("emp", "👤 الموظفون")]
+    if not tab_defs:
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
     active_admin_tab = _render_button_tabs(admin_tab_defs, "admin_staff_active_btn")
 
     if active_admin_tab == "emp":
