@@ -545,6 +545,41 @@ def _render_complaints_table(rows: List[Dict[str, Any]], cols_rtl: List[str]) ->
     st.markdown(html, unsafe_allow_html=True)
 
 
+import json as _cmp_json
+
+def _cmp_parse_perms(emp_obj: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(emp_obj, dict):
+        return {}
+    raw = emp_obj.get("permissions")
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            p_ld = _cmp_json.loads(raw)
+            if isinstance(p_ld, dict):
+                return dict(p_ld)
+        except Exception:
+            pass
+    return {}
+
+
+def _cmp_bool(p_d: Dict[str, Any], key: str, default_v: bool) -> bool:
+    if key not in p_d or p_d[key] is None:
+        return bool(default_v)
+    v = p_d[key]
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        low = v.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off", ""):
+            return False
+    return bool(v)
+
+
 def render_complaints_module(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -558,20 +593,24 @@ def render_complaints_module(
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id") or "")
     user_role = str(current_user.get("role") or "employee").strip().lower()
-    raw_p = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    raw_p = _cmp_parse_perms(current_user)
 
-    can_create_patient_complaint = (
-        user_role == "general_manager"
-        or bool(raw_p.get("create_complaints"))
-    ) and not perms.get("is_monitor_only")
-
-    can_create_internal_suggestion = (
-        user_role not in ("general_manager", "chairman")
-        and not perms.get("is_monitor_only")
-    )
-
-    can_manage_internal_items = user_role in ("general_manager", "chairman", "vice_chairman")
-    can_view_decision_tab = user_role in ("senior", "manager", "general_manager", "chairman")
+    if user_role == "general_manager":
+        can_create_patient_complaint = True
+        can_view_reply_tab = True
+        can_view_decision_tab = True
+        can_view_patient_log_tab = True
+        can_create_internal_suggestion = True
+        can_manage_internal_items = True
+        can_view_internal_log_tab = True
+    else:
+        can_create_patient_complaint = _cmp_bool(raw_p, "create_complaints", False) and not bool(perms.get("is_monitor_only"))
+        can_view_reply_tab = _cmp_bool(raw_p, "sub_cmp_reply", False)
+        can_view_decision_tab = _cmp_bool(raw_p, "sub_cmp_decision", False)
+        can_view_patient_log_tab = _cmp_bool(raw_p, "sub_cmp_log", False)
+        can_create_internal_suggestion = _cmp_bool(raw_p, "sub_cmp_int_create", False) and not bool(perms.get("is_monitor_only"))
+        can_manage_internal_items = _cmp_bool(raw_p, "sub_cmp_int_reply", False)
+        can_view_internal_log_tab = _cmp_bool(raw_p, "sub_cmp_int_log", False)
 
     st.markdown(
         """
@@ -638,15 +677,22 @@ def render_complaints_module(
     tab_defs: List[Tuple[str, str]] = []
     if can_create_patient_complaint:
         tab_defs.append(("patient_cmp", "🏥 تسجيل شكوى مريض"))
-    tab_defs.append(("patient_reply", "✍️ الرد على شكوى المريض"))
+    if can_view_reply_tab:
+        tab_defs.append(("patient_reply", "✍️ الرد على شكوى المريض"))
     if can_view_decision_tab:
         tab_defs.append(("patient_decision", "⚖️ قرار الشكوى"))
-    tab_defs.append(("patient_log", "📋 سجل شكاوى المرضى"))
+    if can_view_patient_log_tab:
+        tab_defs.append(("patient_log", "📋 سجل شكاوى المرضى"))
     if can_create_internal_suggestion:
         tab_defs.append(("internal_create", "💡 الاقتراحات والشكاوى الداخلية"))
     if can_manage_internal_items:
         tab_defs.append(("internal_reply", "💬 الرد على الاقتراحات والشكاوى الداخلية"))
-    tab_defs.append(("internal_log", "🗂️ سجل الاقتراحات والشكاوى الداخلية"))
+    if can_view_internal_log_tab:
+        tab_defs.append(("internal_log", "🗂️ سجل الاقتراحات والشكاوى الداخلية"))
+
+    if not tab_defs:
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
 
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get("cmp_active_sub_tab") not in valid_keys:
