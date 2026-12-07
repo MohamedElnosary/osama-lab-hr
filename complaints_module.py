@@ -1,48 +1,56 @@
+from datetime import date, datetime
+from typing import Any, Dict, List, Optional, Tuple
+import json
 import os
-import zipfile
-import py_compile
+import streamlit as st
 
-os.makedirs("extracted_hr", exist_ok=True)
-if not os.path.exists("extracted_hr/complaints_module.py"):
-    for zname in ["complaints_auto_progression_v15.zip", "complaints_sync_workflow_v14.zip", "complaints_direct_gm_and_sync_v13.zip"]:
-        if os.path.exists(zname):
-            with zipfile.ZipFile(zname, "r") as zf:
-                for member in zf.namelist():
-                    if member == "complaints_module.py":
-                        zf.extract(member, "extracted_hr")
-                        break
+from db import fetch_table, insert_record, update_record, write_audit_log
+from kpi_module import apply_full_rtl_styles, get_effective_org_state, save_org_settings_patch
+try:
+    from payroll_engine import calculate_penalty_or_reward_amount as _pe_calc_pr
+except Exception:
+    _pe_calc_pr = None
 
-with open("extracted_hr/complaints_module.py", "r", encoding="utf-8") as f:
-    src = f.read()
 
-# Let's check why the complaint wasn't moving across accounts/sessions in Streamlit Cloud:
-# Look at `_read_shared_complaints` and `_write_shared_complaints`:
-# In `complaints_module.py`, when `save_org_settings_patch` is called, in `kpi_module.py` it updates `st.session_state["live_org_patch"]`, which only exists in the CURRENT user's `st.session_state`!
-# When another account (like Senior or Direct Manager or GM) logs in or when a rerun happens across different sessions, `st.session_state["local_complaints_store"]` and `st.session_state["live_org_patch"]` are NOT shared across sessions unless stored in Supabase `org_settings` or `complaints` or `audit_logs`!
-# Let's check if we can persist the complaints JSON inside `org_settings` via `update_record("org_settings", row_id, ...)` if a column accepts it, AND in `complaints` table via `insert_record` / `update_record`, AND in `/tmp/osama_lab_complaints_shared.json`, AND let's make sure the tab structure & workflow match the user's exact design:
-#
-# User's exact design for Patient Complaints:
-# 1. Tab 1: "🏥 تسجيل شكوى مريض" -> creates a patient complaint for a specific employee (`target_employee_id`), sets initial stage `pending_employee` ("منتقلة إلى الموظف للرد").
-# 2. Tab 2: "✍️ الرد على شكوى المريض" -> appears for the assigned employee when `workflow_stage == "pending_employee"`. Employee writes their reply (`employee_reply`) and submits. Immediately after submitting, it disappears from the employee's "الرد على شكوى المريض" tab and moves to:
-#    - Senior (`pending_senior`, status: "منتقلة إلى السينيور لقرار الشكوى") if employee has a senior (`senior_id`),
-#    - Else Direct Manager (`pending_manager`, status: "منتقلة إلى المدير المباشر لقرار الشكوى") if employee has a direct manager (`direct_manager_id` and not GM),
-#    - Else General Manager & Chairman (`pending_gm_chairman`, status: "منتقلة إلى المدير العام لقرار الشكوى").
-# 3. Tab 3: "⚖️ قرار الشكوى" -> dedicated tab appearing ONLY for `senior`, `manager`, `general_manager`, and `chairman`!
-#    - No averaging! Instead:
-#      * Senior (`senior`) sees complaints at `pending_senior`, views employee reply, chooses decision (`جزاء` / `مكافأة` / `لفت نظر` / `شكر`) + days (`0.25` to `10` days when `جزاء` or `مكافأة`), writes note/reply, and submits. Moves to Direct Manager (`pending_manager`) if present (and not GM), else to General Manager (`pending_gm_chairman`).
-#      * Direct Manager (`manager`) sees complaints at `pending_manager`, sees employee reply AND Senior's decision (`senior_decision_summary`), chooses whether to **موافقة** (approve previous decision) or **تغيير** (change decision & days/type), and submits -> moves to General Manager (`pending_gm_chairman`, status: "منتقلة إلى المدير العام لقرار الشكوى").
-#      * General Manager (`general_manager`) & Chairman (`chairman`) see complaints at `pending_gm_chairman`, see employee reply AND previous decision (`prev_decision_summary` from Senior/Manager), choose **موافقة** (approve current decision) or **تغيير** (change decision & days/type), and submit -> sets final decision (`final_decision_type`, `final_decision_days`, `final_decision_summary`), marks `workflow_stage = "completed"` ("مغلقة — القرار النهائي: ..."), pushes to payroll (`penalties_rewards`) if `جزاء` or `مكافأة`, and removes from "قرار الشكوى"!
-# 4. Tab 4: "📋 سجل شكاوى المرضى" -> shows the full log and live stage/status & decision history across all accounts!
-# 5. Tabs 5 & 6: "💡 الاقتراحات والشكاوى الداخلية", "💬 الرد على الاقتراحات والشكاوى الداخلية", "🗂️ سجل الاقتراحات والشكاوى الداخلية" -> preserved intact!
+def _calc_pr_amount_safe(base_salary: float, calc_mode: str, val: float) -> float:
+    if callable(_pe_calc_pr):
+        try:
+            return float(_pe_calc_pr(base_salary, calc_mode, val))
+        except Exception:
+            pass
+    b = float(base_salary or 0.0)
+    v = float(val or 0.0)
+    if str(calc_mode or "").strip().lower() == "days":
+        return round_half_up_2((b / 30.0) * v)
+    return round_half_up_2(v)
+try:
+    from rules_engine import get_payroll_cycle_key_for_date as _re_get_cycle_key
+except Exception:
+    _re_get_cycle_key = None
 
-# Let's also check `_emp_ids_set` and `_can_user_act_on_complaint` so that if a user logs in as `senior` or `manager` or `general_manager`, they match cleanly even if IDs are strings/ints/team_user_ids!
 
-idx_start = src.find("DAY_SCALE_OPTIONS")
-assert idx_start != -1, "DAY_SCALE_OPTIONS not found"
+def _get_cycle_ym_safe(dt_val: date) -> str:
+    if callable(_re_get_cycle_key):
+        try:
+            return str(_re_get_cycle_key(dt_val))[:7]
+        except Exception:
+            pass
+    if dt_val.day >= 21:
+        mo = dt_val.month + 1
+        yr = dt_val.year
+        if mo > 12:
+            mo = 1
+            yr += 1
+        return f"{yr:04d}-{mo:02d}"
+    return f"{dt_val.year:04d}-{dt_val.month:02d}"
 
-header_part = src[:idx_start]
 
-body_part = '''DAY_SCALE_OPTIONS: List[float] = [
+from rules_engine import get_effective_permissions, parse_date_safe, round_half_up_2
+
+_SHARED_COMPLAINTS_FILE = "/tmp/osama_lab_complaints_shared.json"
+_SEEN_COMPLAINTS_NOTIF_FILE = "/tmp/osama_lab_seen_complaints_notifs.json"
+
+DAY_SCALE_OPTIONS: List[float] = [
     0.25, 0.5,
     1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0,
     5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0,
@@ -1278,17 +1286,3 @@ def render_complaints_module(
             sug_rows,
             ["مسلسل", "النوع", "التاريخ", "مقدم الطلب", "التفاصيل", "الحالة", "رد الإدارة"],
         )
-'''
-
-full_updated_code = header_part + body_part
-
-with open("extracted_hr/complaints_module.py", "w", encoding="utf-8") as f:
-    f.write(full_updated_code)
-
-py_compile.compile("extracted_hr/complaints_module.py", doraise=True)
-
-zip_name = "complaints_decision_tab_v16.zip"
-with zipfile.ZipFile(zip_name, "w", zipfile.ZIP_DEFLATED) as zf:
-    zf.write("extracted_hr/complaints_module.py", arcname="complaints_module.py")
-
-print("Built and verified:", zip_name, os.path.getsize(zip_name))
