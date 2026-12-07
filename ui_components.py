@@ -6971,29 +6971,173 @@ def render_admin_and_staff(
         )
 
     elif active_admin_tab == "org":
-        st.markdown("#### إضافة فرع / قسم")
+        st.markdown(
+            """
+            <style>
+                .org-sec-hdr-center {
+                    font-size: 17px !important;
+                    font-weight: 800 !important;
+                    color: #0f4c5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 12px 0 10px 0 !important;
+                }
+                .org-lbl-bold-center {
+                    font-size: 14px !important;
+                    font-weight: 800 !important;
+                    color: #0f172a !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 8px 0 4px 0 !important;
+                }
+                .org-form-box input,
+                .org-form-box [data-baseweb="select"] > div,
+                .org-form-box [data-baseweb="select"] span {
+                    text-align: center !important;
+                    justify-content: center !important;
+                    font-weight: 700 !important;
+                }
+                .org-tbl-wrap {
+                    width: 100% !important;
+                    overflow-x: auto !important;
+                    direction: rtl !important;
+                    margin: 12px 0 16px 0 !important;
+                }
+                .org-tbl {
+                    width: 100% !important;
+                    border-collapse: collapse !important;
+                    direction: rtl !important;
+                    font-family: 'Cairo', sans-serif !important;
+                    background: #ffffff !important;
+                    border-radius: 10px !important;
+                    overflow: hidden !important;
+                }
+                .org-tbl th {
+                    background: #dbeafe !important;
+                    color: #0f172a !important;
+                    font-weight: 800 !important;
+                    font-size: 15px !important;
+                    padding: 11px 10px !important;
+                    border: 1px solid #cbd5e1 !important;
+                    text-align: center !important;
+                    white-space: nowrap !important;
+                }
+                .org-tbl td {
+                    padding: 10px 10px !important;
+                    border: 1px solid #e2e8f0 !important;
+                    font-size: 14.5px !important;
+                    font-weight: 800 !important;
+                    color: #0f172a !important;
+                    text-align: center !important;
+                    white-space: nowrap !important;
+                }
+                .org-tbl tbody tr:nth-child(even) td {
+                    background: #f8fafc !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown('<div class="org-sec-hdr-center">إضافة فرع أو وحدة</div>', unsafe_allow_html=True)
+        st.markdown('<div class="org-form-box">', unsafe_allow_html=True)
         with st.form("add_dept_form", clear_on_submit=True):
-            dc1, dc2, dc3 = st.columns([1.5, 2.5, 1])
+            dc1, dc2 = st.columns(2)
             with dc1:
-                d_code = st.text_input("كود الفرع", placeholder="مثال: BR-01")
+                st.markdown('<div class="org-lbl-bold-center">كود الفرع</div>', unsafe_allow_html=True)
+                d_code = st.text_input("كود الفرع", placeholder="مثال: BR-01", label_visibility="collapsed")
             with dc2:
-                d_name = st.text_input("اسم الفرع / القسم", placeholder="مثال: فرع إمبابة")
-            with dc3:
-                st.write("")
-                st.write("")
-                add_dept_btn = st.form_submit_button("إضافة فرع", type="primary")
+                st.markdown('<div class="org-lbl-bold-center">اسم الفرع</div>', unsafe_allow_html=True)
+                d_name = st.text_input("اسم الفرع", placeholder="مثال: فرع إمبابة", label_visibility="collapsed")
+
+            st.write("")
+            _, mid_add_dept_col, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_add_dept_col:
+                add_dept_btn = st.form_submit_button("➕ إضافة فرع", type="primary", use_container_width=True)
 
             if add_dept_btn:
                 if d_code.strip() and d_name.strip():
                     insert_record("departments", {"code": d_code.strip(), "name": d_name.strip(), "active": True})
-                    st.success("✅ تمت إضافة الفرع.")
+                    write_audit_log(
+                        "departments",
+                        "create_department",
+                        "إضافة",
+                        f"إضافة فرع/وحدة: {d_name.strip()} ({d_code.strip()})",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success("✅ تمت إضافة الفرع بنجاح.")
                     st.rerun()
+                else:
+                    st.error("❌ يرجى إدخال كود الفرع واسم الفرع.")
 
-        st.dataframe(
-            [{"الكود": d.get("code"), "الاسم": d.get("name")} for d in departments],
-            use_container_width=True,
-            hide_index=True,
-        )
+        if departments:
+            tr_depts = "".join(
+                f"<tr><td>{d.get('name') or '—'}</td><td>{d.get('code') or '—'}</td></tr>"
+                for d in departments
+            )
+            st.markdown(
+                f"<div class='org-tbl-wrap'><table class='org-tbl'>"
+                f"<thead><tr><th>الاسم</th><th>الكود</th></tr></thead>"
+                f"<tbody>{tr_depts}</tbody>"
+                f"</table></div>",
+                unsafe_allow_html=True,
+            )
+
+            st.divider()
+            st.markdown('<div class="org-sec-hdr-center">تعديل بيانات الفرع أو الوحدة</div>', unsafe_allow_html=True)
+            dept_edit_map = {
+                f"{d.get('name') or '—'} ({d.get('code') or '—'})": d
+                for d in departments
+                if d.get("id")
+            }
+            if dept_edit_map:
+                _, mid_sel_d, _ = st.columns([1.0, 2.2, 1.0])
+                with mid_sel_d:
+                    st.markdown('<div class="org-lbl-bold-center">اختر الفرع للتعديل</div>', unsafe_allow_html=True)
+                    sel_dept_lbl = st.selectbox(
+                        "اختر الفرع للتعديل",
+                        list(dept_edit_map.keys()),
+                        key="edit_dept_picker",
+                        label_visibility="collapsed",
+                    )
+                picked_dept = dept_edit_map[sel_dept_lbl]
+
+                with st.form(f"edit_dept_form_{picked_dept['id']}"):
+                    edc1, edc2 = st.columns(2)
+                    with edc1:
+                        st.markdown('<div class="org-lbl-bold-center">كود الفرع</div>', unsafe_allow_html=True)
+                        upd_d_code = st.text_input("كود الفرع", value=str(picked_dept.get("code") or ""), label_visibility="collapsed")
+                    with edc2:
+                        st.markdown('<div class="org-lbl-bold-center">اسم الفرع</div>', unsafe_allow_html=True)
+                        upd_d_name = st.text_input("اسم الفرع", value=str(picked_dept.get("name") or ""), label_visibility="collapsed")
+
+                    st.write("")
+                    _, mid_upd_d_col, _ = st.columns([1.4, 2.2, 1.4])
+                    with mid_upd_d_col:
+                        sub_upd_dept = st.form_submit_button("💾 حفظ تعديل الفرع", type="primary", use_container_width=True)
+
+                    if sub_upd_dept:
+                        if not upd_d_code.strip() or not upd_d_name.strip():
+                            st.error("❌ يرجى إدخال كود الفرع واسم الفرع.")
+                        else:
+                            update_record("departments", picked_dept["id"], {
+                                "code": upd_d_code.strip(),
+                                "name": upd_d_name.strip(),
+                            })
+                            write_audit_log(
+                                "departments",
+                                "update_department",
+                                "تعديل",
+                                f"تعديل فرع/وحدة: {upd_d_name.strip()} ({upd_d_code.strip()})",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.success("✅ تم حفظ تعديل الفرع بنجاح.")
+                            st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_admin_tab == "perms":
         st.markdown(
