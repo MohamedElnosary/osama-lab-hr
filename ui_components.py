@@ -728,6 +728,40 @@ import json as _notif_json
 _NOTIF_SEEN_PATH = "/tmp/osama_lab_seen_pr_adv_notifs.json"
 
 
+def _parse_raw_permissions(emp_obj: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(emp_obj, dict):
+        return {}
+    raw = emp_obj.get("permissions")
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = _notif_json.loads(raw)
+            if isinstance(parsed, dict):
+                return dict(parsed)
+        except Exception:
+            pass
+    return {}
+
+
+def _perm_bool(p_dict: Dict[str, Any], key: str, default_val: bool) -> bool:
+    if key not in p_dict or p_dict[key] is None:
+        return bool(default_val)
+    val = p_dict[key]
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "1", "yes", "on"):
+            return True
+        if low in ("false", "0", "no", "off", ""):
+            return False
+    return bool(val)
+
+
+
 def _load_persisted_seen_notifs(uid: str) -> set:
     out = set(st.session_state.get(f"seen_pr_adv_notif_ids_{uid}") or [])
     try:
@@ -1691,21 +1725,21 @@ def render_leaves_module(
     cas_used = float(my_bal.get("used_casual") or 0)
     casual_rem = cas_total - cas_used
 
-    raw_p_lv = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    raw_p_lv = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
         can_manage_all_balances = True
         show_lv_create = True
         show_lv_log = True
         show_lv_bal = True
     else:
-        if "sub_leaves_all_bal" in raw_p_lv and raw_p_lv["sub_leaves_all_bal"] is not None:
-            can_manage_all_balances = bool(raw_p_lv["sub_leaves_all_bal"])
-        else:
-            can_manage_all_balances = user_role in ("chairman", "vice_chairman", "hr")
-
-        show_lv_create = bool(raw_p_lv["sub_leaves_create"]) if ("sub_leaves_create" in raw_p_lv and raw_p_lv["sub_leaves_create"] is not None) else True
-        show_lv_log = bool(raw_p_lv["sub_leaves_log"]) if ("sub_leaves_log" in raw_p_lv and raw_p_lv["sub_leaves_log"] is not None) else True
-        show_lv_bal = bool(raw_p_lv["sub_leaves_bal"]) if ("sub_leaves_bal" in raw_p_lv and raw_p_lv["sub_leaves_bal"] is not None) else True
+        can_manage_all_balances = _perm_bool(
+            raw_p_lv,
+            "sub_leaves_all_bal",
+            user_role in ("chairman", "vice_chairman", "hr"),
+        )
+        show_lv_create = _perm_bool(raw_p_lv, "sub_leaves_create", True)
+        show_lv_log = _perm_bool(raw_p_lv, "sub_leaves_log", True)
+        show_lv_bal = _perm_bool(raw_p_lv, "sub_leaves_bal", True)
 
     tab_defs: List[Tuple[str, str]] = []
     if show_lv_create:
@@ -2168,7 +2202,7 @@ def render_leaves_module(
             )
         with c_r4:
             st.write("")
-            if perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
+            if can_manage_all_balances or perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
                 if st.button("⚡ تحديث أرصدة الإجازات", type="primary"):
                     for emp in employees:
                         if (emp.get("status") or "active") != "active":
@@ -2280,7 +2314,7 @@ def render_penalties_rewards_advances(
     user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
-    raw_p_pr = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    raw_p_pr = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
         can_create_pr = True
         show_adv_req = True
@@ -2288,23 +2322,16 @@ def render_penalties_rewards_advances(
         show_adv_track = True
         can_view_hr_settle = True
     else:
-        if "sub_pr_add" in raw_p_pr and raw_p_pr["sub_pr_add"] is not None:
-            can_create_pr = bool(raw_p_pr["sub_pr_add"]) and not perms.get("is_monitor_only")
-        else:
-            can_create_pr = (
-                user_role in ("manager", "senior")
-                or perms.get("approve_penalties")
-                or perms.get("approve_rewards")
-            ) and not perms.get("is_monitor_only")
-
-        show_adv_req = bool(raw_p_pr["sub_adv_req"]) if ("sub_adv_req" in raw_p_pr and raw_p_pr["sub_adv_req"] is not None) else True
-        show_pr_track = bool(raw_p_pr["sub_pr_track"]) if ("sub_pr_track" in raw_p_pr and raw_p_pr["sub_pr_track"] is not None) else True
-        show_adv_track = bool(raw_p_pr["sub_adv_track"]) if ("sub_adv_track" in raw_p_pr and raw_p_pr["sub_adv_track"] is not None) else True
-
-        if "sub_adv_settle" in raw_p_pr and raw_p_pr["sub_adv_settle"] is not None:
-            can_view_hr_settle = bool(raw_p_pr["sub_adv_settle"])
-        else:
-            can_view_hr_settle = user_role == "hr"
+        default_can_pr = (
+            user_role in ("manager", "senior")
+            or bool(perms.get("approve_penalties"))
+            or bool(perms.get("approve_rewards"))
+        )
+        can_create_pr = _perm_bool(raw_p_pr, "sub_pr_add", default_can_pr) and not bool(perms.get("is_monitor_only"))
+        show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
+        show_pr_track = _perm_bool(raw_p_pr, "sub_pr_track", True)
+        show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
+        can_view_hr_settle = _perm_bool(raw_p_pr, "sub_adv_settle", user_role == "hr")
 
     tab_defs: List[Tuple[str, str]] = []
     if can_create_pr:
@@ -3026,7 +3053,7 @@ def render_attendance_and_payroll(
     grace_late = int(org_settings.get("grace_late_minutes") if org_settings.get("grace_late_minutes") is not None else 15)
     grace_early = int(org_settings.get("grace_early_minutes") if org_settings.get("grace_early_minutes") is not None else 5)
 
-    raw_p_att = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    raw_p_att = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
         show_att_sheet = True
         can_upload_att = True
@@ -3034,11 +3061,11 @@ def render_attendance_and_payroll(
         show_pay_my = True
         can_view_all_payroll_sheet = True
     else:
-        show_att_sheet = bool(raw_p_att["sub_att_sheet"]) if ("sub_att_sheet" in raw_p_att and raw_p_att["sub_att_sheet"] is not None) else True
-        can_upload_att = bool(raw_p_att["sub_att_upload"]) if ("sub_att_upload" in raw_p_att and raw_p_att["sub_att_upload"] is not None) else (user_role == "hr" or bool(perms.get("manage_payroll")))
-        can_view_ot_log = bool(raw_p_att["sub_att_ot"]) if ("sub_att_ot" in raw_p_att and raw_p_att["sub_att_ot"] is not None) else (user_role == "hr" or bool(perms.get("manage_payroll")))
-        show_pay_my = bool(raw_p_att["sub_pay_my"]) if ("sub_pay_my" in raw_p_att and raw_p_att["sub_pay_my"] is not None) else True
-        can_view_all_payroll_sheet = bool(raw_p_att["sub_pay_all"]) if ("sub_pay_all" in raw_p_att and raw_p_att["sub_pay_all"] is not None) else (user_role in ("hr", "chairman"))
+        show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
+        can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", user_role == "hr" or bool(perms.get("manage_payroll")))
+        can_view_ot_log = _perm_bool(raw_p_att, "sub_att_ot", user_role == "hr" or bool(perms.get("manage_payroll")))
+        show_pay_my = _perm_bool(raw_p_att, "sub_pay_my", True)
+        can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", user_role in ("hr", "chairman"))
 
     att_by_emp_date: Dict[tuple, Dict[str, Any]] = {}
     for rec in attendance_logs:
@@ -5033,19 +5060,19 @@ def render_admin_and_staff(
     eff_org = get_effective_org_state(org_settings)
     fa_types_list = _get_fixed_allowance_types(eff_org)
 
-    if not (perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "hr")):
+    raw_p_adm = _parse_raw_permissions(current_user)
+    if not (_perm_bool(raw_p_adm, "screen_admin", False) or perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "hr")):
         st.warning("هذا القسم مخصص للإدارة والموارد البشرية.")
         return
 
-    raw_p_adm = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
     admin_tab_defs: List[Tuple[str, str]] = []
-    if user_role == "general_manager" or raw_p_adm.get("sub_admin_emp", True):
+    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_emp", True):
         admin_tab_defs.append(("emp", "👤 الموظفون"))
-    if user_role == "general_manager" or raw_p_adm.get("sub_admin_org", True):
+    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_org", True):
         admin_tab_defs.append(("org", "🏢 الفروع"))
-    if user_role == "general_manager" or raw_p_adm.get("sub_admin_perms", True):
+    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_perms", True):
         admin_tab_defs.append(("perms", "🔐 الصلاحيات"))
-    if user_role == "general_manager" or raw_p_adm.get("sub_admin_kpi_cfg", True):
+    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_kpi_cfg", True):
         admin_tab_defs.append(("kpi_cfg", "🎯 KPIs"))
     if not admin_tab_defs:
         admin_tab_defs = [("emp", "👤 الموظفون")]
@@ -5628,7 +5655,7 @@ def render_admin_and_staff(
             p_emp_role = str(p_emp.get("role") or "employee").strip().lower()
             is_gm_target = p_emp_role == "general_manager"
             eff = get_effective_permissions(p_emp)
-            raw_p_dict = p_emp.get("permissions") if isinstance(p_emp.get("permissions"), dict) else {}
+            raw_p_dict = _parse_raw_permissions(p_emp)
 
             screen_tree: List[Dict[str, Any]] = [
                 {
@@ -5745,7 +5772,7 @@ def render_admin_and_staff(
                 for grp in screen_tree:
                     m_key = grp["main_key"]
                     m_lbl = grp["main_label"]
-                    m_def = bool(raw_p_dict[m_key]) if m_key in raw_p_dict else bool(grp["default_main"])
+                    m_def = _perm_bool(raw_p_dict, m_key, bool(grp["default_main"]))
                     sub_list = grp["subs"]
 
                     if not sub_list:
@@ -5765,7 +5792,7 @@ def render_admin_and_staff(
 
                             s_cols = st.columns(min(3, len(sub_list)))
                             for idx_s, (s_key, s_lbl, s_def_fallback) in enumerate(sub_list):
-                                cur_s_val = bool(raw_p_dict[s_key]) if s_key in raw_p_dict else bool(s_def_fallback)
+                                cur_s_val = _perm_bool(raw_p_dict, s_key, bool(s_def_fallback))
                                 with s_cols[idx_s % len(s_cols)]:
                                     collected_perms[s_key] = st.checkbox(
                                         s_lbl,
@@ -5795,6 +5822,10 @@ def render_admin_and_staff(
 
                     update_record("employees", p_emp["id"], {"permissions": final_perm_payload})
                     p_emp["permissions"] = final_perm_payload
+                    try:
+                        st.cache_data.clear()
+                    except Exception:
+                        pass
                     write_audit_log(
                         "employees",
                         "update_permissions",
