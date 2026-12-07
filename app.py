@@ -426,6 +426,7 @@ def main() -> None:
             shifts,
             org_settings,
             official_holidays=official_holidays,
+            leave_types=leave_types,
         )
     elif page == "اللوائح":
         render_regulations_module(current_user=current_user, org_settings=org_settings)
