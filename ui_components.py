@@ -67,7 +67,7 @@ EMPLOYEE_JOB_TITLES: List[str] = [
     "موظف استقبال وسحب عينات",
     "موظف خدمة عملاء",
     "كيميائي",
-    "senior",
+    "سينيور",
     "مدير مباشر",
     "مدير عام",
 ]
@@ -6616,7 +6616,7 @@ def render_admin_and_staff(
         return
 
     admin_tab_defs: List[Tuple[str, str]] = [
-        ("emp", "👤 الموظفون وتعديل البيانات"),
+        ("emp", "👤 الموظفون"),
         ("org", "🏢 الفروع"),
         ("perms", "🔐 الصلاحيات والإعدادات"),
         ("kpi_cfg", "🎯 KPIs"),
@@ -6624,31 +6624,88 @@ def render_admin_and_staff(
     active_admin_tab = _render_button_tabs(admin_tab_defs, "admin_staff_active_btn")
 
     if active_admin_tab == "emp":
-        st.markdown("#### إضافة موظف جديد")
+        st.markdown(
+            """
+            <style>
+                .emp-admin-lbl-bold-center {
+                    font-size: 14px !important;
+                    font-weight: 800 !important;
+                    color: #0f172a !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 8px 0 4px 0 !important;
+                }
+                .emp-admin-sec-center {
+                    font-size: 17px !important;
+                    font-weight: 800 !important;
+                    color: #0f4c5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 12px 0 8px 0 !important;
+                }
+                .emp-admin-form-wrap input,
+                .emp-admin-form-wrap textarea,
+                .emp-admin-form-wrap [data-baseweb="select"] > div,
+                .emp-admin-form-wrap [data-baseweb="select"] span,
+                .emp-admin-form-wrap [data-testid="stDateInput"] input,
+                .emp-admin-form-wrap [data-testid="stTimeInput"] input {
+                    text-align: center !important;
+                    justify-content: center !important;
+                    font-weight: 700 !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        role_ar_map: Dict[str, str] = {
+            "employee": "موظف",
+            "senior": "سينيور",
+            "manager": "مدير مباشر",
+            "hr": "موظف الموارد البشرية",
+            "general_manager": "المدير العام",
+            "chairman": "رئيس مجلس الإدارة",
+            "vice_chairman": "نائب رئيس مجلس الإدارة",
+        }
+        role_code_keys = list(role_ar_map.keys())
+
+        st.markdown('<div class="emp-admin-sec-center">إضافة موظف جديد</div>', unsafe_allow_html=True)
+        st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
+
         dept_choices = {d.get("name", ""): d["id"] for d in departments}
-        emp_ref_choices = {"لا يوجد": None}
+        emp_ref_choices: Dict[str, Any] = {"لا يوجد": None}
         for e in employees:
-            emp_ref_choices[f"{e.get('name_ar')} ({e.get('role')})"] = e.get("team_user_id") or e.get("id")
+            r_code = str(e.get("role") or "employee").strip().lower()
+            r_ar_disp = role_ar_map.get(r_code, r_code)
+            emp_ref_choices[f"{e.get('name_ar')} ({r_ar_disp})"] = e.get("team_user_id") or e.get("id")
 
         t_col1, t_col2, t_col3 = st.columns(3)
         with t_col1:
-            add_w_start = st.time_input("من الساعة", value=time(9, 0), key="add_emp_work_start")
+            st.markdown('<div class="emp-admin-lbl-bold-center">من الساعة</div>', unsafe_allow_html=True)
+            add_w_start = st.time_input("من الساعة", value=time(9, 0), key="add_emp_work_start", label_visibility="collapsed")
         with t_col2:
-            add_w_end = st.time_input("إلى الساعة", value=time(17, 0), key="add_emp_work_end")
+            st.markdown('<div class="emp-admin-lbl-bold-center">إلى الساعة</div>', unsafe_allow_html=True)
+            add_w_end = st.time_input("إلى الساعة", value=time(17, 0), key="add_emp_work_end", label_visibility="collapsed")
         add_hours_val = _calculate_work_hours(add_w_start, add_w_end)
         add_hours_str = f"{add_hours_val:g} ساعات" if add_hours_val != 1.0 else "ساعة واحدة"
         with t_col3:
-            st.text_input("عدد ساعات العمل", value=add_hours_str, disabled=True, key=f"add_emp_hours_box_{add_hours_val}")
+            st.markdown('<div class="emp-admin-lbl-bold-center">عدد ساعات العمل</div>', unsafe_allow_html=True)
+            st.text_input("عدد ساعات العمل", value=add_hours_str, disabled=True, key=f"add_emp_hours_box_{add_hours_val}", label_visibility="collapsed")
 
         sal_fa_col1, sal_fa_col2 = st.columns([1.2, 2.8])
         with sal_fa_col1:
-            base_sal = st.number_input("المرتب الأساسي (جنيه)", min_value=0.0, value=5000.0, step=250.0, key="add_emp_base_sal")
+            st.markdown('<div class="emp-admin-lbl-bold-center">المرتب الأساسي (جنيه)</div>', unsafe_allow_html=True)
+            base_sal = st.number_input("المرتب الأساسي (جنيه)", min_value=0.0, value=5000.0, step=250.0, key="add_emp_base_sal", label_visibility="collapsed")
         with sal_fa_col2:
+            st.markdown('<div class="emp-admin-lbl-bold-center">مكافآت ثابتة (اختر بنداً أو أكثر)</div>', unsafe_allow_html=True)
             selected_add_fa_names = st.multiselect(
                 "مكافآت ثابتة (اختر بنداً أو أكثر)",
                 fa_types_list,
                 default=[],
                 key="add_emp_fa_multiselect",
+                label_visibility="collapsed",
             )
 
         add_fa_values: Dict[str, float] = {}
@@ -6657,6 +6714,7 @@ def render_admin_and_staff(
             fa_cols = st.columns(min(4, len(selected_add_fa_names)))
             for idx_fa, fa_lbl in enumerate(selected_add_fa_names):
                 with fa_cols[idx_fa % len(fa_cols)]:
+                    st.markdown(f'<div class="emp-admin-lbl-bold-center">{fa_lbl} (ج)</div>', unsafe_allow_html=True)
                     add_fa_values[fa_lbl] = float(
                         st.number_input(
                             f"{fa_lbl} (ج)",
@@ -6664,35 +6722,57 @@ def render_admin_and_staff(
                             value=0.0,
                             step=50.0,
                             key=f"add_emp_fa_val_{fa_lbl}",
+                            label_visibility="collapsed",
                         )
                     )
 
         with st.form("create_emp_form", clear_on_submit=True):
             c1, c2, c3 = st.columns(3)
             with c1:
-                eno = st.text_input("الرقم الوظيفي", placeholder="مثال: 101")
-                name_ar = st.text_input("اسم الموظف", placeholder="الاسم الرباعي")
-                job_title = st.selectbox("المسمى الوظيفي", EMPLOYEE_JOB_TITLES)
+                st.markdown('<div class="emp-admin-lbl-bold-center">الرقم الوظيفي</div>', unsafe_allow_html=True)
+                eno = st.text_input("الرقم الوظيفي", placeholder="مثال: 101", label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">اسم الموظف</div>', unsafe_allow_html=True)
+                name_ar = st.text_input("اسم الموظف", placeholder="الاسم الرباعي", label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">المسمى الوظيفي</div>', unsafe_allow_html=True)
+                job_title = st.selectbox("المسمى الوظيفي", EMPLOYEE_JOB_TITLES, label_visibility="collapsed")
             with c2:
-                hire_dt = st.date_input("تاريخ التعيين", value=date.today())
+                st.markdown('<div class="emp-admin-lbl-bold-center">تاريخ التعيين</div>', unsafe_allow_html=True)
+                hire_dt = st.date_input("تاريخ التعيين", value=date.today(), label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">الدور الوظيفي</div>', unsafe_allow_html=True)
                 role_val = st.selectbox(
                     "الدور الوظيفي",
-                    ["employee", "senior", "manager", "hr", "general_manager", "chairman", "vice_chairman"],
+                    role_code_keys,
+                    format_func=lambda r_k: role_ar_map.get(r_k, r_k),
+                    label_visibility="collapsed",
                 )
-                dept_lbl = st.selectbox("الفرع / القسم", ["—"] + list(dept_choices.keys()))
+                st.markdown('<div class="emp-admin-lbl-bold-center">الفرع / الوحدة</div>', unsafe_allow_html=True)
+                dept_lbl = st.selectbox("الفرع / الوحدة", ["—"] + list(dept_choices.keys()), label_visibility="collapsed")
             with c3:
-                pin_val = st.text_input("رمز الدخول (PIN)", value="1234")
-                sen_lbl = st.selectbox("الـ Senior المسؤول عن الإجازات (إن وُجد)", list(emp_ref_choices.keys()))
-                mgr_lbl = st.selectbox("المدير المباشر / مدير الفرع", list(emp_ref_choices.keys()))
+                st.markdown('<div class="emp-admin-lbl-bold-center">رمز الدخول (PIN)</div>', unsafe_allow_html=True)
+                pin_val = st.text_input("رمز الدخول (PIN)", value="1234", label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">اليوزر نيم</div>', unsafe_allow_html=True)
+                uname_val = st.text_input("اليوزر نيم", placeholder="اسم المستخدم للدخول", label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">السينيور</div>', unsafe_allow_html=True)
+                sen_lbl = st.selectbox("السينيور", list(emp_ref_choices.keys()), label_visibility="collapsed")
 
-            if st.form_submit_button("إضافة الموظف", type="primary"):
+            _, mid_mgr_col, _ = st.columns([1.0, 1.4, 1.0])
+            with mid_mgr_col:
+                st.markdown('<div class="emp-admin-lbl-bold-center">المدير المباشر / مدير الفرع</div>', unsafe_allow_html=True)
+                mgr_lbl = st.selectbox("المدير المباشر / مدير الفرع", list(emp_ref_choices.keys()), label_visibility="collapsed")
+
+            st.write("")
+            _, mid_add_emp_col, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_add_emp_col:
+                sub_add_emp = st.form_submit_button("إضافة الموظف", type="primary", use_container_width=True)
+
+            if sub_add_emp:
                 if eno.strip() and name_ar.strip():
                     clean_fa_payload = {
                         k: round_half_up_2(float(v or 0))
                         for k, v in add_fa_values.items()
                         if float(v or 0) > 0
                     }
-                    insert_record("employees", {
+                    new_emp_payload: Dict[str, Any] = {
                         "employee_no": eno.strip(),
                         "name_ar": name_ar.strip(),
                         "job_title": str(job_title).strip(),
@@ -6709,22 +6789,30 @@ def render_admin_and_staff(
                         "pin_code": pin_val.strip(),
                         "status": "active",
                         "created_by": user_id,
-                    })
+                    }
+                    if uname_val.strip():
+                        new_emp_payload["username"] = uname_val.strip()
+                    try:
+                        insert_record("employees", new_emp_payload)
+                    except Exception:
+                        new_emp_payload.pop("username", None)
+                        insert_record("employees", new_emp_payload)
                     write_audit_log(
                         "employees",
                         "create_employee",
                         "إضافة",
-                        f"إضافة الموظف {name_ar.strip()} ({eno.strip()}) — المسمى: {job_title}",
+                        f"إضافة الموظف {name_ar.strip()} ({eno.strip()}) — الدور: {role_ar_map.get(role_val, role_val)} — المسمى: {job_title}",
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
                     st.success("✅ تمت إضافة الموظف بنجاح.")
                     st.rerun()
 
-        st.markdown("#### تعديل بيانات الموظفين (الاسم، المسمى الوظيفي، تاريخ التعيين، المرتب، المكافآت الثابتة، ومواعيد العمل)")
+        st.markdown('<div class="emp-admin-sec-center">تعديل بيانات الموظفين</div>', unsafe_allow_html=True)
         if employees:
             edit_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in employees}
-            sel_edit = st.selectbox("اختر موظفاً للتعديل", list(edit_map.keys()), key="edit_emp_picker")
+            st.markdown('<div class="emp-admin-lbl-bold-center">اختر موظفاً للتعديل</div>', unsafe_allow_html=True)
+            sel_edit = st.selectbox("اختر موظفاً للتعديل", list(edit_map.keys()), key="edit_emp_picker", label_visibility="collapsed")
             target_e = edit_map[sel_edit]
 
             default_start_t = _parse_time_safe(target_e.get("work_start_time"), time(9, 0))
@@ -6732,31 +6820,38 @@ def render_admin_and_staff(
 
             et_col1, et_col2, et_col3 = st.columns(3)
             with et_col1:
-                upd_w_start = st.time_input("من الساعة (تعديل)", value=default_start_t, key=f"upd_w_start_{target_e['id']}")
+                st.markdown('<div class="emp-admin-lbl-bold-center">من الساعة</div>', unsafe_allow_html=True)
+                upd_w_start = st.time_input("من الساعة (تعديل)", value=default_start_t, key=f"upd_w_start_{target_e['id']}", label_visibility="collapsed")
             with et_col2:
-                upd_w_end = st.time_input("إلى الساعة (تعديل)", value=default_end_t, key=f"upd_w_end_{target_e['id']}")
+                st.markdown('<div class="emp-admin-lbl-bold-center">إلى الساعة</div>', unsafe_allow_html=True)
+                upd_w_end = st.time_input("إلى الساعة (تعديل)", value=default_end_t, key=f"upd_w_end_{target_e['id']}", label_visibility="collapsed")
             upd_hours_val = _calculate_work_hours(upd_w_start, upd_w_end)
             with et_col3:
-                st.text_input("عدد ساعات العمل", value=f"{upd_hours_val:g} ساعات", disabled=True, key=f"upd_emp_hours_{target_e['id']}_{upd_hours_val}")
+                st.markdown('<div class="emp-admin-lbl-bold-center">عدد ساعات العمل</div>', unsafe_allow_html=True)
+                st.text_input("عدد ساعات العمل", value=f"{upd_hours_val:g} ساعات", disabled=True, key=f"upd_emp_hours_{target_e['id']}_{upd_hours_val}", label_visibility="collapsed")
 
             existing_fa_map = extract_active_fixed_allowances(target_e)
             all_fa_options_edit = list(dict.fromkeys(fa_types_list + list(existing_fa_map.keys())))
 
             upd_sal_col, upd_fa_sel_col = st.columns([1.2, 2.8])
             with upd_sal_col:
+                st.markdown('<div class="emp-admin-lbl-bold-center">المرتب الأساسي (جنيه)</div>', unsafe_allow_html=True)
                 new_sal = st.number_input(
                     "المرتب الأساسي",
                     min_value=0.0,
                     value=float(target_e.get("base_salary") or 0),
                     step=250.0,
                     key=f"upd_emp_sal_{target_e['id']}",
+                    label_visibility="collapsed",
                 )
             with upd_fa_sel_col:
+                st.markdown('<div class="emp-admin-lbl-bold-center">مكافآت ثابتة للموظف</div>', unsafe_allow_html=True)
                 picked_upd_fa = st.multiselect(
                     "مكافآت ثابتة للموظف",
                     all_fa_options_edit,
                     default=list(existing_fa_map.keys()),
                     key=f"upd_emp_fa_sel_{target_e['id']}",
+                    label_visibility="collapsed",
                 )
 
             upd_fa_values: Dict[str, float] = {}
@@ -6764,6 +6859,7 @@ def render_admin_and_staff(
                 u_fa_cols = st.columns(min(4, len(picked_upd_fa)))
                 for idx_u, fa_lbl_u in enumerate(picked_upd_fa):
                     with u_fa_cols[idx_u % len(u_fa_cols)]:
+                        st.markdown(f'<div class="emp-admin-lbl-bold-center">{fa_lbl_u} (ج)</div>', unsafe_allow_html=True)
                         def_val_u = float(existing_fa_map.get(fa_lbl_u) or 0.0)
                         upd_fa_values[fa_lbl_u] = float(
                             st.number_input(
@@ -6772,6 +6868,7 @@ def render_admin_and_staff(
                                 value=def_val_u,
                                 step=50.0,
                                 key=f"upd_emp_fa_val_{target_e['id']}_{fa_lbl_u}",
+                                label_visibility="collapsed",
                             )
                         )
 
@@ -6781,13 +6878,27 @@ def render_admin_and_staff(
 
             with st.form("edit_emp_form"):
                 ec1, ec2, ec3 = st.columns(3)
-                new_name = ec1.text_input("الاسم", value=target_e.get("name_ar") or "")
-                new_title = ec2.selectbox("المسمى الوظيفي", jt_options_edit, index=def_jt_idx)
-                new_hire = ec3.date_input("تاريخ التعيين", value=parse_date_safe(target_e.get("hire_date")) or date.today())
+                with ec1:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">الاسم</div>', unsafe_allow_html=True)
+                    new_name = st.text_input("الاسم", value=target_e.get("name_ar") or "", label_visibility="collapsed")
+                with ec2:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">المسمى الوظيفي</div>', unsafe_allow_html=True)
+                    new_title = st.selectbox("المسمى الوظيفي", jt_options_edit, index=def_jt_idx, label_visibility="collapsed")
+                with ec3:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">تاريخ التعيين</div>', unsafe_allow_html=True)
+                    new_hire = st.date_input("تاريخ التعيين", value=parse_date_safe(target_e.get("hire_date")) or date.today(), label_visibility="collapsed")
 
-                new_status = st.selectbox("الحالة", ["active", "inactive"], index=0 if (target_e.get("status") or "active") == "active" else 1)
+                _, mid_st_col, _ = st.columns([1.0, 1.4, 1.0])
+                with mid_st_col:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">الحالة</div>', unsafe_allow_html=True)
+                    new_status = st.selectbox("الحالة", ["active", "inactive"], index=0 if (target_e.get("status") or "active") == "active" else 1, label_visibility="collapsed")
 
-                if st.form_submit_button("حفظ التعديلات", type="primary"):
+                st.write("")
+                _, mid_upd_emp_col, _ = st.columns([1.4, 2.2, 1.4])
+                with mid_upd_emp_col:
+                    sub_upd_emp = st.form_submit_button("حفظ التعديلات", type="primary", use_container_width=True)
+
+                if sub_upd_emp:
                     clean_upd_fa = {
                         k: round_half_up_2(float(v or 0))
                         for k, v in upd_fa_values.items()
@@ -6816,6 +6927,8 @@ def render_admin_and_staff(
                     st.success("✅ تم حفظ تعديلات الموظف.")
                     st.rerun()
 
+        st.markdown("</div>", unsafe_allow_html=True)
+
         st.dataframe(
             [
                 {
@@ -6828,7 +6941,7 @@ def render_admin_and_staff(
                     ),
                     "إلى الساعة": str(e.get("work_end_time") or "17:00")[:5],
                     "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
-                    "الدور": e.get("role"),
+                    "الدور": role_ar_map.get(str(e.get("role") or "").strip().lower(), e.get("role")),
                     "المسمى الوظيفي": e.get("job_title"),
                     "رقم": e.get("employee_no"),
                     "الاسم": e.get("name_ar"),
