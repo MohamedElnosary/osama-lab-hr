@@ -1750,7 +1750,7 @@ def render_leaves_module(
         tab_defs.append(("bal", "⚖️ الرصيد"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
-    if not admin_tab_defs:
+    if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
 
@@ -2044,10 +2044,8 @@ def render_leaves_module(
                                 by_name=current_user.get("name_ar", ""),
                                 by_user_id=user_id,
                             )
-                            st.session_state["show_leave_create_modal"] = False
-                            st.session_state["leaves_active_sub_btn"] = "log"
+                            st.session_state["show_leave_create_modal"] = True
                             st.success("✅ تم إرسال طلب الإجازة بنجاح.")
-                            st.rerun()
                 st.markdown("</div>", unsafe_allow_html=True)
 
     if active_sub == "log":
