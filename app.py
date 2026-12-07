@@ -238,7 +238,15 @@ def main() -> None:
 
         if "current_user" in st.session_state and st.session_state["current_user"]:
             cur_uid = str(st.session_state["current_user"].get("id") or "")
-            matched_emp = next((e for e in employees if str(e.get("id") or "") == cur_uid), None)
+            cur_tuid = str(st.session_state["current_user"].get("team_user_id") or "")
+            matched_emp = next(
+                (
+                    e for e in employees
+                    if str(e.get("id") or "") == cur_uid
+                    or (cur_tuid and str(e.get("team_user_id") or "") == cur_tuid)
+                ),
+                None,
+            )
             if matched_emp:
                 st.session_state["current_user"] = matched_emp
     except Exception as exc:
@@ -319,15 +327,31 @@ def main() -> None:
             st.session_state.pop("active_page", None)
             st.rerun()
 
+    def _has_screen_perm(emp_obj: Dict[str, Any], s_key: str, default_enabled: bool = True) -> bool:
+        r_code = str(emp_obj.get("role") or "employee").strip().lower()
+        if r_code == "general_manager":
+            return True
+        p_dict = emp_obj.get("permissions") if isinstance(emp_obj.get("permissions"), dict) else {}
+        if s_key in p_dict and p_dict[s_key] is not None:
+            return bool(p_dict[s_key])
+        if s_key == "screen_admin":
+            if "manage_settings" in p_dict and p_dict["manage_settings"] is not None:
+                return bool(p_dict["manage_settings"])
+            return r_code == "hr"
+        return bool(default_enabled)
+
+    dash_allowed = _has_screen_perm(current_user, "screen_dashboard", True)
+
     if page == "الرئيسية":
         st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
 
-        with st.container():
-            st.markdown('<div class="home-dash-center">', unsafe_allow_html=True)
-            if st.button("📊 الداش بورد", key="home_mod_btn_الداش بورد", use_container_width=True):
-                st.session_state["active_page"] = "الداش بورد"
-                st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
+        if dash_allowed:
+            with st.container():
+                st.markdown('<div class="home-dash-center">', unsafe_allow_html=True)
+                if st.button("📊 الداش بورد", key="home_mod_btn_الداش بورد", use_container_width=True):
+                    st.session_state["active_page"] = "الداش بورد"
+                    st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
 
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
         complaints_home_lbl = (
@@ -342,29 +366,60 @@ def main() -> None:
             else "💰 الجزاءات والمكافآت والسلف"
         )
 
-        paired_rows = [
-            (("الإجازات والأرصدة", "🗓️ الإجازات والأرصدة"), ("الجزاءات والمكافآت والسلف", pr_adv_home_lbl)),
-            (("البصمة والـ Payroll", "⏱️ البصمة والـ Payroll"), ("الموافقات", approvals_lbl)),
-            (("التقارير", "📑 التقارير"), ("اللوائح", "📜 اللوائح")),
-            (("الشكاوى", complaints_home_lbl), ("الـ KPIs", "🎯 الـ KPIs")),
-            (("البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف"), ("الموظفون والفروع والصلاحيات", "👥 الموظفون والفروع والصلاحيات")),
+        ordered_menu_candidates = [
+            ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", True),
+            ("screen_pr_adv", "الجزاءات والمكافآت والسلف", pr_adv_home_lbl, True),
+            ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والـ Payroll", True),
+            ("screen_approvals", "الموافقات", approvals_lbl, True),
+            ("screen_reports", "التقارير", "📑 التقارير", True),
+            ("screen_regulations", "اللوائح", "📜 اللوائح", True),
+            ("screen_complaints", "الشكاوى", complaints_home_lbl, True),
+            ("screen_kpis", "الـ KPIs", "🎯 الـ KPIs", True),
+            ("screen_profile", "البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", True),
+            ("screen_admin", "الموظفون والفروع والصلاحيات", "👥 الإعدادات والصلاحيات", str(current_user.get("role") or "").lower() in ("general_manager", "hr")),
+        ]
+
+        visible_home_items = [
+            (p_key, p_lbl)
+            for s_k, p_key, p_lbl, def_en in ordered_menu_candidates
+            if _has_screen_perm(current_user, s_k, def_en)
         ]
 
         st.markdown('<div class="home-menu-wrapper">', unsafe_allow_html=True)
-        for right_item, left_item in paired_rows:
+        for idx_row in range(0, len(visible_home_items), 2):
             col_right, col_left = st.columns(2)
+            r_key, r_lbl = visible_home_items[idx_row]
             with col_right:
-                r_key, r_lbl = right_item
                 if st.button(r_lbl, key=f"home_mod_btn_{r_key}", use_container_width=True):
                     st.session_state["active_page"] = r_key
                     st.rerun()
-            with col_left:
-                l_key, l_lbl = left_item
-                if st.button(l_lbl, key=f"home_mod_btn_{l_key}", use_container_width=True):
-                    st.session_state["active_page"] = l_key
-                    st.rerun()
+            if idx_row + 1 < len(visible_home_items):
+                l_key, l_lbl = visible_home_items[idx_row + 1]
+                with col_left:
+                    if st.button(l_lbl, key=f"home_mod_btn_{l_key}", use_container_width=True):
+                        st.session_state["active_page"] = l_key
+                        st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
         return
+
+    page_screen_map = {
+        "الداش بورد": ("screen_dashboard", True),
+        "الإجازات والأرصدة": ("screen_leaves", True),
+        "الجزاءات والمكافآت والسلف": ("screen_pr_adv", True),
+        "البصمة والـ Payroll": ("screen_att_pay", True),
+        "الموافقات": ("screen_approvals", True),
+        "التقارير": ("screen_reports", True),
+        "اللوائح": ("screen_regulations", True),
+        "الشكاوى": ("screen_complaints", True),
+        "الـ KPIs": ("screen_kpis", True),
+        "البيانات الأساسية للموظف": ("screen_profile", True),
+        "الموظفون والفروع والصلاحيات": ("screen_admin", str(current_user.get("role") or "").lower() in ("general_manager", "hr")),
+    }
+    if page in page_screen_map:
+        s_k, s_def = page_screen_map[page]
+        if not _has_screen_perm(current_user, s_k, s_def):
+            st.session_state["active_page"] = "الرئيسية"
+            st.rerun()
 
     if page == "البيانات الأساسية للموظف":
         render_basic_employee_profile(current_user=current_user, employees=employees)
