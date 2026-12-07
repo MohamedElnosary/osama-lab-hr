@@ -6750,8 +6750,8 @@ def render_admin_and_staff(
             with c3:
                 st.markdown('<div class="emp-admin-lbl-bold-center">رمز الدخول (PIN)</div>', unsafe_allow_html=True)
                 pin_val = st.text_input("رمز الدخول (PIN)", value="1234", label_visibility="collapsed")
-                st.markdown('<div class="emp-admin-lbl-bold-center">اليوزر نيم</div>', unsafe_allow_html=True)
-                uname_val = st.text_input("اليوزر نيم", placeholder="اسم المستخدم للدخول", label_visibility="collapsed")
+                st.markdown('<div class="emp-admin-lbl-bold-center">اسم المستخدم</div>', unsafe_allow_html=True)
+                uname_val = st.text_input("اسم المستخدم", placeholder="أدخل اسم المستخدم", label_visibility="collapsed")
                 st.markdown('<div class="emp-admin-lbl-bold-center">السينيور</div>', unsafe_allow_html=True)
                 sen_lbl = st.selectbox("السينيور", list(emp_ref_choices.keys()), label_visibility="collapsed")
 
