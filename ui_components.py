@@ -6998,6 +6998,13 @@ def render_admin_and_staff(
         st.markdown(
             """
             <style>
+                [data-testid="stIconMaterial"],
+                span[data-testid="stIconMaterial"] {
+                    font-family: 'Material Symbols Rounded', 'Material Icons', sans-serif !important;
+                    font-weight: normal !important;
+                    font-style: normal !important;
+                    direction: ltr !important;
+                }
                 .perm-user-picker-wrap {
                     max-width: 460px !important;
                     margin: 4px auto 14px auto !important;
@@ -7009,10 +7016,33 @@ def render_admin_and_staff(
                     font-weight: 800 !important;
                     font-size: 15px !important;
                 }
-                .perm-main-card-title {
-                    font-size: 15.5px !important;
+                .perm-tree-wrap [data-testid="stExpander"] summary {
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: center !important;
+                    justify-content: flex-start !important;
+                    gap: 12px !important;
+                    padding: 10px 14px !important;
+                    background-color: #f8fafc !important;
+                }
+                .perm-tree-wrap [data-testid="stExpander"] summary [data-testid="stIconMaterial"] {
+                    margin-left: 10px !important;
+                    margin-right: 0 !important;
+                    flex-shrink: 0 !important;
+                }
+                .perm-tree-wrap [data-testid="stExpander"] summary p,
+                .perm-tree-wrap [data-testid="stExpander"] summary span:not([data-testid="stIconMaterial"]),
+                .perm-tree-wrap [data-testid="stExpander"] summary strong {
                     font-weight: 800 !important;
+                    font-size: 16px !important;
                     color: #0f4c5c !important;
+                    padding-right: 8px !important;
+                    margin: 0 !important;
+                }
+                .perm-tree-wrap [data-testid="stCheckbox"] label p,
+                .perm-tree-wrap [data-testid="stCheckbox"] label strong {
+                    font-weight: 800 !important;
+                    font-size: 14.5px !important;
                 }
             </style>
             """,
@@ -7153,6 +7183,7 @@ def render_admin_and_staff(
                 },
             ]
 
+            st.markdown('<div class="perm-tree-wrap">', unsafe_allow_html=True)
             with st.form(f"edit_perms_tree_form_{p_emp_id_str}"):
                 collected_perms: Dict[str, bool] = {}
 
@@ -7169,9 +7200,9 @@ def render_admin_and_staff(
                             key=f"chk_{p_emp_id_str}_{m_key}",
                         )
                     else:
-                        with st.expander(f"{m_lbl}", expanded=True):
+                        with st.expander(f"**{m_lbl}**", expanded=True):
                             all_checked = st.checkbox(
-                                f"تفعيل الشاشة بالكامل ({m_lbl})",
+                                f"**تفعيل الشاشة بالكامل ({m_lbl})**",
                                 value=m_def,
                                 key=f"chk_all_{p_emp_id_str}_{m_key}",
                             )
@@ -7189,7 +7220,7 @@ def render_admin_and_staff(
 
                 st.divider()
                 p_mon = st.checkbox(
-                    "وضع المتابعة فقط (بدون موافقات)",
+                    "**وضع المتابعة فقط (بدون موافقات)**",
                     value=bool(eff.get("is_monitor_only", False)),
                     key=f"chk_{p_emp_id_str}_is_monitor_only",
                 )
@@ -7217,6 +7248,58 @@ def render_admin_and_staff(
                         by_user_id=user_id,
                     )
                     st.success("✅ تم حفظ الصلاحيات بنجاح.")
+                    st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        st.divider()
+        st.markdown("#### 🌴 إدارة أنواع الإجازات (إضافة أنواع إجازات جديدة وتسميعها في شاشة الإجازات)")
+        with st.form("add_leave_type_admin_form", clear_on_submit=True):
+            lt_c1, lt_c2, lt_c3 = st.columns([2.2, 1.5, 1.5])
+            with lt_c1:
+                new_lt_name = st.text_input("اسم نوع الإجازة", placeholder="مثال: إجازة اعتيادي / إجازة عارضة / إجازة حج")
+            with lt_c2:
+                new_lt_code = st.text_input("كود الإجازة (إنجليزي)", placeholder="مثال: annual / casual / hajj")
+            with lt_c3:
+                new_lt_bal_field = st.selectbox(
+                    "الخصم من الرصيد",
+                    ["annual", "casual", "none"],
+                    format_func=lambda b_k: {
+                        "annual": "يُخصم من رصيد الاعتيادي",
+                        "casual": "يُخصم من رصيد العارضة",
+                        "none": "بدون خصم من الرصيد (إضافية/خاصة)",
+                    }[b_k],
+                )
+
+            lt_opt1, lt_opt2 = st.columns(2)
+            with lt_opt1:
+                new_lt_att = st.checkbox("تتطلب إرفاق مستند / تقرير", value=False)
+            with lt_opt2:
+                new_lt_deducts = new_lt_bal_field in ("annual", "casual")
+                st.caption("سيتم تفعيل نوع الإجازة مباشرة في قائمة (تقديم طلب إجازة).")
+
+            if st.form_submit_button("➕ إضافة نوع الإجازة", type="primary"):
+                clean_lt_name = new_lt_name.strip()
+                clean_lt_code = new_lt_code.strip().lower().replace(" ", "_")
+                if not clean_lt_name or not clean_lt_code:
+                    st.error("❌ يرجى إدخال اسم نوع الإجازة والكود.")
+                else:
+                    insert_record("leave_types", {
+                        "code": clean_lt_code,
+                        "name_ar": clean_lt_name,
+                        "deducts": bool(new_lt_deducts),
+                        "balance_field": None if new_lt_bal_field == "none" else new_lt_bal_field,
+                        "requires_attachment": bool(new_lt_att),
+                        "active": True,
+                    })
+                    write_audit_log(
+                        "leave_types",
+                        "create_leave_type",
+                        "إضافة",
+                        f"إضافة نوع إجازة جديد: {clean_lt_name} ({clean_lt_code})",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
+                    )
+                    st.success(f"✅ تمت إضافة نوع الإجازة ({clean_lt_name}) وتفعيله في شاشة الإجازات.")
                     st.rerun()
 
         st.divider()
