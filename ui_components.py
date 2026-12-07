@@ -1691,14 +1691,19 @@ def render_leaves_module(
     cas_used = float(my_bal.get("used_casual") or 0)
     casual_rem = cas_total - cas_used
 
-    can_manage_all_balances = user_role in ("general_manager", "chairman", "vice_chairman", "hr")
-    tab_defs: List[Tuple[str, str]] = [
-        ("create", "➕ تقديم طلب إجازة"),
-        ("log", "📋 سجل الإجازات"),
-        ("bal", "⚖️ الرصيد"),
-    ]
+    raw_p_lv = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    can_manage_all_balances = user_role in ("general_manager", "chairman", "vice_chairman", "hr") or bool(raw_p_lv.get("sub_leaves_all_bal"))
+    tab_defs: List[Tuple[str, str]] = []
+    if raw_p_lv.get("sub_leaves_create", True):
+        tab_defs.append(("create", "➕ تقديم طلب إجازة"))
+    if raw_p_lv.get("sub_leaves_log", True):
+        tab_defs.append(("log", "📋 سجل الإجازات"))
+    if raw_p_lv.get("sub_leaves_bal", True):
+        tab_defs.append(("bal", "⚖️ الرصيد"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
+    if not tab_defs:
+        tab_defs = [("create", "➕ تقديم طلب إجازة"), ("log", "📋 سجل الإجازات"), ("bal", "⚖️ الرصيد")]
 
     st.markdown(
         """
@@ -3896,22 +3901,29 @@ def render_penalties_rewards_advances(
     user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
+    raw_p_pr = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
     can_create_pr = (
         user_role in ("general_manager", "manager", "senior")
         or perms.get("approve_penalties")
         or perms.get("approve_rewards")
+        or bool(raw_p_pr.get("sub_pr_add"))
     ) and not perms.get("is_monitor_only")
 
-    can_view_hr_settle = user_role in ("hr", "general_manager")
+    can_view_hr_settle = user_role in ("hr", "general_manager") or bool(raw_p_pr.get("sub_adv_settle"))
 
     tab_defs: List[Tuple[str, str]] = []
     if can_create_pr:
         tab_defs.append(("add_pr", "➕ إنشاء الجزاءات والمكافآت"))
-    tab_defs.append(("req_adv", "💳 طلب سلفة"))
-    tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
-    tab_defs.append(("track_adv", "📌 تتبع السلف"))
+    if raw_p_pr.get("sub_adv_req", True):
+        tab_defs.append(("req_adv", "💳 طلب سلفة"))
+    if raw_p_pr.get("sub_pr_track", True):
+        tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
+    if raw_p_pr.get("sub_adv_track", True):
+        tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if can_view_hr_settle:
         tab_defs.append(("settle_adv", "🏦 سداد السلف"))
+    if not tab_defs:
+        tab_defs = [("req_adv", "💳 طلب سلفة"), ("track_pr", "📊 تتبع الجزاءات والمكافآت"), ("track_adv", "📌 تتبع السلف")]
 
     st.markdown(
         """
@@ -4619,9 +4631,10 @@ def render_attendance_and_payroll(
     grace_late = int(org_settings.get("grace_late_minutes") if org_settings.get("grace_late_minutes") is not None else 15)
     grace_early = int(org_settings.get("grace_early_minutes") if org_settings.get("grace_early_minutes") is not None else 5)
 
-    can_upload_att = user_role in ("general_manager", "hr") or perms.get("manage_payroll")
-    can_view_ot_log = user_role in ("general_manager", "hr") or perms.get("manage_payroll")
-    can_view_all_payroll_sheet = user_role in ("general_manager", "hr", "chairman")
+    raw_p_att = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
+    can_upload_att = user_role in ("general_manager", "hr") or perms.get("manage_payroll") or bool(raw_p_att.get("sub_att_upload"))
+    can_view_ot_log = user_role in ("general_manager", "hr") or perms.get("manage_payroll") or bool(raw_p_att.get("sub_att_ot"))
+    can_view_all_payroll_sheet = user_role in ("general_manager", "hr", "chairman") or bool(raw_p_att.get("sub_pay_all"))
 
     att_by_emp_date: Dict[tuple, Dict[str, Any]] = {}
     for rec in attendance_logs:
@@ -4630,14 +4643,19 @@ def render_attendance_and_payroll(
         if eid_k and dt_k:
             att_by_emp_date[(eid_k, dt_k)] = rec
 
-    tab_defs: List[Tuple[str, str]] = [("sheet", "📋 شيت البصمة")]
+    tab_defs: List[Tuple[str, str]] = []
+    if raw_p_att.get("sub_att_sheet", True):
+        tab_defs.append(("sheet", "📋 شيت البصمة"))
     if can_upload_att:
         tab_defs.append(("upload", "📥 رفع البصمة"))
     if can_view_ot_log:
         tab_defs.append(("ot", "🕒 سجل الوقت الإضافي"))
-    tab_defs.append(("my_pay", "💵 شيت المرتب"))
+    if raw_p_att.get("sub_pay_my", True):
+        tab_defs.append(("my_pay", "💵 شيت المرتب"))
     if can_view_all_payroll_sheet:
         tab_defs.append(("all_pay", "📊 شيت المرتبات"))
+    if not tab_defs:
+        tab_defs = [("sheet", "📋 شيت البصمة"), ("my_pay", "💵 شيت المرتب")]
 
     st.markdown(
         """
@@ -6603,7 +6621,6 @@ def render_admin_and_staff(
     official_holidays: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 👥 إدارة الموظفين والفروع والصلاحيات والإعدادات")
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     user_role = (current_user.get("role") or "employee").lower()
@@ -6618,7 +6635,7 @@ def render_admin_and_staff(
     admin_tab_defs: List[Tuple[str, str]] = [
         ("emp", "👤 الموظفون"),
         ("org", "🏢 الفروع"),
-        ("perms", "🔐 الصلاحيات والإعدادات"),
+        ("perms", "🔐 الصلاحيات"),
         ("kpi_cfg", "🎯 KPIs"),
     ]
     active_admin_tab = _render_button_tabs(admin_tab_defs, "admin_staff_active_btn")
@@ -6978,55 +6995,228 @@ def render_admin_and_staff(
         )
 
     elif active_admin_tab == "perms":
-        st.markdown("#### تخصيص صلاحيات مستخدم محدد (بما في ذلك منح المكافآت للـ Senior وشكاوى المرضى)")
+        st.markdown(
+            """
+            <style>
+                .perm-user-picker-wrap {
+                    max-width: 460px !important;
+                    margin: 4px auto 14px auto !important;
+                }
+                .perm-user-picker-wrap [data-baseweb="select"] > div,
+                .perm-user-picker-wrap [data-baseweb="select"] span {
+                    text-align: center !important;
+                    justify-content: center !important;
+                    font-weight: 800 !important;
+                    font-size: 15px !important;
+                }
+                .perm-main-card-title {
+                    font-size: 15.5px !important;
+                    font-weight: 800 !important;
+                    color: #0f4c5c !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        role_ar_names: Dict[str, str] = {
+            "employee": "موظف",
+            "senior": "سينيور",
+            "manager": "مدير مباشر",
+            "hr": "موظف الموارد البشرية",
+            "general_manager": "المدير العام",
+            "chairman": "رئيس مجلس الإدارة",
+            "vice_chairman": "نائب رئيس مجلس الإدارة",
+        }
+
         if employees:
-            pmap = {f"{e.get('name_ar')} ({e.get('role')})": e for e in employees}
-            sel_p = st.selectbox("اختر المستخدم", list(pmap.keys()), key="perm_emp_sel")
+            pmap = {
+                f"{e.get('name_ar')} ({role_ar_names.get(str(e.get('role') or '').strip().lower(), e.get('role'))})": e
+                for e in employees
+            }
+            st.markdown('<div class="perm-user-picker-wrap">', unsafe_allow_html=True)
+            sel_p = st.selectbox("المستخدم", list(pmap.keys()), key="perm_emp_sel", label_visibility="collapsed")
+            st.markdown("</div>", unsafe_allow_html=True)
+
             p_emp = pmap[sel_p]
+            p_emp_id_str = str(p_emp.get("id") or "")
+            p_emp_role = str(p_emp.get("role") or "employee").strip().lower()
+            is_gm_target = p_emp_role == "general_manager"
             eff = get_effective_permissions(p_emp)
             raw_p_dict = p_emp.get("permissions") if isinstance(p_emp.get("permissions"), dict) else {}
-            p_create_cmp_val = bool(raw_p_dict.get("create_complaints", False))
 
-            with st.form("edit_perms_form"):
-                pc1, pc2, pc3 = st.columns(3)
-                p_leaves = pc1.checkbox("اعتماد الإجازات", value=eff["approve_leaves"])
-                p_rewards = pc2.checkbox("إضافة/اعتماد المكافآت", value=eff["approve_rewards"])
-                p_penalties = pc3.checkbox("إضافة/اعتماد الجزاءات", value=eff["approve_penalties"])
+            screen_tree: List[Dict[str, Any]] = [
+                {
+                    "main_key": "screen_dashboard",
+                    "main_label": "📊 الداش بورد",
+                    "default_main": True,
+                    "subs": [],
+                },
+                {
+                    "main_key": "screen_leaves",
+                    "main_label": "🗓️ الإجازات والأرصدة",
+                    "default_main": True,
+                    "subs": [
+                        ("sub_leaves_create", "➕ تقديم طلب إجازة", True),
+                        ("sub_leaves_log", "📋 سجل الإجازات", True),
+                        ("sub_leaves_bal", "⚖️ الرصيد", True),
+                        ("sub_leaves_all_bal", "⚖️ أرصدة الإجازات", is_gm_target or p_emp_role in ("hr", "chairman", "vice_chairman")),
+                    ],
+                },
+                {
+                    "main_key": "screen_pr_adv",
+                    "main_label": "💰 الجزاءات والمكافآت والسلف",
+                    "default_main": True,
+                    "subs": [
+                        ("sub_pr_add", "➕ إنشاء الجزاءات والمكافآت", is_gm_target or p_emp_role in ("manager", "senior")),
+                        ("sub_adv_req", "💳 طلب سلفة", True),
+                        ("sub_pr_track", "📊 تتبع الجزاءات والمكافآت", True),
+                        ("sub_adv_track", "📌 تتبع السلف", True),
+                        ("sub_adv_settle", "🏦 سداد السلف", is_gm_target or p_emp_role == "hr"),
+                    ],
+                },
+                {
+                    "main_key": "screen_att_pay",
+                    "main_label": "⏱️ البصمة والـ Payroll",
+                    "default_main": True,
+                    "subs": [
+                        ("sub_att_sheet", "📋 شيت البصمة", True),
+                        ("sub_att_upload", "📥 رفع البصمة", is_gm_target or p_emp_role == "hr" or bool(eff.get("manage_payroll"))),
+                        ("sub_att_ot", "🕒 سجل الوقت الإضافي", is_gm_target or p_emp_role == "hr" or bool(eff.get("manage_payroll"))),
+                        ("sub_pay_my", "💵 شيت المرتب", True),
+                        ("sub_pay_all", "📊 شيت المرتبات", is_gm_target or p_emp_role in ("hr", "chairman")),
+                    ],
+                },
+                {
+                    "main_key": "screen_approvals",
+                    "main_label": "🔔 الموافقات",
+                    "default_main": True,
+                    "subs": [
+                        ("approve_leaves", "اعتماد الإجازات", bool(eff.get("approve_leaves"))),
+                        ("approve_rewards", "إضافة/اعتماد المكافآت", bool(eff.get("approve_rewards"))),
+                        ("approve_penalties", "إضافة/اعتماد الجزاءات", bool(eff.get("approve_penalties"))),
+                        ("approve_advances", "اعتماد السلف", bool(eff.get("approve_advances"))),
+                        ("approve_overtime", "اعتماد الوقت الإضافي", bool(eff.get("approve_overtime"))),
+                        ("manage_payroll", "إدارة المرتبات (Payroll)", bool(eff.get("manage_payroll"))),
+                    ],
+                },
+                {
+                    "main_key": "screen_reports",
+                    "main_label": "📑 التقارير",
+                    "default_main": True,
+                    "subs": [
+                        ("view_all_reports", "عرض كل التقارير / المتابعة", bool(eff.get("view_all_reports"))),
+                    ],
+                },
+                {
+                    "main_key": "screen_regulations",
+                    "main_label": "📜 اللوائح",
+                    "default_main": True,
+                    "subs": [],
+                },
+                {
+                    "main_key": "screen_complaints",
+                    "main_label": "📩 الشكاوى والاقتراحات",
+                    "default_main": True,
+                    "subs": [
+                        ("create_complaints", "🏥 تسجيل شكوى مريض", is_gm_target or bool(raw_p_dict.get("create_complaints"))),
+                        ("sub_cmp_reply", "✍️ الرد على شكوى المريض", True),
+                        ("sub_cmp_decision", "⚖️ قرار الشكوى", is_gm_target or p_emp_role in ("senior", "manager", "chairman")),
+                        ("sub_cmp_log", "📋 سجل شكاوى المرضى", True),
+                        ("sub_cmp_int_create", "💡 الاقتراحات والشكاوى الداخلية", not is_gm_target and p_emp_role != "chairman"),
+                        ("sub_cmp_int_reply", "💬 الرد على الاقتراحات والشكاوى الداخلية", is_gm_target or p_emp_role in ("chairman", "vice_chairman")),
+                        ("sub_cmp_int_log", "🗂️ سجل الاقتراحات والشكاوى الداخلية", True),
+                    ],
+                },
+                {
+                    "main_key": "screen_kpis",
+                    "main_label": "🎯 الـ KPIs",
+                    "default_main": True,
+                    "subs": [],
+                },
+                {
+                    "main_key": "screen_profile",
+                    "main_label": "🪪 البيانات الأساسية للموظف",
+                    "default_main": True,
+                    "subs": [],
+                },
+                {
+                    "main_key": "screen_admin",
+                    "main_label": "👥 الإعدادات والصلاحيات",
+                    "default_main": is_gm_target or p_emp_role == "hr",
+                    "subs": [
+                        ("sub_admin_emp", "👤 الموظفون", is_gm_target or p_emp_role == "hr"),
+                        ("sub_admin_org", "🏢 الفروع", is_gm_target or p_emp_role == "hr"),
+                        ("sub_admin_perms", "🔐 الصلاحيات", is_gm_target or p_emp_role == "hr"),
+                        ("sub_admin_kpi_cfg", "🎯 KPIs", is_gm_target or p_emp_role == "hr"),
+                    ],
+                },
+            ]
 
-                pc4, pc5, pc6 = st.columns(3)
-                p_adv = pc4.checkbox("اعتماد السلف", value=eff["approve_advances"])
-                p_ot = pc5.checkbox("اعتماد الوقت الإضافي", value=eff["approve_overtime"])
-                p_pay = pc6.checkbox("إدارة المرتبات (Payroll)", value=eff["manage_payroll"])
+            with st.form(f"edit_perms_tree_form_{p_emp_id_str}"):
+                collected_perms: Dict[str, bool] = {}
 
-                pc7, pc8, pc9 = st.columns(3)
-                p_rep = pc7.checkbox("عرض كل التقارير / المتابعة", value=eff["view_all_reports"])
-                p_mon = pc8.checkbox("وضع المتابعة فقط (بدون موافقات)", value=eff["is_monitor_only"])
-                p_cmp = pc9.checkbox("إضافة شكاوى المرضى", value=p_create_cmp_val)
+                for grp in screen_tree:
+                    m_key = grp["main_key"]
+                    m_lbl = grp["main_label"]
+                    m_def = bool(raw_p_dict[m_key]) if m_key in raw_p_dict else bool(grp["default_main"])
+                    sub_list = grp["subs"]
 
-                if st.form_submit_button("حفظ الصلاحيات", type="primary"):
-                    update_record("employees", p_emp["id"], {
-                        "permissions": {
-                            "approve_leaves": p_leaves,
-                            "approve_rewards": p_rewards,
-                            "approve_penalties": p_penalties,
-                            "approve_advances": p_adv,
-                            "approve_overtime": p_ot,
-                            "manage_payroll": p_pay,
-                            "view_all_reports": p_rep,
-                            "manage_settings": eff.get("manage_settings", False),
-                            "is_monitor_only": p_mon,
-                            "create_complaints": p_cmp,
-                        }
-                    })
+                    if not sub_list:
+                        collected_perms[m_key] = st.checkbox(
+                            f"**{m_lbl}**",
+                            value=m_def,
+                            key=f"chk_{p_emp_id_str}_{m_key}",
+                        )
+                    else:
+                        with st.expander(f"{m_lbl}", expanded=True):
+                            all_checked = st.checkbox(
+                                f"تفعيل الشاشة بالكامل ({m_lbl})",
+                                value=m_def,
+                                key=f"chk_all_{p_emp_id_str}_{m_key}",
+                            )
+                            collected_perms[m_key] = all_checked
+
+                            s_cols = st.columns(min(3, len(sub_list)))
+                            for idx_s, (s_key, s_lbl, s_def_fallback) in enumerate(sub_list):
+                                cur_s_val = bool(raw_p_dict[s_key]) if s_key in raw_p_dict else bool(s_def_fallback)
+                                with s_cols[idx_s % len(s_cols)]:
+                                    collected_perms[s_key] = st.checkbox(
+                                        s_lbl,
+                                        value=cur_s_val,
+                                        key=f"chk_{p_emp_id_str}_{s_key}",
+                                    )
+
+                st.divider()
+                p_mon = st.checkbox(
+                    "وضع المتابعة فقط (بدون موافقات)",
+                    value=bool(eff.get("is_monitor_only", False)),
+                    key=f"chk_{p_emp_id_str}_is_monitor_only",
+                )
+
+                st.write("")
+                _, mid_save_p_col, _ = st.columns([1.4, 2.2, 1.4])
+                with mid_save_p_col:
+                    sub_save_perms = st.form_submit_button("💾 حفظ الصلاحيات", type="primary", use_container_width=True)
+
+                if sub_save_perms:
+                    final_perm_payload: Dict[str, Any] = dict(raw_p_dict)
+                    final_perm_payload.update(collected_perms)
+                    final_perm_payload["manage_settings"] = bool(
+                        collected_perms.get("screen_admin") or eff.get("manage_settings", False)
+                    )
+                    final_perm_payload["is_monitor_only"] = bool(p_mon)
+
+                    update_record("employees", p_emp["id"], {"permissions": final_perm_payload})
                     write_audit_log(
                         "employees",
                         "update_permissions",
                         "صلاحيات",
-                        f"تحديث صلاحيات {p_emp.get('name_ar')}",
+                        f"تحديث صلاحيات الشاشات والعمليات للموظف {p_emp.get('name_ar')}",
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
-                    st.success("✅ تم تحديث الصلاحيات بنجاح.")
+                    st.success("✅ تم حفظ الصلاحيات بنجاح.")
                     st.rerun()
 
         st.divider()
