@@ -1750,7 +1750,7 @@ def render_leaves_module(
         tab_defs.append(("bal", "⚖️ الرصيد"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
-    if not tab_defs:
+    if not admin_tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
 
