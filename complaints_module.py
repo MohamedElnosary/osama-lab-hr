@@ -98,7 +98,7 @@ def _read_shared_complaints() -> List[Dict[str, Any]]:
 
 
 def _persist_complaint_record_to_db(rec: Dict[str, Any]) -> None:
-    """حفظ أو تحديث الشكوى في جدول complaints بقاعدة البيانات إن أمكن."""
+    """حفظ أو تحديث الشكوى في جدول complaints وسجل المزامنة المشترك بقاعدة البيانات."""
     clean_payload: Dict[str, Any] = {
         "complaint_type": str(rec.get("complaint_type") or "شكوى مريض"),
         "complaint_scope": str(rec.get("complaint_scope") or ""),
@@ -131,6 +131,17 @@ def _persist_complaint_record_to_db(rec: Dict[str, Any]) -> None:
             inserted = insert_record("complaints", clean_payload)
             if isinstance(inserted, dict) and inserted.get("id"):
                 rec["id"] = inserted["id"]
+    except Exception:
+        pass
+    try:
+        write_audit_log(
+            "complaints_sync_state",
+            str(rec.get("_cmp_uid") or ""),
+            "مزامنة",
+            json.dumps(rec, ensure_ascii=False),
+            by_name=str(rec.get("target_employee_name") or ""),
+            by_user_id=str(rec.get("created_by") or ""),
+        )
     except Exception:
         pass
 
@@ -217,6 +228,21 @@ def _load_all_complaints_safe() -> List[Dict[str, Any]]:
                 for i_o, c_o in enumerate(saved_list):
                     if isinstance(c_o, dict):
                         _merge_cmp(c_o, "org", i_o)
+    except Exception:
+        pass
+
+    try:
+        sync_logs = fetch_table("audit_logs", order_by="created_at", desc=True, limit=500)
+        for i_al, al_row in enumerate(sync_logs):
+            if not isinstance(al_row, dict):
+                continue
+            if str(al_row.get("table_name") or "") != "complaints_sync_state":
+                continue
+            raw_desc = str(al_row.get("details") or al_row.get("description") or "").strip()
+            if raw_desc.startswith("{"):
+                parsed_c = json.loads(raw_desc)
+                if isinstance(parsed_c, dict):
+                    _merge_cmp(parsed_c, "audit", i_al)
     except Exception:
         pass
 
@@ -309,7 +335,21 @@ def _filter_visible_complaints_for_user(
         mgr_id = str(c.get("direct_manager_id") or "").strip()
 
         if c_type == "شكوى مريض":
-            if has_patient_perm or target_id in my_ids or creator_id in my_ids:
+            is_team_senior = False
+            is_team_mgr = False
+            if user_role == "senior":
+                is_team_senior = (not senior_id) or (senior_id in my_ids)
+            if user_role == "manager":
+                is_team_mgr = (not mgr_id) or (mgr_id in my_ids)
+            if (
+                has_patient_perm
+                or target_id in my_ids
+                or creator_id in my_ids
+                or (senior_id and senior_id in my_ids)
+                or (mgr_id and mgr_id in my_ids)
+                or is_team_senior
+                or is_team_mgr
+            ):
                 visible.append(c)
         else:
             if (
@@ -441,7 +481,7 @@ def _collect_user_complaint_notif_keys(
         mgr_id = str(c.get("direct_manager_id") or "").strip()
         stage = str(c.get("workflow_stage") or "pending_employee").strip()
 
-        if target_id in my_ids:
+        if target_id in my_ids and stage == "pending_employee":
             keys.append(_build_complaint_notif_key(c))
         elif user_role == "senior" and (not senior_id or senior_id in my_ids) and stage == "pending_senior":
             keys.append(_build_complaint_notif_key(c))
