@@ -328,15 +328,34 @@ def main() -> None:
             st.rerun()
 
     def _has_screen_perm(emp_obj: Dict[str, Any], s_key: str, default_enabled: bool = True) -> bool:
+        import json as _json_p
         r_code = str(emp_obj.get("role") or "employee").strip().lower()
         if r_code == "general_manager":
             return True
-        p_dict = emp_obj.get("permissions") if isinstance(emp_obj.get("permissions"), dict) else {}
+        raw_p = emp_obj.get("permissions")
+        if isinstance(raw_p, dict):
+            p_dict = raw_p
+        elif isinstance(raw_p, str) and raw_p.strip():
+            try:
+                loaded_p = _json_p.loads(raw_p)
+                p_dict = loaded_p if isinstance(loaded_p, dict) else {}
+            except Exception:
+                p_dict = {}
+        else:
+            p_dict = {}
+
+        def _as_b(v: Any) -> bool:
+            if isinstance(v, bool):
+                return v
+            if isinstance(v, str):
+                return v.strip().lower() in ("true", "1", "yes", "on")
+            return bool(v)
+
         if s_key in p_dict and p_dict[s_key] is not None:
-            return bool(p_dict[s_key])
+            return _as_b(p_dict[s_key])
         if s_key == "screen_admin":
             if "manage_settings" in p_dict and p_dict["manage_settings"] is not None:
-                return bool(p_dict["manage_settings"])
+                return _as_b(p_dict["manage_settings"])
             return r_code == "hr"
         return bool(default_enabled)
 
