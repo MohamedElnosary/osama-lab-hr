@@ -1692,18 +1692,33 @@ def render_leaves_module(
     casual_rem = cas_total - cas_used
 
     raw_p_lv = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
-    can_manage_all_balances = user_role in ("general_manager", "chairman", "vice_chairman", "hr") or bool(raw_p_lv.get("sub_leaves_all_bal"))
+    if "sub_leaves_all_bal" in raw_p_lv and raw_p_lv["sub_leaves_all_bal"] is not None:
+        can_manage_all_balances = bool(raw_p_lv["sub_leaves_all_bal"])
+    else:
+        can_manage_all_balances = user_role in ("general_manager", "chairman", "vice_chairman", "hr")
+
+    show_lv_create = bool(raw_p_lv["sub_leaves_create"]) if ("sub_leaves_create" in raw_p_lv and raw_p_lv["sub_leaves_create"] is not None) else True
+    show_lv_log = bool(raw_p_lv["sub_leaves_log"]) if ("sub_leaves_log" in raw_p_lv and raw_p_lv["sub_leaves_log"] is not None) else True
+    show_lv_bal = bool(raw_p_lv["sub_leaves_bal"]) if ("sub_leaves_bal" in raw_p_lv and raw_p_lv["sub_leaves_bal"] is not None) else True
+
     tab_defs: List[Tuple[str, str]] = []
-    if raw_p_lv.get("sub_leaves_create", True):
+    if show_lv_create:
         tab_defs.append(("create", "➕ تقديم طلب إجازة"))
-    if raw_p_lv.get("sub_leaves_log", True):
+    if show_lv_log:
         tab_defs.append(("log", "📋 سجل الإجازات"))
-    if raw_p_lv.get("sub_leaves_bal", True):
+    if show_lv_bal:
         tab_defs.append(("bal", "⚖️ الرصيد"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
     if not tab_defs:
-        tab_defs = [("create", "➕ تقديم طلب إجازة"), ("log", "📋 سجل الإجازات"), ("bal", "⚖️ الرصيد")]
+        if show_lv_log:
+            tab_defs.append(("log", "📋 سجل الإجازات"))
+        if show_lv_bal:
+            tab_defs.append(("bal", "⚖️ الرصيد"))
+        if can_manage_all_balances:
+            tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
+        if not tab_defs:
+            tab_defs = [("log", "📋 سجل الإجازات")]
 
     st.markdown(
         """
@@ -7235,7 +7250,7 @@ def render_admin_and_staff(
                         ("sub_leaves_create", "➕ تقديم طلب إجازة", True),
                         ("sub_leaves_log", "📋 سجل الإجازات", True),
                         ("sub_leaves_bal", "⚖️ الرصيد", True),
-                        ("sub_leaves_all_bal", "⚖️ أرصدة الإجازات", is_gm_target or p_emp_role in ("hr", "chairman", "vice_chairman")),
+                        ("sub_leaves_all_bal", "⚖️ أرصدة الإجازات", bool(raw_p_dict.get("sub_leaves_all_bal", False))),
                     ],
                 },
                 {
