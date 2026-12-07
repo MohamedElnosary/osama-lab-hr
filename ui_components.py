@@ -1810,7 +1810,7 @@ def render_leaves_module(
                 st.warning("لا توجد أنواع إجازات مفعّلة حالياً.")
             else:
                 st.markdown('<div class="lv-narrow-form-wrap">', unsafe_allow_html=True)
-                type_labels = {f"{lt.get('name_ar')} ({lt.get('code')})": lt for lt in active_types}
+                type_labels = {str(lt.get('name_ar') or '').strip(): lt for lt in active_types if str(lt.get('name_ar') or '').strip()}
 
                 st.markdown('<div class="lv-field-label-center">نوع الإجازة</div>', unsafe_allow_html=True)
                 st.markdown('<div class="lv-compact-box-col">', unsafe_allow_html=True)
@@ -6619,6 +6619,7 @@ def render_admin_and_staff(
     shifts: List[Dict[str, Any]],
     org_settings: Dict[str, Any],
     official_holidays: Optional[List[Dict[str, Any]]] = None,
+    leave_types: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
     perms = get_effective_permissions(current_user)
@@ -7251,43 +7252,96 @@ def render_admin_and_staff(
                     st.rerun()
             st.markdown("</div>", unsafe_allow_html=True)
 
+        st.markdown(
+            """
+            <style>
+                .cfg-sec-hdr-center {
+                    font-size: 17px !important;
+                    font-weight: 800 !important;
+                    color: #0f4c5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 14px 0 10px 0 !important;
+                }
+                .cfg-lbl-bold-center {
+                    font-size: 14px !important;
+                    font-weight: 800 !important;
+                    color: #0f172a !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 8px 0 4px 0 !important;
+                }
+                .cfg-form-box input,
+                .cfg-form-box textarea,
+                .cfg-form-box [data-baseweb="select"] > div,
+                .cfg-form-box [data-baseweb="select"] span,
+                .cfg-form-box [data-testid="stDateInput"] input {
+                    text-align: center !important;
+                    justify-content: center !important;
+                    font-weight: 700 !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
         st.divider()
-        st.markdown("#### 🌴 إدارة أنواع الإجازات (إضافة أنواع إجازات جديدة وتسميعها في شاشة الإجازات)")
+        st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
+
+        deduct_mode_labels: Dict[str, str] = {
+            "annual": "يُخصم من الرصيد الاعتيادي",
+            "casual": "يُخصم من الرصيد العارضة",
+            "none": "بدون خصم",
+            "deduction": "بخصم",
+        }
+        deduct_mode_keys = list(deduct_mode_labels.keys())
+
         with st.form("add_leave_type_admin_form", clear_on_submit=True):
-            lt_c1, lt_c2, lt_c3 = st.columns([2.2, 1.5, 1.5])
+            lt_c1, lt_c2 = st.columns(2)
             with lt_c1:
-                new_lt_name = st.text_input("اسم نوع الإجازة", placeholder="مثال: إجازة اعتيادي / إجازة عارضة / إجازة حج")
+                st.markdown('<div class="cfg-lbl-bold-center">اسم الإجازة</div>', unsafe_allow_html=True)
+                new_lt_name = st.text_input("اسم الإجازة", placeholder="اكتب اسم الإجازة", label_visibility="collapsed")
             with lt_c2:
-                new_lt_code = st.text_input("كود الإجازة (إنجليزي)", placeholder="مثال: annual / casual / hajj")
-            with lt_c3:
+                st.markdown('<div class="cfg-lbl-bold-center">خصم من رصيد</div>', unsafe_allow_html=True)
                 new_lt_bal_field = st.selectbox(
-                    "الخصم من الرصيد",
-                    ["annual", "casual", "none"],
-                    format_func=lambda b_k: {
-                        "annual": "يُخصم من رصيد الاعتيادي",
-                        "casual": "يُخصم من رصيد العارضة",
-                        "none": "بدون خصم من الرصيد (إضافية/خاصة)",
-                    }[b_k],
+                    "خصم من رصيد",
+                    deduct_mode_keys,
+                    format_func=lambda b_k: deduct_mode_labels.get(b_k, b_k),
+                    label_visibility="collapsed",
                 )
 
-            lt_opt1, lt_opt2 = st.columns(2)
-            with lt_opt1:
-                new_lt_att = st.checkbox("تتطلب إرفاق مستند / تقرير", value=False)
-            with lt_opt2:
-                new_lt_deducts = new_lt_bal_field in ("annual", "casual")
-                st.caption("سيتم تفعيل نوع الإجازة مباشرة في قائمة (تقديم طلب إجازة).")
+            new_lt_att = st.checkbox("تتطلب إرفاق مستند / تقرير", value=False)
 
-            if st.form_submit_button("➕ إضافة نوع الإجازة", type="primary"):
+            _, mid_add_lt_col, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_add_lt_col:
+                sub_add_lt = st.form_submit_button("➕ إضافة نوع الإجازة", type="primary", use_container_width=True)
+
+            if sub_add_lt:
                 clean_lt_name = new_lt_name.strip()
-                clean_lt_code = new_lt_code.strip().lower().replace(" ", "_")
-                if not clean_lt_name or not clean_lt_code:
-                    st.error("❌ يرجى إدخال اسم نوع الإجازة والكود.")
+                if not clean_lt_name:
+                    st.error("❌ يرجى إدخال اسم الإجازة.")
                 else:
+                    if new_lt_bal_field == "deduction":
+                        auto_code = f"deduction_{datetime.utcnow().strftime('%H%M%S')}"
+                        is_ded = False
+                        b_field_db = None
+                    elif new_lt_bal_field in ("annual", "casual"):
+                        auto_code = f"{new_lt_bal_field}_{datetime.utcnow().strftime('%H%M%S')}"
+                        is_ded = True
+                        b_field_db = new_lt_bal_field
+                    else:
+                        auto_code = f"custom_{datetime.utcnow().strftime('%H%M%S')}"
+                        is_ded = False
+                        b_field_db = None
+
                     insert_record("leave_types", {
-                        "code": clean_lt_code,
+                        "code": auto_code,
                         "name_ar": clean_lt_name,
-                        "deducts": bool(new_lt_deducts),
-                        "balance_field": None if new_lt_bal_field == "none" else new_lt_bal_field,
+                        "deducts": bool(is_ded),
+                        "balance_field": b_field_db,
                         "requires_attachment": bool(new_lt_att),
                         "active": True,
                     })
@@ -7295,24 +7349,120 @@ def render_admin_and_staff(
                         "leave_types",
                         "create_leave_type",
                         "إضافة",
-                        f"إضافة نوع إجازة جديد: {clean_lt_name} ({clean_lt_code})",
+                        f"إضافة نوع إجازة: {clean_lt_name} ({deduct_mode_labels.get(new_lt_bal_field, '')})",
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
-                    st.success(f"✅ تمت إضافة نوع الإجازة ({clean_lt_name}) وتفعيله في شاشة الإجازات.")
+                    st.success(f"✅ تمت إضافة ({clean_lt_name}) وتفعيلها في شاشة الإجازات.")
                     st.rerun()
 
+        # عرض أنواع الإجازات المضافة مع إمكانية التعديل عليها
+        all_lt_list: List[Dict[str, Any]] = list(leave_types or [])
+        if all_lt_list:
+            st.markdown('<div class="cfg-lbl-bold-center">تعديل أنواع الإجازات المضافة</div>', unsafe_allow_html=True)
+            lt_edit_map = {
+                f"{lt.get('name_ar') or '—'}": lt
+                for lt in all_lt_list
+                if str(lt.get("name_ar") or "").strip()
+            }
+            if lt_edit_map:
+                sel_lt_edit_lbl = st.selectbox(
+                    "اختر نوع الإجازة للتعديل",
+                    list(lt_edit_map.keys()),
+                    key="edit_leave_type_picker",
+                    label_visibility="collapsed",
+                )
+                picked_lt = lt_edit_map[sel_lt_edit_lbl]
+
+                cur_code_low = str(picked_lt.get("code") or "").strip().lower()
+                cur_bf_low = str(picked_lt.get("balance_field") or "").strip().lower()
+                if cur_code_low.startswith("deduction") or cur_code_low in ("unpaid", "salary_deduction", "without_pay", "خصم") or "بالخصم" in str(picked_lt.get("name_ar") or ""):
+                    cur_mode_k = "deduction"
+                elif cur_bf_low == "annual":
+                    cur_mode_k = "annual"
+                elif cur_bf_low == "casual":
+                    cur_mode_k = "casual"
+                else:
+                    cur_mode_k = "none"
+
+                with st.form(f"edit_leave_type_form_{picked_lt.get('id')}"):
+                    elt_c1, elt_c2 = st.columns(2)
+                    with elt_c1:
+                        st.markdown('<div class="cfg-lbl-bold-center">اسم الإجازة</div>', unsafe_allow_html=True)
+                        upd_lt_name = st.text_input("اسم الإجازة", value=str(picked_lt.get("name_ar") or ""), label_visibility="collapsed")
+                    with elt_c2:
+                        st.markdown('<div class="cfg-lbl-bold-center">خصم من رصيد</div>', unsafe_allow_html=True)
+                        upd_lt_mode = st.selectbox(
+                            "خصم من رصيد",
+                            deduct_mode_keys,
+                            index=deduct_mode_keys.index(cur_mode_k),
+                            format_func=lambda b_k: deduct_mode_labels.get(b_k, b_k),
+                            label_visibility="collapsed",
+                        )
+
+                    elt_opt1, elt_opt2 = st.columns(2)
+                    with elt_opt1:
+                        upd_lt_att = st.checkbox("تتطلب إرفاق مستند / تقرير", value=bool(picked_lt.get("requires_attachment", False)))
+                    with elt_opt2:
+                        upd_lt_active = st.checkbox("مفعّلة في شاشة الإجازات", value=bool(picked_lt.get("active", True)))
+
+                    _, mid_upd_lt_col, _ = st.columns([1.4, 2.2, 1.4])
+                    with mid_upd_lt_col:
+                        sub_upd_lt = st.form_submit_button("💾 حفظ تعديل نوع الإجازة", type="primary", use_container_width=True)
+
+                    if sub_upd_lt:
+                        clean_upd_lt_name = upd_lt_name.strip()
+                        if not clean_upd_lt_name:
+                            st.error("❌ يرجى إدخال اسم الإجازة.")
+                        else:
+                            upd_payload_lt: Dict[str, Any] = {
+                                "name_ar": clean_upd_lt_name,
+                                "requires_attachment": bool(upd_lt_att),
+                                "active": bool(upd_lt_active),
+                            }
+                            if upd_lt_mode == "deduction":
+                                upd_payload_lt["deducts"] = False
+                                upd_payload_lt["balance_field"] = None
+                                if not cur_code_low.startswith("deduction"):
+                                    upd_payload_lt["code"] = f"deduction_{picked_lt.get('id')}"
+                            elif upd_lt_mode in ("annual", "casual"):
+                                upd_payload_lt["deducts"] = True
+                                upd_payload_lt["balance_field"] = upd_lt_mode
+                                if cur_code_low.startswith("deduction"):
+                                    upd_payload_lt["code"] = f"{upd_lt_mode}_{picked_lt.get('id')}"
+                            else:
+                                upd_payload_lt["deducts"] = False
+                                upd_payload_lt["balance_field"] = None
+                                if cur_code_low.startswith("deduction"):
+                                    upd_payload_lt["code"] = f"custom_{picked_lt.get('id')}"
+
+                            update_record("leave_types", picked_lt["id"], upd_payload_lt)
+                            write_audit_log(
+                                "leave_types",
+                                "update_leave_type",
+                                "تعديل",
+                                f"تعديل نوع الإجازة: {clean_upd_lt_name}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.success("✅ تم حفظ تعديل نوع الإجازة بنجاح.")
+                            st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
         st.divider()
-        st.markdown("#### 💎 إدارة أنواع المكافآت الثابتة (إضافة بنود جديدة للمكافآت الثابتة)")
+        st.markdown('<div class="cfg-sec-hdr-center">💎 إدارة المكافآت الثابتة</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
         st.caption("البنود الحالية المتاحة في خانة المكافآت الثابتة: " + " ، ".join(f"`{t}`" for t in fa_types_list))
         with st.form("add_fixed_allowance_type_form", clear_on_submit=True):
-            fa_c1, fa_c2 = st.columns([3, 1.2])
-            with fa_c1:
-                new_fa_name = st.text_input("اسم بند مكافأة ثابتة جديد", placeholder="مثال: تشجيع أو استكمال دراسة")
-            with fa_c2:
-                st.write("")
-                st.write("")
-                add_fa_type_btn = st.form_submit_button("➕ إضافة بند", type="primary")
+            _, mid_fa_inp, _ = st.columns([1.0, 2.2, 1.0])
+            with mid_fa_inp:
+                st.markdown('<div class="cfg-lbl-bold-center">اسم البند</div>', unsafe_allow_html=True)
+                new_fa_name = st.text_input("اسم البند", placeholder="مثال: تشجيع أو استكمال دراسة", label_visibility="collapsed")
+
+            _, mid_fa_btn, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_fa_btn:
+                add_fa_type_btn = st.form_submit_button("➕ إضافة بند", type="primary", use_container_width=True)
 
             if add_fa_type_btn:
                 clean_fa = new_fa_name.strip()
@@ -7321,34 +7471,47 @@ def render_admin_and_staff(
                     save_org_settings_patch({"fixed_allowance_types": updated_fa_types})
                     st.success(f"✅ تمت إضافة بند المكافأة الثابتة ({clean_fa}).")
                     st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
         st.divider()
-        st.markdown("#### 🎉 الإجازات الرسمية المصرية والمرتبات (من تاريخ إلى تاريخ)")
+        st.markdown('<div class="cfg-sec-hdr-center">🎉 إدارة الإجازات الرسمية</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
         if perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "hr"):
+            st.markdown('<div class="cfg-lbl-bold-center">الإجازات الرسمية</div>', unsafe_allow_html=True)
             picked_eg_holiday = st.selectbox(
-                "اختر إجازة رسمية من إجازات مصر (أو إجازة مخصصة)",
+                "الإجازات الرسمية",
                 EGYPT_OFFICIAL_HOLIDAYS,
                 key="eg_holiday_preset_sel",
+                label_visibility="collapsed",
             )
             default_h_name = "" if picked_eg_holiday == "إجازة رسمية أخرى (مخصصة)" else picked_eg_holiday
 
             h_d1, h_d2, h_d3 = st.columns(3)
             with h_d1:
-                h_start = st.date_input("من تاريخ", value=date.today(), key="hol_from_dt_inp")
+                st.markdown('<div class="cfg-lbl-bold-center">من تاريخ</div>', unsafe_allow_html=True)
+                h_start = st.date_input("من تاريخ", value=date.today(), key="hol_from_dt_inp", label_visibility="collapsed")
             with h_d2:
-                h_end = st.date_input("إلى تاريخ", value=date.today(), key="hol_to_dt_inp")
+                st.markdown('<div class="cfg-lbl-bold-center">إلى تاريخ</div>', unsafe_allow_html=True)
+                h_end = st.date_input("إلى تاريخ", value=date.today(), key="hol_to_dt_inp", label_visibility="collapsed")
             hol_days_cnt = int((h_end - h_start).days + 1) if (h_start and h_end and h_end >= h_start) else 0
             with h_d3:
-                st.text_input("عدد الأيام", value=str(hol_days_cnt), disabled=True, key=f"hol_days_calc_{hol_days_cnt}")
+                st.markdown('<div class="cfg-lbl-bold-center">عدد الأيام</div>', unsafe_allow_html=True)
+                st.text_input("عدد الأيام", value=str(hol_days_cnt), disabled=True, key=f"hol_days_calc_{hol_days_cnt}", label_visibility="collapsed")
 
             with st.form("add_holiday_form", clear_on_submit=True):
                 c1, c2 = st.columns([2.5, 1.5])
                 with c1:
-                    h_name = st.text_input("اسم الإجازة الرسمية", value=default_h_name, placeholder="اكتب اسم الإجازة")
+                    st.markdown('<div class="cfg-lbl-bold-center">اسم الإجازة الرسمية</div>', unsafe_allow_html=True)
+                    h_name = st.text_input("اسم الإجازة الرسمية", value=default_h_name, placeholder="اكتب اسم الإجازة", label_visibility="collapsed")
                 with c2:
+                    st.write("")
                     add_day = st.checkbox("تُضاف للمرتبات (+يوم لكل يوم)", value=False)
 
-                if st.form_submit_button("إضافة إجازة رسمية", type="primary"):
+                _, mid_hol_btn, _ = st.columns([1.4, 2.2, 1.4])
+                with mid_hol_btn:
+                    sub_add_hol = st.form_submit_button("➕ إضافة إجازة رسمية", type="primary", use_container_width=True)
+
+                if sub_add_hol:
                     final_h_name = h_name.strip() or ("" if picked_eg_holiday == "إجازة رسمية أخرى (مخصصة)" else picked_eg_holiday)
                     if not final_h_name:
                         st.error("يرجى إدخال اسم الإجازة الرسمية.")
@@ -7390,21 +7553,40 @@ def render_admin_and_staff(
                             st.rerun()
                     else:
                         c2.write("تُضاف للمرتبات: نعم" if flag_val else "تُضاف للمرتبات: لا")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         st.divider()
-        st.markdown("#### إعدادات النظام العامة")
+        st.markdown('<div class="cfg-sec-hdr-center">⚙️ إعدادات النظام العامة</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
         with st.form("org_settings_form"):
             oc1, oc2, oc3 = st.columns(3)
-            org_n = oc1.text_input("اسم المؤسسة", value=eff_org.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور")
-            adm_y = oc2.text_input("السنة الإدارية", value=str(eff_org.get("admin_year") or "2026"))
-            def_a = oc3.number_input("الرصيد السنوي/الاعتيادي الافتراضي", min_value=1, max_value=90, value=int(eff_org.get("default_annual") or 15))
+            with oc1:
+                st.markdown('<div class="cfg-lbl-bold-center">اسم المؤسسة</div>', unsafe_allow_html=True)
+                org_n = st.text_input("اسم المؤسسة", value=eff_org.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور", label_visibility="collapsed")
+            with oc2:
+                st.markdown('<div class="cfg-lbl-bold-center">السنة الإدارية</div>', unsafe_allow_html=True)
+                adm_y = st.text_input("السنة الإدارية", value=str(eff_org.get("admin_year") or "2026"), label_visibility="collapsed")
+            with oc3:
+                st.markdown('<div class="cfg-lbl-bold-center">الرصيد السنوي/الاعتيادي الافتراضي</div>', unsafe_allow_html=True)
+                def_a = st.number_input("الرصيد السنوي/الاعتيادي الافتراضي", min_value=1, max_value=90, value=int(eff_org.get("default_annual") or 15), label_visibility="collapsed")
 
             oc4, oc5, oc6 = st.columns(3)
-            def_c = oc4.number_input("رصيد العارضة الافتراضي", min_value=0, max_value=30, value=int(eff_org.get("default_casual") or 6))
-            g_late = oc5.number_input("سماح الحضور (دقائق)", min_value=0, max_value=60, value=int(eff_org.get("grace_late_minutes") or 15))
-            g_early = oc6.number_input("سماح الانصراف (دقائق)", min_value=0, max_value=60, value=int(eff_org.get("grace_early_minutes") or 5))
+            with oc4:
+                st.markdown('<div class="cfg-lbl-bold-center">رصيد العارضة الافتراضي</div>', unsafe_allow_html=True)
+                def_c = st.number_input("رصيد العارضة الافتراضي", min_value=0, max_value=30, value=int(eff_org.get("default_casual") or 6), label_visibility="collapsed")
+            with oc5:
+                st.markdown('<div class="cfg-lbl-bold-center">سماح الحضور (دقائق)</div>', unsafe_allow_html=True)
+                g_late = st.number_input("سماح الحضور (دقائق)", min_value=0, max_value=60, value=int(eff_org.get("grace_late_minutes") or 15), label_visibility="collapsed")
+            with oc6:
+                st.markdown('<div class="cfg-lbl-bold-center">سماح الانصراف (دقائق)</div>', unsafe_allow_html=True)
+                g_early = st.number_input("سماح الانصراف (دقائق)", min_value=0, max_value=60, value=int(eff_org.get("grace_early_minutes") or 5), label_visibility="collapsed")
 
-            if st.form_submit_button("حفظ الإعدادات", type="primary"):
+            st.write("")
+            _, mid_org_btn, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_org_btn:
+                sub_org_cfg = st.form_submit_button("💾 حفظ الإعدادات", type="primary", use_container_width=True)
+
+            if sub_org_cfg:
                 save_org_settings_patch({
                     "org_name": org_n.strip(),
                     "admin_year": adm_y.strip(),
@@ -7415,6 +7597,7 @@ def render_admin_and_staff(
                 })
                 st.success("✅ تم حفظ إعدادات النظام.")
                 st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_admin_tab == "kpi_cfg":
         render_kpi_settings_tab(eff_org)
