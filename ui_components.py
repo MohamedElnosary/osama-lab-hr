@@ -590,6 +590,7 @@ def get_pending_items_bundle(
     advances: List[Dict[str, Any]],
     attendance_logs: List[Dict[str, Any]],
     employees: Optional[List[Dict[str, Any]]] = None,
+    org_settings: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, List[Dict[str, Any]]]:
     perms = get_effective_permissions(current_user)
     if perms.get("is_monitor_only"):
@@ -690,8 +691,11 @@ def get_pending_items_bundle(
                 if user_role == "general_manager":
                     pending_adv.append(adv)
 
+    eff_org_bundle = get_effective_org_state(org_settings or {})
+    ot_approval_enabled = bool(eff_org_bundle.get("overtime_requires_approval", True))
+
     pending_ot: List[Dict[str, Any]] = []
-    for att in attendance_logs:
+    for att in (attendance_logs if ot_approval_enabled else []):
         if int(att.get("overtime_minutes") or 0) <= 0:
             continue
         st_ot = (att.get("overtime_status") or "").strip().lower()
@@ -881,9 +885,10 @@ def get_pending_approvals_count(
     advances: List[Dict[str, Any]],
     attendance_logs: List[Dict[str, Any]],
     employees: Optional[List[Dict[str, Any]]] = None,
+    org_settings: Optional[Dict[str, Any]] = None,
 ) -> int:
     bundle = get_pending_items_bundle(
-        current_user, leave_requests, penalties_rewards, advances, attendance_logs, employees=employees
+        current_user, leave_requests, penalties_rewards, advances, attendance_logs, employees=employees, org_settings=org_settings
     )
     return (
         len(bundle["leaves"])
@@ -3153,8 +3158,10 @@ def render_attendance_and_payroll(
 
     emp_by_no = {str(e.get("employee_no") or "").strip(): e for e in employees if e.get("employee_no")}
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
-    grace_late = int(org_settings.get("grace_late_minutes") if org_settings.get("grace_late_minutes") is not None else 15)
-    grace_early = int(org_settings.get("grace_early_minutes") if org_settings.get("grace_early_minutes") is not None else 5)
+    eff_org_att = get_effective_org_state(org_settings)
+    grace_late = int(eff_org_att.get("grace_late_minutes") if eff_org_att.get("grace_late_minutes") is not None else 15)
+    grace_early = int(eff_org_att.get("grace_early_minutes") if eff_org_att.get("grace_early_minutes") is not None else 5)
+    ot_requires_approval = bool(eff_org_att.get("overtime_requires_approval", True))
 
     raw_p_att = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
@@ -3517,6 +3524,7 @@ def render_attendance_and_payroll(
                                 grace_early_minutes=grace_early,
                                 is_leave_day=False,
                                 employee=emp,
+                                overtime_requires_approval=ot_requires_approval,
                             )
                             upsert_record(
                                 "attendance_logs",
@@ -3786,6 +3794,7 @@ def render_attendance_and_payroll(
                         grace_early_minutes=grace_early,
                         is_leave_day=False,
                         employee=man_emp,
+                        overtime_requires_approval=ot_requires_approval,
                     )
                     valid_to_save.append({
                         "employee_id": man_emp["id"],
@@ -3866,7 +3875,11 @@ def render_attendance_and_payroll(
                 "الانصراف": str(rec.get("check_out") or "")[:5],
                 "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
                 "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
-                "حالة الاعتماد": rec.get("overtime_status"),
+                "حالة الاعتماد": (
+                    rec.get("overtime_status")
+                    if ot_requires_approval
+                    else ("مرفوض" if str(rec.get("overtime_status") or "").lower() == "rejected" else "معتمد تلقائياً (بدون موافقات)")
+                ),
             })
 
         if ot_rows:
@@ -3894,6 +3907,7 @@ def render_attendance_and_payroll(
             grace_late_minutes=grace_late,
             grace_early_minutes=grace_early,
             leave_requests=all_leaves,
+            overtime_requires_approval=ot_requires_approval,
         )
 
         emp_name_txt = my_res.get("name_ar") or current_user.get("name_ar") or "—"
@@ -3969,6 +3983,7 @@ def render_attendance_and_payroll(
                 grace_late_minutes=grace_late,
                 grace_early_minutes=grace_early,
                 leave_requests=all_leaves,
+                overtime_requires_approval=ot_requires_approval,
             )
             computed_list.append(res)
 
@@ -6304,6 +6319,23 @@ def render_admin_and_staff(
                 g_early = st.number_input("سماح الانصراف (دقائق)", min_value=0, max_value=60, value=int(eff_org.get("grace_early_minutes") or 5), label_visibility="collapsed")
 
             st.write("")
+            _, mid_ot_mode_col, _ = st.columns([1.0, 2.4, 1.0])
+            with mid_ot_mode_col:
+                st.markdown('<div class="cfg-lbl-bold-center">⏱️ نظام احتساب الوقت الإضافي</div>', unsafe_allow_html=True)
+                cur_ot_req_app = bool(eff_org.get("overtime_requires_approval", True))
+                ot_mode_options = [
+                    "بالموافقات (سينيور ← مدير مباشر ← مدير عام)",
+                    "بدون موافقات (يُحسب ويُضاف للمرتب تلقائياً)",
+                ]
+                picked_ot_mode_lbl = st.selectbox(
+                    "نظام احتساب الوقت الإضافي",
+                    ot_mode_options,
+                    index=0 if cur_ot_req_app else 1,
+                    label_visibility="collapsed",
+                )
+                ot_req_app_flag = picked_ot_mode_lbl == ot_mode_options[0]
+
+            st.write("")
             _, mid_org_btn, _ = st.columns([1.4, 2.2, 1.4])
             with mid_org_btn:
                 sub_org_cfg = st.form_submit_button("💾 حفظ الإعدادات", type="primary", use_container_width=True)
@@ -6316,6 +6348,7 @@ def render_admin_and_staff(
                     "default_casual": int(def_c),
                     "grace_late_minutes": int(g_late),
                     "grace_early_minutes": int(g_early),
+                    "overtime_requires_approval": bool(ot_req_app_flag),
                 })
                 st.success("✅ تم حفظ إعدادات النظام.")
                 st.rerun()
