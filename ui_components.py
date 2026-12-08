@@ -74,12 +74,52 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض التبويبات الفرعية كأزرار متناسقة وواضحة بحجم الخط وإرجاع المفتاح النشط."""
+    """عرض التبويبات الفرعية كأزرار متقاربة ومتناسقة في حيز واحد متكيف مع عدد الأزرار."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get(state_key) not in valid_keys:
         st.session_state[state_key] = valid_keys[0]
+
+    st.markdown(
+        f"""
+        <style>
+            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) {{
+                display: flex !important;
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+                align-items: center !important;
+                gap: 8px !important;
+                width: fit-content !important;
+                max-width: 100% !important;
+                margin: 6px auto 16px auto !important;
+                padding: 6px 10px !important;
+                background-color: #f8fafc !important;
+                border: 1.5px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+            }}
+            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) > div[data-testid="stColumn"] {{
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }}
+            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) .stButton > button {{
+                width: auto !important;
+                min-height: 38px !important;
+                padding: 0.36rem 0.88rem !important;
+                font-size: 14.5px !important;
+                font-weight: 800 !important;
+                border-radius: 9px !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
+            }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
     cols = st.columns(len(tab_defs))
     for idx, (t_key, t_lbl) in enumerate(tab_defs):
@@ -1757,26 +1797,37 @@ def render_leaves_module(
     st.markdown(
         """
         <style>
-            .leaves-subtabs-box [data-testid="stHorizontalBlock"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                margin: 6px auto 14px auto !important;
+                width: fit-content !important;
+                max-width: 100% !important;
+                margin: 6px auto 16px auto !important;
+                padding: 6px 10px !important;
+                background-color: #f8fafc !important;
+                border: 1.5px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
             }
-            .leaves-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            .leaves-subtabs-box .stButton > button {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) .stButton > button {
+                width: auto !important;
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.78rem !important;
+                padding: 0.36rem 0.88rem !important;
                 min-height: 38px !important;
+                border-radius: 9px !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
             }
             .lv-center-heading {
                 font-size: 18px !important;
@@ -2343,26 +2394,37 @@ def render_penalties_rewards_advances(
     st.markdown(
         """
         <style>
-            .pr-subtabs-box [data-testid="stHorizontalBlock"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                margin: 6px auto 14px auto !important;
+                width: fit-content !important;
+                max-width: 100% !important;
+                margin: 6px auto 16px auto !important;
+                padding: 6px 10px !important;
+                background-color: #f8fafc !important;
+                border: 1.5px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
             }
-            .pr-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            .pr-subtabs-box .stButton > button {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) .stButton > button {
+                width: auto !important;
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.78rem !important;
+                padding: 0.36rem 0.88rem !important;
                 min-height: 38px !important;
+                border-radius: 9px !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
             }
             .pr-adv-title-center {
                 font-size: 18px !important;
@@ -3085,26 +3147,37 @@ def render_attendance_and_payroll(
     st.markdown(
         """
         <style>
-            .att-subtabs-box [data-testid="stHorizontalBlock"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                margin: 6px auto 14px auto !important;
+                width: fit-content !important;
+                max-width: 100% !important;
+                margin: 6px auto 16px auto !important;
+                padding: 6px 10px !important;
+                background-color: #f8fafc !important;
+                border: 1.5px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
             }
-            .att-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            .att-subtabs-box .stButton > button {
+            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) .stButton > button {
+                width: auto !important;
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.78rem !important;
+                padding: 0.36rem 0.88rem !important;
                 min-height: 38px !important;
+                border-radius: 9px !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
             }
             .att-lbl-bold-center {
                 font-size: 14px !important;
