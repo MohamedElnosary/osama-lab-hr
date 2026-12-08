@@ -212,6 +212,7 @@ def build_full_employee_kpi_report_data(
     attendance_logs: List[Dict[str, Any]],
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
+    overtime_requires_approval: bool = True,
 ) -> Dict[str, Any]:
     emp_ids = get_emp_identifiers(emp)
     emp_id_primary = str(emp.get("id") or "")
@@ -332,7 +333,9 @@ def build_full_employee_kpi_report_data(
         ym_w = w_dt.strftime("%Y-%m")
 
         ot_m = int(att.get("overtime_minutes") or 0)
-        if ot_m > 0 and str(att.get("overtime_status") or "").strip().lower() == "approved":
+        ot_st_k = str(att.get("overtime_status") or "").strip().lower()
+        ot_ok_k = (ot_st_k == "approved") if overtime_requires_approval else (ot_st_k != "rejected")
+        if ot_m > 0 and ot_ok_k:
             all_ot_days.add(w_dt.isoformat())
             total_ot_mins += ot_m
             ot_mins_by_month[ym_w] = ot_mins_by_month.get(ym_w, 0) + ot_m
@@ -396,8 +399,42 @@ def build_full_employee_kpi_report_data(
     }
 
 
+_ORG_SETTINGS_EXT_FILE = "/tmp/osama_lab_org_settings_ext.json"
+
+
+def _read_org_ext_file() -> Dict[str, Any]:
+    try:
+        import json as _json_org
+        if os.path.exists(_ORG_SETTINGS_EXT_FILE):
+            with open(_ORG_SETTINGS_EXT_FILE, "r", encoding="utf-8") as f:
+                data = _json_org.load(f)
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _write_org_ext_file(patch: Dict[str, Any]) -> None:
+    try:
+        import json as _json_org
+        merged = _read_org_ext_file()
+        merged.update(patch)
+        with open(_ORG_SETTINGS_EXT_FILE, "w", encoding="utf-8") as f:
+            _json_org.dump(merged, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def get_effective_org_state(org_settings: Dict[str, Any]) -> Dict[str, Any]:
     base = dict(org_settings or {})
+    ext_saved = _read_org_ext_file()
+    if ext_saved:
+        for k, v in ext_saved.items():
+            if k not in base or base[k] is None:
+                base[k] = v
+            elif k in ("overtime_requires_approval", "fixed_allowance_types", "kpi_cycle_type", "kpi_start_date", "kpi_end_date", "kpi_evaluation_active", "kpi_self_questions", "kpi_peer_questions_v2"):
+                base[k] = v
     live_patch = st.session_state.get("live_org_patch")
     if isinstance(live_patch, dict):
         base.update(live_patch)
@@ -408,6 +445,7 @@ def save_org_settings_patch(patch: Dict[str, Any]) -> None:
     cur_live = dict(st.session_state.get("live_org_patch") or {})
     cur_live.update(patch)
     st.session_state["live_org_patch"] = cur_live
+    _write_org_ext_file(patch)
     try:
         existing_rows = fetch_table("org_settings", limit=5)
         if existing_rows and existing_rows[0].get("id") is not None:
@@ -817,6 +855,7 @@ def render_kpis_module(
 
     eff_org = get_effective_org_state(org_settings)
     kpi_active = bool(eff_org.get("kpi_evaluation_active", False))
+    ot_req_app_kpi = bool(eff_org.get("overtime_requires_approval", True))
     eval_cycle_type = str(eff_org.get("kpi_cycle_type") or "نصف سنوي")
     kpi_start_dt = parse_date_safe(eff_org.get("kpi_start_date")) or date(date.today().year, 1, 1)
     kpi_end_dt = parse_date_safe(eff_org.get("kpi_end_date")) or date.today()
@@ -1136,6 +1175,7 @@ def render_kpis_module(
                     attendance_logs=attendance_logs,
                     penalties_rewards=penalties_rewards,
                     advances=advances,
+                    overtime_requires_approval=ot_req_app_kpi,
                 )
 
                 st.divider()
@@ -1474,6 +1514,7 @@ def render_kpis_module(
             attendance_logs=attendance_logs,
             penalties_rewards=penalties_rewards,
             advances=advances,
+            overtime_requires_approval=ot_req_app_kpi,
         )
 
         def _save_self_eval(sc_map: Dict[str, float], earned_t: float, max_p: float, pct_v: float) -> None:
@@ -1485,6 +1526,7 @@ def render_kpis_module(
                 attendance_logs=attendance_logs,
                 penalties_rewards=penalties_rewards,
                 advances=advances,
+                overtime_requires_approval=ot_req_app_kpi,
             )
             upsert_record(
                 "kpi_evaluations",
