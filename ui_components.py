@@ -74,64 +74,25 @@ EMPLOYEE_JOB_TITLES: List[str] = [
 
 
 def _render_button_tabs(tab_defs: List[Tuple[str, str]], state_key: str) -> str:
-    """عرض التبويبات الفرعية كأزرار متقاربة ومتناسقة في حيز واحد متكيف مع عدد الأزرار."""
+    """عرض التبويبات الفرعية كأزرار متناسقة وواضحة داخل حاوية متقاربة وإرجاع المفتاح النشط."""
     if not tab_defs:
         return ""
     valid_keys = [k for k, _ in tab_defs]
     if st.session_state.get(state_key) not in valid_keys:
         st.session_state[state_key] = valid_keys[0]
 
-    st.markdown(
-        f"""
-        <style>
-            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) {{
-                display: flex !important;
-                flex-wrap: wrap !important;
-                justify-content: center !important;
-                align-items: center !important;
-                gap: 8px !important;
-                width: fit-content !important;
-                max-width: 100% !important;
-                margin: 6px auto 16px auto !important;
-                padding: 6px 10px !important;
-                background-color: #f8fafc !important;
-                border: 1.5px solid #e2e8f0 !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
-            }}
-            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) > div[data-testid="stColumn"] {{
-                flex: 0 0 auto !important;
-                width: auto !important;
-                min-width: fit-content !important;
-                padding: 0 !important;
-                margin: 0 !important;
-            }}
-            div[data-testid="stHorizontalBlock"]:has(button[id*="{state_key}_btn_"]) .stButton > button {{
-                width: auto !important;
-                min-height: 38px !important;
-                padding: 0.36rem 0.88rem !important;
-                font-size: 14.5px !important;
-                font-weight: 800 !important;
-                border-radius: 9px !important;
-                white-space: nowrap !important;
-                margin: 0 !important;
-            }}
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    cols = st.columns(len(tab_defs))
-    for idx, (t_key, t_lbl) in enumerate(tab_defs):
-        is_sel = st.session_state[state_key] == t_key
-        with cols[idx]:
-            if st.button(
-                t_lbl,
-                key=f"{state_key}_btn_{t_key}",
-                type="primary" if is_sel else "secondary",
-            ):
-                st.session_state[state_key] = t_key
-                st.rerun()
+    with st.container(key=f"subtabs_pill_{state_key}"):
+        cols = st.columns(len(tab_defs))
+        for idx, (t_key, t_lbl) in enumerate(tab_defs):
+            is_sel = st.session_state[state_key] == t_key
+            with cols[idx]:
+                if st.button(
+                    t_lbl,
+                    key=f"{state_key}_btn_{t_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state[state_key] = t_key
+                    st.rerun()
 
     return str(st.session_state[state_key])
 
@@ -1797,37 +1758,26 @@ def render_leaves_module(
     st.markdown(
         """
         <style>
-            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) {
+            .leaves-subtabs-box [data-testid="stHorizontalBlock"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                width: fit-content !important;
-                max-width: 100% !important;
-                margin: 6px auto 16px auto !important;
-                padding: 6px 10px !important;
-                background-color: #f8fafc !important;
-                border: 1.5px solid #e2e8f0 !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+                margin: 6px auto 14px auto !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) > div[data-testid="stColumn"] {
+            .leaves-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) .stButton > button {
-                width: auto !important;
+            .leaves-subtabs-box .stButton > button {
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.88rem !important;
+                padding: 0.36rem 0.78rem !important;
                 min-height: 38px !important;
-                border-radius: 9px !important;
-                white-space: nowrap !important;
-                margin: 0 !important;
             }
             .lv-center-heading {
                 font-size: 18px !important;
@@ -1880,20 +1830,19 @@ def render_leaves_module(
     if st.session_state.get("leaves_active_sub_btn") not in valid_keys:
         st.session_state["leaves_active_sub_btn"] = valid_keys[0]
 
-    st.markdown('<div class="leaves-subtabs-box">', unsafe_allow_html=True)
-    sub_cols = st.columns(len(tab_defs))
-    for idx_t, (t_key, t_lbl) in enumerate(tab_defs):
-        is_sel = st.session_state["leaves_active_sub_btn"] == t_key
-        with sub_cols[idx_t]:
-            if st.button(
-                t_lbl,
-                key=f"leaves_sub_btn_{t_key}",
-                type="primary" if is_sel else "secondary",
-            ):
-                st.session_state["leaves_active_sub_btn"] = t_key
-                st.session_state["show_leave_create_modal"] = (t_key == "create")
-                st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(key="subtabs_pill_leaves"):
+        sub_cols = st.columns(len(tab_defs))
+        for idx_t, (t_key, t_lbl) in enumerate(tab_defs):
+            is_sel = st.session_state["leaves_active_sub_btn"] == t_key
+            with sub_cols[idx_t]:
+                if st.button(
+                    t_lbl,
+                    key=f"leaves_sub_btn_{t_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["leaves_active_sub_btn"] = t_key
+                    st.session_state["show_leave_create_modal"] = (t_key == "create")
+                    st.rerun()
 
     active_sub = str(st.session_state.get("leaves_active_sub_btn") or "create")
     if active_sub == "create":
@@ -2394,37 +2343,26 @@ def render_penalties_rewards_advances(
     st.markdown(
         """
         <style>
-            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) {
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                width: fit-content !important;
-                max-width: 100% !important;
-                margin: 6px auto 16px auto !important;
-                padding: 6px 10px !important;
-                background-color: #f8fafc !important;
-                border: 1.5px solid #e2e8f0 !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+                margin: 6px auto 14px auto !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) > div[data-testid="stColumn"] {
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) .stButton > button {
-                width: auto !important;
+            .pr-subtabs-box .stButton > button {
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.88rem !important;
+                padding: 0.36rem 0.78rem !important;
                 min-height: 38px !important;
-                border-radius: 9px !important;
-                white-space: nowrap !important;
-                margin: 0 !important;
             }
             .pr-adv-title-center {
                 font-size: 18px !important;
@@ -2484,20 +2422,19 @@ def render_penalties_rewards_advances(
     if st.session_state.get("pr_adv_active_sub_btn") not in valid_pr_keys:
         st.session_state["pr_adv_active_sub_btn"] = valid_pr_keys[0]
 
-    st.markdown('<div class="pr-subtabs-box">', unsafe_allow_html=True)
-    pr_cols = st.columns(len(tab_defs))
-    for idx_pt, (t_key, t_lbl) in enumerate(tab_defs):
-        is_sel = st.session_state["pr_adv_active_sub_btn"] == t_key
-        with pr_cols[idx_pt]:
-            if st.button(
-                t_lbl,
-                key=f"pr_adv_active_sub_btn_btn_{t_key}",
-                type="primary" if is_sel else "secondary",
-            ):
-                st.session_state["pr_adv_active_sub_btn"] = t_key
-                st.session_state["show_pr_create_modal"] = (t_key == "add_pr")
-                st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(key="subtabs_pill_pr_adv"):
+        pr_cols = st.columns(len(tab_defs))
+        for idx_pt, (t_key, t_lbl) in enumerate(tab_defs):
+            is_sel = st.session_state["pr_adv_active_sub_btn"] == t_key
+            with pr_cols[idx_pt]:
+                if st.button(
+                    t_lbl,
+                    key=f"pr_adv_active_sub_btn_btn_{t_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["pr_adv_active_sub_btn"] = t_key
+                    st.session_state["show_pr_create_modal"] = (t_key == "add_pr")
+                    st.rerun()
 
     active_sub = str(st.session_state.get("pr_adv_active_sub_btn") or valid_pr_keys[0])
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
@@ -3147,37 +3084,26 @@ def render_attendance_and_payroll(
     st.markdown(
         """
         <style>
-            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) {
+            .att-subtabs-box [data-testid="stHorizontalBlock"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 gap: 8px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                width: fit-content !important;
-                max-width: 100% !important;
-                margin: 6px auto 16px auto !important;
-                padding: 6px 10px !important;
-                background-color: #f8fafc !important;
-                border: 1.5px solid #e2e8f0 !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+                margin: 6px auto 14px auto !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) > div[data-testid="stColumn"] {
+            .att-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) .stButton > button {
-                width: auto !important;
+            .att-subtabs-box .stButton > button {
                 font-weight: 800 !important;
                 font-size: 14.5px !important;
-                padding: 0.36rem 0.88rem !important;
+                padding: 0.36rem 0.78rem !important;
                 min-height: 38px !important;
-                border-radius: 9px !important;
-                white-space: nowrap !important;
-                margin: 0 !important;
             }
             .att-lbl-bold-center {
                 font-size: 14px !important;
@@ -3239,19 +3165,18 @@ def render_attendance_and_payroll(
     if st.session_state.get("att_pay_active_sub_btn") not in valid_att_keys:
         st.session_state["att_pay_active_sub_btn"] = valid_att_keys[0]
 
-    st.markdown('<div class="att-subtabs-box">', unsafe_allow_html=True)
-    att_cols = st.columns(len(tab_defs))
-    for idx_at, (t_key, t_lbl) in enumerate(tab_defs):
-        is_sel = st.session_state["att_pay_active_sub_btn"] == t_key
-        with att_cols[idx_at]:
-            if st.button(
-                t_lbl,
-                key=f"att_pay_active_sub_btn_btn_{t_key}",
-                type="primary" if is_sel else "secondary",
-            ):
-                st.session_state["att_pay_active_sub_btn"] = t_key
-                st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(key="subtabs_pill_att_pay"):
+        att_cols = st.columns(len(tab_defs))
+        for idx_at, (t_key, t_lbl) in enumerate(tab_defs):
+            is_sel = st.session_state["att_pay_active_sub_btn"] == t_key
+            with att_cols[idx_at]:
+                if st.button(
+                    t_lbl,
+                    key=f"att_pay_active_sub_btn_btn_{t_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["att_pay_active_sub_btn"] = t_key
+                    st.rerun()
 
     active_sub = str(st.session_state.get("att_pay_active_sub_btn") or valid_att_keys[0])
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
