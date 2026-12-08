@@ -666,28 +666,118 @@ def _render_slider_rating_form(
     max_possible = round_half_up_2(sum(float(item.get("points") or 0) for item in q_items))
     scores: Dict[str, float] = {}
 
+    st.markdown(
+        """
+        <style>
+            .kpi-q-header-row {
+                display: flex !important;
+                justify-content: space-between !important;
+                align-items: center !important;
+                width: 100% !important;
+                margin: 12px 0 2px 0 !important;
+                padding: 0 2px !important;
+            }
+            .kpi-q-text-bold {
+                font-size: 15px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: right !important;
+            }
+            .kpi-q-pts-left {
+                font-size: 14.5px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: left !important;
+                white-space: nowrap !important;
+            }
+            .kpi-summary-tbl-wrap {
+                max-width: 440px !important;
+                margin: 18px auto 14px auto !important;
+                direction: rtl !important;
+            }
+            .kpi-summary-tbl {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                direction: rtl !important;
+                font-family: 'Cairo', sans-serif !important;
+                background: #ffffff !important;
+                border-radius: 10px !important;
+                overflow: hidden !important;
+                box-shadow: 0 2px 8px rgba(15, 76, 92, 0.08) !important;
+            }
+            .kpi-summary-tbl th {
+                width: 52% !important;
+                background: #dbeafe !important;
+                color: #0f172a !important;
+                font-weight: 800 !important;
+                font-size: 14.5px !important;
+                padding: 10px 12px !important;
+                border: 1px solid #cbd5e1 !important;
+                text-align: center !important;
+            }
+            .kpi-summary-tbl td {
+                width: 48% !important;
+                background: #ffffff !important;
+                color: #0f172a !important;
+                font-weight: 800 !important;
+                font-size: 15px !important;
+                padding: 10px 12px !important;
+                border: 1px solid #cbd5e1 !important;
+                text-align: center !important;
+            }
+            .kpi-save-btn-center {
+                max-width: 280px !important;
+                margin: 10px auto 6px auto !important;
+            }
+            .kpi-save-btn-center .stButton > button {
+                width: 100% !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     for idx_q, item in enumerate(q_items):
         q_label = str(item.get("question") or "")
         q_pts = max(0.5, float(item.get("points") or 10.0))
+        st.markdown(
+            f"<div class='kpi-q-header-row'>"
+            f"<span class='kpi-q-text-bold'>{q_label}</span>"
+            f"<span class='kpi-q-pts-left'>الدرجة: {q_pts:g}</span>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
         val_q = st.slider(
-            f"{q_label} (الحد الأقصى: {q_pts:g})",
+            q_label,
             min_value=0.0,
             max_value=float(q_pts),
             value=float(min(q_pts, round_half_up_2(q_pts * 0.8))),
             step=0.5,
             key=f"{key_prefix}_{idx_q}",
+            label_visibility="collapsed",
         )
         scores[q_label] = float(val_q)
 
     earned_total = round_half_up_2(sum(scores.values()))
     pct = compute_score_percentage(earned_total, max_possible)
 
-    m1, m2 = st.columns(2)
-    m1.metric("مجموع الدرجات", f"{earned_total:g} / {max_possible:g}")
-    m2.metric("النسبة المئوية", f"{pct:g}%")
+    summary_html = (
+        "<div class='kpi-summary-tbl-wrap'>"
+        "<table class='kpi-summary-tbl'>"
+        "<tbody>"
+        f"<tr><th>مجموع الدرجات</th><td>{max_possible:g}</td></tr>"
+        f"<tr><th>الدرجة النهائية</th><td>{earned_total:g}</td></tr>"
+        f"<tr><th>النسبة المئوية</th><td>{pct:g}%</td></tr>"
+        "</tbody>"
+        "</table>"
+        "</div>"
+    )
+    st.markdown(summary_html, unsafe_allow_html=True)
 
-    if st.button(save_btn_label, type="primary", key=save_btn_key):
+    st.markdown('<div class="kpi-save-btn-center">', unsafe_allow_html=True)
+    if st.button(save_btn_label, type="primary", key=save_btn_key, use_container_width=True):
         on_save_callback(scores, earned_total, max_possible, pct)
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_kpis_module(
@@ -750,7 +840,6 @@ def render_kpis_module(
         active_gm_tab = str(st.session_state.get("kpi_gm_active_sub_btn") or valid_gm_keys[0])
 
         if active_gm_tab == "rate_emps":
-            st.markdown("#### تقييم الموظفين")
             rateable_emps = [
                 e for e in employees
                 if (e.get("status") or "active") == "active"
@@ -759,11 +848,61 @@ def render_kpis_module(
             if not rateable_emps:
                 st.info("لا يوجد موظفون متاحون للتقييم حالياً.")
             else:
+                st.markdown(
+                    """
+                    <style>
+                        .kpi-emp-pick-lbl {
+                            font-size: 15px !important;
+                            font-weight: 800 !important;
+                            color: #0f172a !important;
+                            text-align: center !important;
+                            width: 100% !important;
+                            display: block !important;
+                            margin: 6px 0 6px 0 !important;
+                        }
+                        .kpi-emp-job-box {
+                            background: #f0f9ff;
+                            border: 1.5px solid #0f4c5c;
+                            border-radius: 10px;
+                            padding: 9px 14px;
+                            font-size: 15px !important;
+                            font-weight: 800 !important;
+                            color: #0f4c5c !important;
+                            text-align: center !important;
+                            min-height: 42px;
+                            display: flex;
+                            align-items: center;
+                            justify-content: center;
+                        }
+                        .kpi-emp-pick-row [data-baseweb="select"] > div,
+                        .kpi-emp-pick-row [data-baseweb="select"] span {
+                            text-align: center !important;
+                            justify-content: center !important;
+                            font-weight: 800 !important;
+                        }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
                 remp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in rateable_emps}
-                sel_remp_lbl = st.selectbox("اختر الموظف", list(remp_map.keys()), key="gm_rate_emp_sel")
+
+                st.markdown('<div class="kpi-emp-pick-row">', unsafe_allow_html=True)
+                p_col1, p_col2 = st.columns([2.2, 1.4])
+                with p_col1:
+                    st.markdown('<div class="kpi-emp-pick-lbl">اسم الموظف</div>', unsafe_allow_html=True)
+                    sel_remp_lbl = st.selectbox(
+                        "اسم الموظف",
+                        list(remp_map.keys()),
+                        key="gm_rate_emp_sel",
+                        label_visibility="collapsed",
+                    )
                 picked_remp = remp_map[sel_remp_lbl]
                 remp_tab_cat = map_job_title_to_self_tab(picked_remp)
-                st.caption(f"الموظف: **{picked_remp.get('name_ar')}** — الفئة: **`{remp_tab_cat}`**")
+                with p_col2:
+                    st.markdown('<div class="kpi-emp-pick-lbl">الدرجة الوظيفية</div>', unsafe_allow_html=True)
+                    st.markdown(f'<div class="kpi-emp-job-box">{remp_tab_cat}</div>', unsafe_allow_html=True)
+                st.markdown("</div>", unsafe_allow_html=True)
 
                 def _save_gm_emp_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
                     upsert_record(
@@ -780,6 +919,7 @@ def render_kpis_module(
                         },
                         on_conflict="employee_id,period_label",
                     )
+                    st.session_state["kpi_gm_active_sub_btn"] = "rep_emp"
                     st.success(f"✅ تم حفظ تقييم ({picked_remp.get('name_ar')}) بنجاح.")
                     st.rerun()
 
