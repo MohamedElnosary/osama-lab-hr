@@ -946,7 +946,6 @@ def render_basic_employee_profile(
     employees: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 🪪 البيانات الأساسية للموظف")
 
     emp_by_any: Dict[str, Dict[str, Any]] = {}
     for e in employees:
@@ -966,33 +965,144 @@ def render_basic_employee_profile(
             _parse_time_safe(current_user.get("work_start_time"), time(9, 0)),
             _parse_time_safe(current_user.get("work_end_time"), time(17, 0)),
         )
+    hrs_clean = f"{float(w_hrs_val):g}"
+    hrs_text = f"{hrs_clean} ساعة" if float(w_hrs_val) in (1.0, 2.0) or float(w_hrs_val) > 10 else f"{hrs_clean} ساعات"
     base_sal_val = float(current_user.get("base_salary") or 0)
+    emp_name_disp = str(current_user.get("name_ar") or "—").strip()
+    job_title_disp = str(current_user.get("job_title") or current_user.get("role") or "—").strip()
 
-    with st.container(border=True):
-        c1, c2 = st.columns(2)
-        c1.markdown(f"**اسم الموظف:** {current_user.get('name_ar') or '—'}")
-        c2.markdown(f"**الدرجة الوظيفية:** {current_user.get('job_title') or current_user.get('role') or '—'}")
+    st.markdown(
+        """
+        <style>
+            .emp-prof-tbl-wrap {
+                width: 100%;
+                overflow-x: auto;
+                direction: rtl;
+                margin: 10px 0 18px 0;
+            }
+            .emp-prof-tbl {
+                width: 100%;
+                border-collapse: collapse;
+                direction: rtl;
+                font-family: 'Cairo', sans-serif;
+                background: #ffffff;
+                border-radius: 10px;
+                overflow: hidden;
+                box-shadow: 0 2px 8px rgba(15, 76, 92, 0.06);
+            }
+            .emp-prof-tbl th {
+                background: #dbeafe;
+                color: #0f172a;
+                font-weight: 800 !important;
+                font-size: 16.5px !important;
+                padding: 12px 14px;
+                border: 1px solid #cbd5e1;
+                text-align: center !important;
+                width: 22%;
+                white-space: nowrap;
+            }
+            .emp-prof-tbl td {
+                background: #ffffff;
+                color: #0f172a;
+                font-weight: 700 !important;
+                font-size: 16.5px !important;
+                padding: 12px 14px;
+                border: 1px solid #cbd5e1;
+                text-align: center !important;
+                width: 28%;
+            }
+            .emp-prof-tbl td.emp-name-big {
+                font-size: 18px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+            }
+            .pwd-sec-heading {
+                font-size: 17px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 6px 0 12px 0 !important;
+            }
+            .pwd-compact-wrap {
+                max-width: 460px !important;
+                margin: 0 auto !important;
+            }
+            .pwd-lbl-center {
+                font-size: 14.5px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .pwd-compact-wrap [data-testid="stTextInput"] {
+                max-width: 340px !important;
+                margin: 0 auto 6px auto !important;
+            }
+            .pwd-compact-wrap input {
+                text-align: center !important;
+                font-weight: 700 !important;
+                font-size: 15px !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        c3, c4 = st.columns(2)
-        c3.markdown(f"**السينيور:** {senior_name}")
-        c4.markdown(f"**المدير المباشر:** {manager_name}")
-
-        c5, c6 = st.columns(2)
-        c5.markdown(f"**وقت العمل:** من `{w_start_disp}` إلى `{w_end_disp}`")
-        c6.markdown(f"**عدد ساعات العمل:** `{float(w_hrs_val):g}` ساعات")
-
-        st.markdown(f"**المرتب الأساسي:** `{base_sal_val:,.2f}` جنيه")
+    profile_table_html = (
+        "<div class='emp-prof-tbl-wrap'>"
+        "<table class='emp-prof-tbl'>"
+        "<tbody>"
+        "<tr>"
+        "<th>اسم الموظف</th>"
+        f"<td class='emp-name-big'>{emp_name_disp}</td>"
+        "<th>الدرجة الوظيفية</th>"
+        f"<td>{job_title_disp}</td>"
+        "</tr>"
+        "<tr>"
+        "<th>السينيور</th>"
+        f"<td>{senior_name}</td>"
+        "<th>المدير المباشر</th>"
+        f"<td>{manager_name}</td>"
+        "</tr>"
+        "<tr>"
+        "<th>وقت العمل</th>"
+        f"<td>من {w_start_disp} إلى {w_end_disp}</td>"
+        "<th>عدد ساعات العمل</th>"
+        f"<td>{hrs_text}</td>"
+        "</tr>"
+        "<tr>"
+        "<th>المرتب الأساسي</th>"
+        f"<td colspan='3'>{base_sal_val:,.2f} جنيه</td>"
+        "</tr>"
+        "</tbody>"
+        "</table>"
+        "</div>"
+    )
+    st.markdown(profile_table_html, unsafe_allow_html=True)
 
     st.divider()
-    st.markdown("#### 🔑 تغيير الباسورد وتحديث البيانات")
+    st.markdown('<div class="pwd-sec-heading">🔑 تغيير الباسورد</div>', unsafe_allow_html=True)
+    st.markdown('<div class="pwd-compact-wrap">', unsafe_allow_html=True)
     with st.form("profile_pwd_update_form", clear_on_submit=True):
-        old_p = st.text_input("الباسورد الحالي", type="password")
-        new_p = st.text_input("الباسورد الجديد", type="password")
-        conf_p = st.text_input("تأكيد الباسورد الجديد", type="password")
+        st.markdown('<div class="pwd-lbl-center">الباسورد الحالي</div>', unsafe_allow_html=True)
+        old_p = st.text_input("الباسورد الحالي", type="password", label_visibility="collapsed")
 
-        b_upd, b_pwd = st.columns([1.4, 1.4])
-        do_refresh_btn = b_upd.form_submit_button("🔄 تحديث البيانات")
-        do_save_pwd_btn = b_pwd.form_submit_button("💾 تغيير الباسورد", type="primary")
+        st.markdown('<div class="pwd-lbl-center">الباسورد الجديد</div>', unsafe_allow_html=True)
+        new_p = st.text_input("الباسورد الجديد", type="password", label_visibility="collapsed")
+
+        st.markdown('<div class="pwd-lbl-center">تأكيد الباسورد الجديد</div>', unsafe_allow_html=True)
+        conf_p = st.text_input("تأكيد الباسورد الجديد", type="password", label_visibility="collapsed")
+
+        st.write("")
+        b_save, b_ref = st.columns(2)
+        with b_save:
+            do_save_pwd_btn = st.form_submit_button("💾 تغيير الباسورد", type="primary", use_container_width=True)
+        with b_ref:
+            do_refresh_btn = st.form_submit_button("🔄 تحديث البيانات", use_container_width=True)
 
         if do_refresh_btn:
             for k in [
@@ -1029,6 +1139,7 @@ def render_basic_employee_profile(
                 )
                 st.success("✅ تم تغيير الباسورد بنجاح.")
                 st.rerun()
+    st.markdown("</div>", unsafe_allow_html=True)
 
 
 # =====================================================================
