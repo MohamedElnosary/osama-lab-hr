@@ -5488,27 +5488,59 @@ def render_admin_and_staff(
 
         st.markdown("</div>", unsafe_allow_html=True)
 
-        st.dataframe(
-            [
-                {
-                    "الحالة": e.get("status"),
-                    "مكافآت ثابتة": "، ".join(f"{k}: {v:g}" for k, v in extract_active_fixed_allowances(e).items()) or "—",
-                    "المرتب الأساسي": e.get("base_salary"),
-                    "ساعات العمل": e.get("work_hours") if e.get("work_hours") is not None else _calculate_work_hours(
+        emp_tbl_cols_rtl = [
+            "الاسم",
+            "رقم",
+            "المسمى الوظيفي",
+            "الدور",
+            "من الساعة",
+            "إلى الساعة",
+            "ساعات العمل",
+            "المرتب الأساسي",
+            "مكافآت ثابتة",
+            "الحالة",
+        ]
+        emp_tbl_rows = [
+            {
+                "الاسم": e.get("name_ar") or "—",
+                "رقم": e.get("employee_no") if e.get("employee_no") not in (None, "") else "—",
+                "المسمى الوظيفي": e.get("job_title") or "—",
+                "الدور": role_ar_map.get(str(e.get("role") or "").strip().lower(), e.get("role")) or "—",
+                "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
+                "إلى الساعة": str(e.get("work_end_time") or "17:00")[:5],
+                "ساعات العمل": (
+                    e.get("work_hours")
+                    if e.get("work_hours") is not None
+                    else _calculate_work_hours(
                         _parse_time_safe(e.get("work_start_time"), time(9, 0)),
                         _parse_time_safe(e.get("work_end_time"), time(17, 0)),
-                    ),
-                    "إلى الساعة": str(e.get("work_end_time") or "17:00")[:5],
-                    "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
-                    "الدور": role_ar_map.get(str(e.get("role") or "").strip().lower(), e.get("role")),
-                    "المسمى الوظيفي": e.get("job_title"),
-                    "رقم": e.get("employee_no"),
-                    "الاسم": e.get("name_ar"),
-                }
-                for e in employees
-            ],
-            use_container_width=True,
-            hide_index=True,
+                    )
+                ),
+                "المرتب الأساسي": (
+                    f"{float(e.get('base_salary') or 0):,.2f}"
+                    if e.get("base_salary") is not None
+                    else "—"
+                ),
+                "مكافآت ثابتة": "، ".join(f"{k}: {v:g}" for k, v in extract_active_fixed_allowances(e).items()) or "—",
+                "الحالة": e.get("status") or "—",
+            }
+            for e in employees
+        ]
+        _emp_th_html = "".join(f"<th>{c}</th>" for c in emp_tbl_cols_rtl)
+        _emp_tr_html = "".join(
+            "<tr>" + "".join(f"<td>{r_item.get(c) if r_item.get(c) not in (None, '') else '—'}</td>" for c in emp_tbl_cols_rtl) + "</tr>"
+            for r_item in emp_tbl_rows
+        )
+        st.markdown(
+            "<style>"
+            ".emp-list-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:10px 0 16px 0;}"
+            ".emp-list-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(15,76,92,0.06);}"
+            ".emp-list-tbl th{background:#dbeafe;color:#0f172a;font-weight:800 !important;font-size:14.5px !important;padding:11px 10px !important;border:1px solid #cbd5e1 !important;text-align:center !important;white-space:nowrap !important;}"
+            ".emp-list-tbl td{padding:10px 10px !important;border:1px solid #e2e8f0 !important;font-size:14.5px !important;font-weight:800 !important;color:#0f172a !important;text-align:center !important;white-space:nowrap !important;}"
+            ".emp-list-tbl tbody tr:nth-child(even) td{background:#f8fafc !important;}"
+            "</style>"
+            f"<div class='emp-list-tbl-wrap'><table class='emp-list-tbl'><thead><tr>{_emp_th_html}</tr></thead><tbody>{_emp_tr_html}</tbody></table></div>",
+            unsafe_allow_html=True,
         )
 
     elif active_admin_tab == "org":
