@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 import streamlit as st
 
 from complaints_module import get_complaints_notifications_count, render_complaints_module
@@ -45,67 +45,264 @@ st.markdown(
 
         .main .block-container {
             padding-top: 1.0rem !important;
-            padding-bottom: 2.2rem !important;
-            max-width: 1180px !important;
+            padding-bottom: 2.4rem !important;
+            max-width: 1240px !important;
             margin: 0 auto !important;
         }
 
-        .lab-center-title {
-            background: linear-gradient(135deg, #0f4c5c 0%, #1c7285 100%);
+        /* ================= الشريط العلوي الموحد (Top Bar) ================= */
+        .hr-topbar-shell {
+            background: linear-gradient(135deg, #0b4654 0%, #0f5f73 55%, #15778f 100%);
+            border-radius: 14px;
             padding: 14px 20px;
-            border-radius: 12px;
-            margin-bottom: 12px;
-            box-shadow: 0 3px 10px rgba(15, 76, 92, 0.14);
+            margin-bottom: 14px;
+            box-shadow: 0 6px 18px rgba(11, 70, 84, 0.18);
+            border: 1px solid rgba(255, 255, 255, 0.12);
         }
 
-        .lab-center-title h2 {
+        .hr-topbar-brand-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+        }
+
+        .hr-topbar-brand-title {
             margin: 0 !important;
             font-size: 20px !important;
             font-weight: 800 !important;
             color: #ffffff !important;
-            text-align: center !important;
-            width: 100% !important;
-            display: block !important;
+            text-align: right !important;
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
-        .top-user-center {
+        .hr-topbar-logo-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.16);
+            font-size: 20px !important;
+            flex-shrink: 0;
+        }
+
+        .hr-topbar-user-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .hr-topbar-user-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.18);
+            border: 1.5px solid rgba(255, 255, 255, 0.45);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
             font-size: 16px !important;
-            font-weight: 800 !important;
-            color: #0f172a;
-            text-align: center !important;
-            width: 100% !important;
-            display: block !important;
-            padding-top: 8px !important;
+            color: #ffffff !important;
+            flex-shrink: 0;
         }
 
-        .main-menu-heading {
-            font-size: 18px !important;
+        .hr-topbar-user-lines {
+            display: flex;
+            flex-direction: column;
+            line-height: 1.25;
+        }
+
+        .hr-topbar-user-name {
+            font-size: 14.5px !important;
+            font-weight: 800 !important;
+            color: #ffffff !important;
+        }
+
+        .hr-topbar-user-role {
+            font-size: 12px !important;
+            font-weight: 700 !important;
+            color: #bae6fd !important;
+        }
+
+        /* صف أزرار الرئيسية والخروج داخل الشريط العلوي */
+        .hr-topbar-actions-strip {
+            margin-top: -6px;
+            margin-bottom: 12px;
+        }
+
+        .hr-topbar-actions-strip [data-testid="stHorizontalBlock"] {
+            align-items: center !important;
+            gap: 10px !important;
+        }
+
+        .hr-top-home-btn .stButton > button {
+            background-color: rgba(15, 76, 92, 0.08) !important;
+            color: #0f4c5c !important;
+            border: 1.5px solid #0f4c5c !important;
+            border-radius: 9px !important;
+            padding: 0.32rem 0.9rem !important;
+            min-height: 36px !important;
+            font-size: 13.5px !important;
+            font-weight: 800 !important;
+            width: auto !important;
+        }
+
+        .hr-top-home-btn .stButton > button:hover {
+            background-color: #0f4c5c !important;
+            color: #ffffff !important;
+        }
+
+        .hr-top-home-btn .stButton > button:hover p,
+        .hr-top-home-btn .stButton > button:hover span {
+            color: #ffffff !important;
+        }
+
+        .hr-top-logout-btn {
+            display: flex !important;
+            justify-content: flex-end !important;
+        }
+
+        .hr-top-logout-btn .stButton {
+            width: auto !important;
+        }
+
+        .hr-top-logout-btn .stButton > button {
+            background-color: #fff5f5 !important;
+            color: #b91c1c !important;
+            border: 1.5px solid #fca5a5 !important;
+            border-radius: 9px !important;
+            padding: 0.3rem 0.85rem !important;
+            min-height: 35px !important;
+            font-size: 13px !important;
+            font-weight: 800 !important;
+            width: auto !important;
+            box-shadow: none !important;
+        }
+
+        .hr-top-logout-btn .stButton > button:hover {
+            background-color: #fee2e2 !important;
+            border-color: #ef4444 !important;
+            color: #991b1b !important;
+        }
+
+        .hr-breadcrumb-line {
+            font-size: 12.5px !important;
+            font-weight: 700 !important;
+            color: #64748b !important;
+            margin: 4px 0 4px 0 !important;
+        }
+
+        .hr-welcome-heading {
+            font-size: 21px !important;
+            font-weight: 800 !important;
+            color: #0f172a !important;
+            margin: 2px 0 14px 0 !important;
+        }
+
+        /* ================= مجموعات الكروت المدمجة للقائمة الرئيسية ================= */
+        .hr-group-heading {
+            font-size: 15.5px !important;
             font-weight: 800 !important;
             color: #0f4c5c !important;
-            text-align: center !important;
+            margin: 14px 0 10px 0 !important;
+            padding-bottom: 6px !important;
+            border-bottom: 1.5px solid #e2e8f0 !important;
+        }
+
+        .hr-cards-grid-row [data-testid="stHorizontalBlock"] {
+            gap: 12px !important;
+            margin-bottom: 10px !important;
+            align-items: stretch !important;
+        }
+
+        .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 1 1 0 !important;
+            min-width: 210px !important;
+        }
+
+        .hr-card-cell {
+            position: relative !important;
             width: 100% !important;
-            display: block !important;
-            margin: 8px 0 14px 0 !important;
         }
 
-        .stButton > button,
-        .stButton > button p,
-        .stButton > button span,
-        .stButton > button div {
+        .hr-notif-badge {
+            position: absolute !important;
+            top: -8px !important;
+            left: 10px !important;
+            z-index: 20 !important;
+            background: #dc2626 !important;
+            color: #ffffff !important;
+            font-size: 11.5px !important;
             font-weight: 800 !important;
-            font-size: 15px !important;
+            padding: 1px 8px !important;
+            border-radius: 999px !important;
+            box-shadow: 0 2px 6px rgba(220, 38, 38, 0.35) !important;
+            pointer-events: none !important;
             text-align: center !important;
-            justify-content: center !important;
         }
 
-        .stButton > button {
-            border-radius: 10px !important;
-            padding: 0.42rem 0.85rem !important;
-            min-height: 42px !important;
-            line-height: 1.25 !important;
+        .hr-cards-grid-row .stButton {
+            width: 100% !important;
+            margin: 0 !important;
         }
 
-        /* حاوية شريط التبويبات الفرعية المتقاربة في جميع الشاشات */
+        .hr-cards-grid-row .stButton > button {
+            width: 100% !important;
+            min-height: 54px !important;
+            padding: 0.65rem 0.9rem !important;
+            border-radius: 12px !important;
+            border: 1.5px solid #e2e8f0 !important;
+            background-color: #ffffff !important;
+            color: #0f172a !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+            transition: all 0.16s ease-in-out !important;
+            text-align: right !important;
+            justify-content: flex-start !important;
+        }
+
+        .hr-cards-grid-row .stButton > button p,
+        .hr-cards-grid-row .stButton > button span,
+        .hr-cards-grid-row .stButton > button div {
+            font-weight: 800 !important;
+            font-size: 14px !important;
+            text-align: right !important;
+            justify-content: flex-start !important;
+            width: 100% !important;
+        }
+
+        .hr-cards-grid-row .stButton > button:hover {
+            border-color: #0f5f73 !important;
+            background-color: #f0f9ff !important;
+            color: #0f4c5c !important;
+            box-shadow: 0 5px 14px rgba(15, 95, 115, 0.12) !important;
+            transform: translateY(-2px) !important;
+        }
+
+        @media (max-width: 900px) {
+            .hr-cards-grid-row [data-testid="stHorizontalBlock"] {
+                flex-wrap: wrap !important;
+            }
+            .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 1 1 calc(50% - 12px) !important;
+                min-width: 150px !important;
+            }
+        }
+
+        @media (max-width: 560px) {
+            .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 1 1 100% !important;
+                min-width: 100% !important;
+            }
+        }
+
+        /* ================= حاوية شريط التبويبات الفرعية المتقاربة في جميع الشاشات ================= */
         [class*="st-key-subtabs_pill_"] {
             width: fit-content !important;
             max-width: 100% !important;
@@ -173,65 +370,13 @@ st.markdown(
             margin: 0 !important;
         }
 
-        .home-menu-wrapper [data-testid="stHorizontalBlock"] {
-            max-width: 620px !important;
-            margin: 0 auto 10px auto !important;
-            gap: 14px !important;
-            align-items: center !important;
+        .stButton > button,
+        .stButton > button p,
+        .stButton > button span,
+        .stButton > button div {
+            font-weight: 800 !important;
+            text-align: center !important;
             justify-content: center !important;
-        }
-
-        .home-menu-wrapper [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-        }
-
-        .home-menu-wrapper .stButton {
-            width: 100% !important;
-            margin: 0 !important;
-        }
-
-        .home-menu-wrapper .stButton > button {
-            width: 100% !important;
-            min-height: 46px !important;
-            margin: 0 !important;
-            border: 1.5px solid #cbd5e1 !important;
-            background-color: #ffffff !important;
-            color: #0f172a !important;
-            box-shadow: 0 2px 6px rgba(15, 76, 92, 0.06) !important;
-            transition: all 0.15s ease-in-out !important;
-        }
-
-        .home-menu-wrapper .stButton > button:hover {
-            border-color: #0f4c5c !important;
-            background-color: #f0f9ff !important;
-            color: #0f4c5c !important;
-            transform: translateY(-1px) !important;
-        }
-
-        .home-dash-center {
-            max-width: 303px !important;
-            margin: 0 auto 12px auto !important;
-        }
-
-        .home-dash-center .stButton > button {
-            width: 100% !important;
-            min-height: 46px !important;
-            border: 1.5px solid #0f4c5c !important;
-            background-color: #f0f9ff !important;
-            color: #0f4c5c !important;
-            box-shadow: 0 3px 8px rgba(15, 76, 92, 0.10) !important;
-        }
-
-        .home-dash-center .stButton > button:hover {
-            background-color: #0f4c5c !important;
-            color: #ffffff !important;
-        }
-
-        .home-dash-center .stButton > button:hover p,
-        .home-dash-center .stButton > button:hover span {
-            color: #ffffff !important;
         }
 
         [data-testid="stDataFrame"], [data-testid="stDataEditor"],
@@ -287,6 +432,23 @@ def _ensure_bootstrap_gm(employees: List[Dict[str, Any]]) -> List[Dict[str, Any]
     return [created] if created else fetch_table("employees", limit=1500)
 
 
+def _format_user_role_ar(emp_obj: Dict[str, Any]) -> str:
+    role_map = {
+        "general_manager": "مدير النظام",
+        "chairman": "رئيس مجلس الإدارة",
+        "vice_chairman": "نائب رئيس مجلس الإدارة",
+        "hr": "الموارد البشرية",
+        "manager": "مدير مباشر",
+        "senior": "سينيور",
+        "employee": "موظف",
+    }
+    r_code = str(emp_obj.get("role") or "employee").strip().lower()
+    if r_code in role_map:
+        return role_map[r_code]
+    jt = str(emp_obj.get("job_title") or "").strip()
+    return jt if jt else "موظف"
+
+
 def main() -> None:
     try:
         employees = _ensure_bootstrap_gm(fetch_table("employees", order_by="employee_no", limit=1500))
@@ -302,7 +464,7 @@ def main() -> None:
         payroll_runs = fetch_table("payroll_runs", order_by="payroll_month", desc=True, limit=5000)
         kpi_evaluations = fetch_table("kpi_evaluations", order_by="created_at", desc=True, limit=2000)
         org_rows = fetch_table("org_settings", limit=5)
-        org_settings: Dict[str, Any] = org_rows[0] if org_rows else {"org_name": "معامل ا.د أسامة عبد المتعال منصور"}
+        org_settings: Dict[str, Any] = org_rows[0] if org_rows else {"org_name": "معامل أ.د. أسامة عبد المتعال منصور"}
 
         if "current_user" in st.session_state and st.session_state["current_user"]:
             cur_uid = str(st.session_state["current_user"].get("id") or "")
@@ -322,11 +484,20 @@ def main() -> None:
         st.code(str(exc), language="text")
         return
 
-    org_title = org_settings.get("org_name") or "معامل ا.د أسامة عبد المتعال منصور"
+    org_title = org_settings.get("org_name") or "معامل أ.د. أسامة عبد المتعال منصور"
 
     if "current_user" not in st.session_state:
         st.markdown(
-            f'<div class="lab-center-title"><h2>{org_title}</h2></div>',
+            f"""
+            <div class="hr-topbar-shell">
+                <div class="hr-topbar-brand-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0;">
+                    <div class="hr-topbar-brand-title">
+                        <span class="hr-topbar-logo-badge">🏥</span>
+                        <span>{org_title}</span>
+                    </div>
+                </div>
+            </div>
+            """,
             unsafe_allow_html=True,
         )
         active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
@@ -361,15 +532,11 @@ def main() -> None:
         attendance_logs,
         employees=employees,
     )
-    approvals_lbl = f"🔔 الموافقات ({pending_cnt})" if pending_cnt > 0 else "🔔 الموافقات"
 
-    st.markdown(
-        f'<div class="lab-center-title"><h2>{org_title}</h2></div>',
-        unsafe_allow_html=True,
-    )
-
-    page = st.session_state["active_page"]
     emp_display_name = str(current_user.get("name_ar") or "الموظف").strip()
+    emp_role_ar = _format_user_role_ar(current_user)
+    page = st.session_state["active_page"]
+
     page_top_titles = {
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
         "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
@@ -382,20 +549,64 @@ def main() -> None:
         "البيانات الأساسية للموظف": "البيانات الأساسية",
         "الموظفون والفروع والصلاحيات": "الإعدادات والصلاحيات",
     }
-    center_banner_text = page_top_titles.get(page, f"👤 {current_user.get('name_ar')}")
 
-    bar_right_home, bar_center_user, bar_left_exit = st.columns([1.4, 7.2, 1.4])
+    # بانر علوي داكن (Teal/Petrol) بشعار المعمل وبيانات المستخدم الحالي
+    st.markdown(
+        f"""
+        <div class="hr-topbar-shell">
+            <div class="hr-topbar-brand-row">
+                <div class="hr-topbar-brand-title">
+                    <span class="hr-topbar-logo-badge">🔬</span>
+                    <span>{org_title}</span>
+                </div>
+                <div class="hr-topbar-user-meta">
+                    <span class="hr-topbar-user-avatar">👤</span>
+                    <div class="hr-topbar-user-lines">
+                        <span class="hr-topbar-user-name">{emp_display_name}</span>
+                        <span class="hr-topbar-user-role">{emp_role_ar}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # شريط التحكم أسفل البانر: زر الرئيسية في طرف وزر خروج المدمج التحذيري في الطرف المقابل
+    st.markdown('<div class="hr-topbar-actions-strip">', unsafe_allow_html=True)
+    bar_right_home, bar_mid_spacer, bar_left_exit = st.columns([2.0, 6.0, 2.0])
     with bar_right_home:
-        if st.button("🏠 الرئيسية", key="top_home_btn", use_container_width=True):
+        st.markdown('<div class="hr-top-home-btn">', unsafe_allow_html=True)
+        if st.button("🏠 الرئيسية", key="top_home_btn"):
             st.session_state["active_page"] = "الرئيسية"
             st.rerun()
-    with bar_center_user:
-        st.markdown(f'<div class="top-user-center">{center_banner_text}</div>', unsafe_allow_html=True)
+        st.markdown("</div>", unsafe_allow_html=True)
     with bar_left_exit:
-        if st.button("خروج", key="top_logout_btn", use_container_width=True):
+        st.markdown('<div class="hr-top-logout-btn">', unsafe_allow_html=True)
+        if st.button("↪ خروج", key="top_logout_btn"):
             del st.session_state["current_user"]
             st.session_state.pop("active_page", None)
             st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+    st.markdown("</div>", unsafe_allow_html=True)
+
+    # مسار التنقل المختصر والعنوان الترحيبي
+    cur_section_label = "القائمة الرئيسية" if page == "الرئيسية" else page_top_titles.get(page, page)
+    st.markdown(
+        f'<div class="hr-breadcrumb-line">الرئيسية / {cur_section_label}</div>',
+        unsafe_allow_html=True,
+    )
+    if page == "الرئيسية":
+        first_two_words = " ".join(emp_display_name.split()[:2]) if emp_display_name else "الموظف"
+        st.markdown(
+            f'<div class="hr-welcome-heading">مرحباً بك، {first_two_words}</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            f'<div class="hr-welcome-heading">{cur_section_label}</div>',
+            unsafe_allow_html=True,
+        )
 
     def _has_screen_perm(emp_obj: Dict[str, Any], s_key: str, default_enabled: bool = True) -> bool:
         import json as _json_p
@@ -429,66 +640,77 @@ def main() -> None:
             return r_code == "hr"
         return bool(default_enabled)
 
-    dash_allowed = _has_screen_perm(current_user, "screen_dashboard", True)
-
     if page == "الرئيسية":
-        st.markdown('<div class="main-menu-heading">القائمة الرئيسية</div>', unsafe_allow_html=True)
-
-        if dash_allowed:
-            with st.container():
-                st.markdown('<div class="home-dash-center">', unsafe_allow_html=True)
-                if st.button("📊 الداش بورد", key="home_mod_btn_الداش بورد", use_container_width=True):
-                    st.session_state["active_page"] = "الداش بورد"
-                    st.rerun()
-                st.markdown("</div>", unsafe_allow_html=True)
-
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
-        complaints_home_lbl = (
-            f"🔔📩 الشكاوى والاقتراحات ({complaints_notif_cnt})"
-            if complaints_notif_cnt > 0
-            else "📩 الشكاوى والاقتراحات"
-        )
         pr_adv_notif_cnt = get_employee_pr_adv_notifications_count(current_user, penalties_rewards, advances)
-        pr_adv_home_lbl = (
-            f"🔔💰 الجزاءات والمكافآت والسلف ({pr_adv_notif_cnt})"
-            if pr_adv_notif_cnt > 0
-            else "💰 الجزاءات والمكافآت والسلف"
-        )
 
-        ordered_menu_candidates = [
-            ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", True),
-            ("screen_pr_adv", "الجزاءات والمكافآت والسلف", pr_adv_home_lbl, True),
-            ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والـ Payroll", True),
-            ("screen_approvals", "الموافقات", approvals_lbl, True),
-            ("screen_reports", "التقارير", "📑 التقارير", True),
-            ("screen_regulations", "اللوائح", "📜 اللوائح", True),
-            ("screen_complaints", "الشكاوى", complaints_home_lbl, True),
-            ("screen_kpis", "الـ KPIs", "🎯 الـ KPIs", True),
-            ("screen_profile", "البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", True),
-            ("screen_admin", "الموظفون والفروع والصلاحيات", "👥 الإعدادات والصلاحيات", str(current_user.get("role") or "").lower() in ("general_manager", "hr")),
+        # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة (4 كروت في الصف على الشاشات الواسعة)
+        grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
+            (
+                "المتابعة اليومية والعمليات",
+                [
+                    ("screen_dashboard", "الداش بورد", "📊 الداش بورد", "home_mod_btn_الداش بورد", True, 0),
+                    ("screen_approvals", "الموافقات", "🔔 الموافقات", "home_mod_btn_الموافقات", True, int(pending_cnt or 0)),
+                    ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, 0),
+                    ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والـ Payroll", "home_mod_btn_البصمة والـ Payroll", True, 0),
+                ],
+            ),
+            (
+                "الماليات واللوائح",
+                [
+                    ("screen_pr_adv", "الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف", "home_mod_btn_الجزاءات والمكافآت والسلف", True, int(pr_adv_notif_cnt or 0)),
+                    ("screen_regulations", "اللوائح", "📜 اللوائح", "home_mod_btn_اللوائح", True, 0),
+                    ("screen_kpis", "الـ KPIs", "🎯 الـ KPIs", "home_mod_btn_الـ KPIs", True, 0),
+                ],
+            ),
+            (
+                "البيانات والإدارة",
+                [
+                    ("screen_profile", "البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", "home_mod_btn_البيانات الأساسية للموظف", True, 0),
+                    ("screen_reports", "التقارير", "📑 التقارير", "home_mod_btn_التقارير", True, 0),
+                    ("screen_complaints", "الشكاوى", "📩 الشكاوى والاقتراحات", "home_mod_btn_الشكاوى", True, int(complaints_notif_cnt or 0)),
+                    (
+                        "screen_admin",
+                        "الموظفون والفروع والصلاحيات",
+                        "👥 الإعدادات والصلاحيات",
+                        "home_mod_btn_الموظفون والفروع والصلاحيات",
+                        str(current_user.get("role") or "").lower() in ("general_manager", "hr"),
+                        0,
+                    ),
+                ],
+            ),
         ]
 
-        visible_home_items = [
-            (p_key, p_lbl)
-            for s_k, p_key, p_lbl, def_en in ordered_menu_candidates
-            if _has_screen_perm(current_user, s_k, def_en)
-        ]
+        cards_per_row = 4
 
-        st.markdown('<div class="home-menu-wrapper">', unsafe_allow_html=True)
-        for idx_row in range(0, len(visible_home_items), 2):
-            col_right, col_left = st.columns(2)
-            r_key, r_lbl = visible_home_items[idx_row]
-            with col_right:
-                if st.button(r_lbl, key=f"home_mod_btn_{r_key}", use_container_width=True):
-                    st.session_state["active_page"] = r_key
-                    st.rerun()
-            if idx_row + 1 < len(visible_home_items):
-                l_key, l_lbl = visible_home_items[idx_row + 1]
-                with col_left:
-                    if st.button(l_lbl, key=f"home_mod_btn_{l_key}", use_container_width=True):
-                        st.session_state["active_page"] = l_key
-                        st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
+        for grp_title, grp_candidates in grouped_menu_sections:
+            allowed_cards = [
+                (p_key, p_lbl, b_key, b_cnt)
+                for s_k, p_key, p_lbl, b_key, def_en, b_cnt in grp_candidates
+                if _has_screen_perm(current_user, s_k, def_en)
+            ]
+            if not allowed_cards:
+                continue
+
+            st.markdown(f'<div class="hr-group-heading">{grp_title}</div>', unsafe_allow_html=True)
+
+            for start_idx in range(0, len(allowed_cards), cards_per_row):
+                row_slice = allowed_cards[start_idx : start_idx + cards_per_row]
+                st.markdown('<div class="hr-cards-grid-row">', unsafe_allow_html=True)
+                grid_cols = st.columns(len(row_slice))
+                for col_i, (c_page_key, c_lbl, c_btn_key, c_badge_cnt) in enumerate(row_slice):
+                    with grid_cols[col_i]:
+                        st.markdown('<div class="hr-card-cell">', unsafe_allow_html=True)
+                        if c_badge_cnt > 0:
+                            st.markdown(
+                                f'<span class="hr-notif-badge">({c_badge_cnt})</span>',
+                                unsafe_allow_html=True,
+                            )
+                        if st.button(c_lbl, key=c_btn_key, use_container_width=True):
+                            st.session_state["active_page"] = c_page_key
+                            st.rerun()
+                        st.markdown("</div>", unsafe_allow_html=True)
+                st.markdown("</div>", unsafe_allow_html=True)
         return
 
     page_screen_map = {
