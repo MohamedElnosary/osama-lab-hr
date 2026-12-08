@@ -19,7 +19,7 @@ from ui_components import (
 )
 
 st.set_page_config(
-    page_title="معامل ا.د أسامة عبد المتعال منصور",
+    page_title="معامل أ.د. أسامة عبد المتعال منصور",
     page_icon="🏥",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -43,262 +43,343 @@ st.markdown(
             text-align: right !important;
         }
 
+        .stApp {
+            background-color: #f4f7f9 !important;
+        }
+
         .main .block-container {
-            padding-top: 1.0rem !important;
-            padding-bottom: 2.4rem !important;
-            max-width: 1240px !important;
+            padding-top: 0.9rem !important;
+            padding-bottom: 2.5rem !important;
+            max-width: 1260px !important;
             margin: 0 auto !important;
         }
 
-        /* ================= الشريط العلوي الموحد (Top Bar) ================= */
-        .hr-topbar-shell {
-            background: linear-gradient(135deg, #0b4654 0%, #0f5f73 55%, #15778f 100%);
-            border-radius: 14px;
-            padding: 14px 20px;
-            margin-bottom: 14px;
-            box-shadow: 0 6px 18px rgba(11, 70, 84, 0.18);
-            border: 1px solid rgba(255, 255, 255, 0.12);
+        /* ================= الشريط العلوي الموحد (Top Bar داخل شريط واحد) ================= */
+        .st-key-unified_top_bar {
+            background: linear-gradient(135deg, #0d4b58 0%, #115c6b 60%, #156c7d 100%) !important;
+            border-radius: 14px !important;
+            padding: 12px 22px !important;
+            margin-bottom: 16px !important;
+            box-shadow: 0 6px 18px rgba(13, 75, 88, 0.20) !important;
+            border: 1px solid rgba(255, 255, 255, 0.14) !important;
         }
 
-        .hr-topbar-brand-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            padding-bottom: 10px;
-            margin-bottom: 10px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.16);
-        }
-
-        .hr-topbar-brand-title {
-            margin: 0 !important;
-            font-size: 20px !important;
-            font-weight: 800 !important;
-            color: #ffffff !important;
-            text-align: right !important;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .hr-topbar-logo-badge {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 38px;
-            height: 38px;
-            border-radius: 10px;
-            background: rgba(255, 255, 255, 0.16);
-            font-size: 20px !important;
-            flex-shrink: 0;
-        }
-
-        .hr-topbar-user-meta {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .hr-topbar-user-avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            background: rgba(255, 255, 255, 0.18);
-            border: 1.5px solid rgba(255, 255, 255, 0.45);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 16px !important;
-            color: #ffffff !important;
-            flex-shrink: 0;
-        }
-
-        .hr-topbar-user-lines {
-            display: flex;
-            flex-direction: column;
-            line-height: 1.25;
-        }
-
-        .hr-topbar-user-name {
-            font-size: 14.5px !important;
-            font-weight: 800 !important;
-            color: #ffffff !important;
-        }
-
-        .hr-topbar-user-role {
-            font-size: 12px !important;
-            font-weight: 700 !important;
-            color: #bae6fd !important;
-        }
-
-        /* صف أزرار الرئيسية والخروج داخل الشريط العلوي */
-        .hr-topbar-actions-strip {
-            margin-top: -6px;
-            margin-bottom: 12px;
-        }
-
-        .hr-topbar-actions-strip [data-testid="stHorizontalBlock"] {
+        .st-key-unified_top_bar [data-testid="stHorizontalBlock"] {
+            display: flex !important;
             align-items: center !important;
+            justify-content: space-between !important;
             gap: 10px !important;
+            margin: 0 !important;
         }
 
-        .hr-top-home-btn .stButton > button {
-            background-color: rgba(15, 76, 92, 0.08) !important;
-            color: #0f4c5c !important;
-            border: 1.5px solid #0f4c5c !important;
-            border-radius: 9px !important;
-            padding: 0.32rem 0.9rem !important;
-            min-height: 36px !important;
-            font-size: 13.5px !important;
+        .st-key-unified_top_bar [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            display: flex !important;
+            align-items: center !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        .hr-topbar-brand-box {
+            display: flex !important;
+            align-items: center !important;
+            gap: 12px !important;
+            width: 100% !important;
+        }
+
+        .hr-topbar-microscope-icon {
+            width: 40px !important;
+            height: 40px !important;
+            border-radius: 11px !important;
+            background: rgba(255, 255, 255, 0.15) !important;
+            border: 1px solid rgba(255, 255, 255, 0.28) !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            font-size: 21px !important;
+            color: #ffffff !important;
+            flex-shrink: 0 !important;
+        }
+
+        .hr-topbar-org-name {
+            font-size: 19px !important;
             font-weight: 800 !important;
-            width: auto !important;
-        }
-
-        .hr-top-home-btn .stButton > button:hover {
-            background-color: #0f4c5c !important;
             color: #ffffff !important;
+            white-space: nowrap !important;
+            margin: 0 !important;
         }
 
-        .hr-top-home-btn .stButton > button:hover p,
-        .hr-top-home-btn .stButton > button:hover span {
-            color: #ffffff !important;
-        }
-
-        .hr-top-logout-btn {
+        /* زر الرئيسية داخل الشريط العلوي */
+        .st-key-top_home_wrap {
             display: flex !important;
             justify-content: flex-end !important;
+            width: 100% !important;
         }
 
-        .hr-top-logout-btn .stButton {
+        .st-key-top_home_wrap .stButton {
             width: auto !important;
+            margin: 0 !important;
         }
 
-        .hr-top-logout-btn .stButton > button {
-            background-color: #fff5f5 !important;
-            color: #b91c1c !important;
-            border: 1.5px solid #fca5a5 !important;
-            border-radius: 9px !important;
-            padding: 0.3rem 0.85rem !important;
-            min-height: 35px !important;
-            font-size: 13px !important;
+        .st-key-top_home_wrap .stButton > button {
+            background-color: rgba(255, 255, 255, 0.15) !important;
+            color: #ffffff !important;
+            border: 1.5px solid rgba(255, 255, 255, 0.38) !important;
+            border-radius: 10px !important;
+            padding: 0.34rem 1.0rem !important;
+            min-height: 38px !important;
+            font-size: 14px !important;
             font-weight: 800 !important;
-            width: auto !important;
+            white-space: nowrap !important;
             box-shadow: none !important;
         }
 
-        .hr-top-logout-btn .stButton > button:hover {
-            background-color: #fee2e2 !important;
-            border-color: #ef4444 !important;
-            color: #991b1b !important;
+        .st-key-top_home_wrap .stButton > button p,
+        .st-key-top_home_wrap .stButton > button span {
+            color: #ffffff !important;
+            font-weight: 800 !important;
+            font-size: 14px !important;
         }
 
+        .st-key-top_home_wrap .stButton > button:hover {
+            background-color: rgba(255, 255, 255, 0.26) !important;
+            border-color: #ffffff !important;
+        }
+
+        /* بيانات المستخدم والصورة الشخصية داخل الشريط العلوي */
+        .hr-topbar-user-card {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            gap: 10px !important;
+            padding: 2px 10px !important;
+            border-left: 1px solid rgba(255, 255, 255, 0.22) !important;
+            width: 100% !important;
+        }
+
+        .hr-topbar-avatar-ring {
+            width: 38px !important;
+            height: 38px !important;
+            border-radius: 50% !important;
+            background: #e0f2fe !important;
+            border: 2px solid #ffffff !important;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            overflow: hidden !important;
+            flex-shrink: 0 !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18) !important;
+        }
+
+        .hr-topbar-avatar-ring img {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: cover !important;
+            display: block !important;
+        }
+
+        .hr-topbar-avatar-fallback {
+            font-size: 18px !important;
+            color: #0d4b58 !important;
+            font-weight: 800 !important;
+            line-height: 1 !important;
+        }
+
+        .hr-topbar-user-text {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: flex-start !important;
+            line-height: 1.25 !important;
+        }
+
+        .hr-topbar-uname {
+            font-size: 14px !important;
+            font-weight: 800 !important;
+            color: #ffffff !important;
+            white-space: nowrap !important;
+        }
+
+        .hr-topbar-urole {
+            font-size: 11.5px !important;
+            font-weight: 700 !important;
+            color: #bae6fd !important;
+            white-space: nowrap !important;
+        }
+
+        /* زر خروج مدمج تحذيري هادئ داخل الشريط العلوي */
+        .st-key-top_logout_wrap {
+            display: flex !important;
+            justify-content: flex-end !important;
+            width: 100% !important;
+        }
+
+        .st-key-top_logout_wrap .stButton {
+            width: auto !important;
+            margin: 0 !important;
+        }
+
+        .st-key-top_logout_wrap .stButton > button {
+            background-color: rgba(239, 68, 68, 0.14) !important;
+            color: #fecaca !important;
+            border: 1.5px solid rgba(248, 113, 113, 0.65) !important;
+            border-radius: 9px !important;
+            padding: 0.3rem 0.85rem !important;
+            min-height: 36px !important;
+            font-size: 13px !important;
+            font-weight: 800 !important;
+            white-space: nowrap !important;
+            box-shadow: none !important;
+        }
+
+        .st-key-top_logout_wrap .stButton > button p,
+        .st-key-top_logout_wrap .stButton > button span {
+            color: #fecaca !important;
+            font-weight: 800 !important;
+            font-size: 13px !important;
+        }
+
+        .st-key-top_logout_wrap .stButton > button:hover {
+            background-color: rgba(239, 68, 68, 0.32) !important;
+            border-color: #fca5a5 !important;
+            color: #ffffff !important;
+        }
+
+        .st-key-top_logout_wrap .stButton > button:hover p,
+        .st-key-top_logout_wrap .stButton > button:hover span {
+            color: #ffffff !important;
+        }
+
+        /* مسار التنقل المختصر والعنوان الترحيبي */
         .hr-breadcrumb-line {
             font-size: 12.5px !important;
             font-weight: 700 !important;
             color: #64748b !important;
-            margin: 4px 0 4px 0 !important;
+            margin: 2px 2px 2px 2px !important;
         }
 
         .hr-welcome-heading {
-            font-size: 21px !important;
+            font-size: 22px !important;
             font-weight: 800 !important;
             color: #0f172a !important;
-            margin: 2px 0 14px 0 !important;
+            margin: 0 2px 16px 2px !important;
         }
 
-        /* ================= مجموعات الكروت المدمجة للقائمة الرئيسية ================= */
+        /* ================= مجموعات الكروت المدمجة للقائمة الرئيسية (نفس حجم الصورة المرجعية) ================= */
         .hr-group-heading {
-            font-size: 15.5px !important;
+            font-size: 16px !important;
             font-weight: 800 !important;
             color: #0f4c5c !important;
-            margin: 14px 0 10px 0 !important;
+            margin: 16px 0 12px 0 !important;
             padding-bottom: 6px !important;
             border-bottom: 1.5px solid #e2e8f0 !important;
         }
 
-        .hr-cards-grid-row [data-testid="stHorizontalBlock"] {
-            gap: 12px !important;
-            margin-bottom: 10px !important;
+        [class*="st-key-cards_grid_row_"] [data-testid="stHorizontalBlock"] {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 16px !important;
+            margin-bottom: 14px !important;
             align-items: stretch !important;
+            justify-content: flex-start !important;
         }
 
-        .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-            flex: 1 1 0 !important;
-            min-width: 210px !important;
+        [class*="st-key-cards_grid_row_"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 0 0 calc(25% - 12px) !important;
+            width: calc(25% - 12px) !important;
+            max-width: calc(25% - 12px) !important;
+            min-width: 220px !important;
+            padding: 0 !important;
+            margin: 0 !important;
         }
 
-        .hr-card-cell {
+        [class*="st-key-card_box_"] {
             position: relative !important;
             width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        [class*="st-key-card_box_"] [data-testid="stMarkdownContainer"] {
+            position: absolute !important;
+            top: -9px !important;
+            left: 12px !important;
+            z-index: 25 !important;
+            width: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            pointer-events: none !important;
         }
 
         .hr-notif-badge {
-            position: absolute !important;
-            top: -8px !important;
-            left: 10px !important;
-            z-index: 20 !important;
+            display: inline-block !important;
             background: #dc2626 !important;
             color: #ffffff !important;
-            font-size: 11.5px !important;
+            font-size: 12px !important;
             font-weight: 800 !important;
-            padding: 1px 8px !important;
+            padding: 1px 9px !important;
             border-radius: 999px !important;
             box-shadow: 0 2px 6px rgba(220, 38, 38, 0.35) !important;
-            pointer-events: none !important;
+            line-height: 1.4 !important;
             text-align: center !important;
         }
 
-        .hr-cards-grid-row .stButton {
+        [class*="st-key-card_box_"] .stButton {
             width: 100% !important;
             margin: 0 !important;
         }
 
-        .hr-cards-grid-row .stButton > button {
+        [class*="st-key-card_box_"] .stButton > button {
             width: 100% !important;
-            min-height: 54px !important;
-            padding: 0.65rem 0.9rem !important;
-            border-radius: 12px !important;
+            height: 82px !important;
+            min-height: 82px !important;
+            padding: 0.85rem 1.15rem !important;
+            border-radius: 14px !important;
             border: 1.5px solid #e2e8f0 !important;
             background-color: #ffffff !important;
             color: #0f172a !important;
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
-            transition: all 0.16s ease-in-out !important;
-            text-align: right !important;
-            justify-content: flex-start !important;
+            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05) !important;
+            transition: all 0.18s ease-in-out !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            margin: 0 !important;
         }
 
-        .hr-cards-grid-row .stButton > button p,
-        .hr-cards-grid-row .stButton > button span,
-        .hr-cards-grid-row .stButton > button div {
+        [class*="st-key-card_box_"] .stButton > button p,
+        [class*="st-key-card_box_"] .stButton > button span,
+        [class*="st-key-card_box_"] .stButton > button div {
             font-weight: 800 !important;
-            font-size: 14px !important;
-            text-align: right !important;
-            justify-content: flex-start !important;
-            width: 100% !important;
+            font-size: 15.5px !important;
+            color: #0f172a !important;
+            text-align: center !important;
+            justify-content: center !important;
+            line-height: 1.35 !important;
         }
 
-        .hr-cards-grid-row .stButton > button:hover {
+        [class*="st-key-card_box_"] .stButton > button:hover {
             border-color: #0f5f73 !important;
             background-color: #f0f9ff !important;
-            color: #0f4c5c !important;
-            box-shadow: 0 5px 14px rgba(15, 95, 115, 0.12) !important;
+            box-shadow: 0 6px 16px rgba(15, 95, 115, 0.14) !important;
             transform: translateY(-2px) !important;
         }
 
-        @media (max-width: 900px) {
-            .hr-cards-grid-row [data-testid="stHorizontalBlock"] {
-                flex-wrap: wrap !important;
-            }
-            .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-                flex: 1 1 calc(50% - 12px) !important;
-                min-width: 150px !important;
+        [class*="st-key-card_box_"] .stButton > button:hover p,
+        [class*="st-key-card_box_"] .stButton > button:hover span {
+            color: #0d4b58 !important;
+        }
+
+        @media (max-width: 1024px) {
+            [class*="st-key-cards_grid_row_"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 calc(50% - 8px) !important;
+                width: calc(50% - 8px) !important;
+                max-width: calc(50% - 8px) !important;
             }
         }
 
-        @media (max-width: 560px) {
-            .hr-cards-grid-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-                flex: 1 1 100% !important;
-                min-width: 100% !important;
+        @media (max-width: 600px) {
+            [class*="st-key-cards_grid_row_"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 100% !important;
+                width: 100% !important;
+                max-width: 100% !important;
             }
         }
 
@@ -487,19 +568,16 @@ def main() -> None:
     org_title = org_settings.get("org_name") or "معامل أ.د. أسامة عبد المتعال منصور"
 
     if "current_user" not in st.session_state:
-        st.markdown(
-            f"""
-            <div class="hr-topbar-shell">
-                <div class="hr-topbar-brand-row" style="border-bottom:none;margin-bottom:0;padding-bottom:0;">
-                    <div class="hr-topbar-brand-title">
-                        <span class="hr-topbar-logo-badge">🏥</span>
-                        <span>{org_title}</span>
-                    </div>
+        with st.container(key="unified_top_bar"):
+            st.markdown(
+                f"""
+                <div class="hr-topbar-brand-box">
+                    <span class="hr-topbar-microscope-icon">🔬</span>
+                    <span class="hr-topbar-org-name">{org_title}</span>
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+                """,
+                unsafe_allow_html=True,
+            )
         active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
         labels = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emps}
         if not labels:
@@ -535,12 +613,24 @@ def main() -> None:
 
     emp_display_name = str(current_user.get("name_ar") or "الموظف").strip()
     emp_role_ar = _format_user_role_ar(current_user)
+    avatar_url = str(
+        current_user.get("avatar_url")
+        or current_user.get("photo_url")
+        or current_user.get("image_url")
+        or ""
+    ).strip()
+    avatar_inner_html = (
+        f'<img src="{avatar_url}" alt="{emp_display_name}" />'
+        if avatar_url
+        else '<span class="hr-topbar-avatar-fallback">👤</span>'
+    )
+
     page = st.session_state["active_page"]
 
     page_top_titles = {
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
         "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
-        "البصمة والـ Payroll": "البصمة والـ Payroll",
+        "البصمة والـ Payroll": "البصمة والمرتبات",
         "الموافقات": "الموافقات",
         "التقارير": "التقارير",
         "اللوائح": "لوائح المعمل",
@@ -550,45 +640,43 @@ def main() -> None:
         "الموظفون والفروع والصلاحيات": "الإعدادات والصلاحيات",
     }
 
-    # بانر علوي داكن (Teal/Petrol) بشعار المعمل وبيانات المستخدم الحالي
-    st.markdown(
-        f"""
-        <div class="hr-topbar-shell">
-            <div class="hr-topbar-brand-row">
-                <div class="hr-topbar-brand-title">
-                    <span class="hr-topbar-logo-badge">🔬</span>
-                    <span>{org_title}</span>
+    # الشريط العلوي الموحد: في اليمين شعار واسم المعمل، وفي اليسار زر الرئيسية + اسم الموظف وصورته + زر خروج داخل نفس الشريط
+    with st.container(key="unified_top_bar"):
+        col_brand, col_home, col_user, col_logout = st.columns([4.4, 1.4, 3.0, 1.2])
+        with col_brand:
+            st.markdown(
+                f"""
+                <div class="hr-topbar-brand-box">
+                    <span class="hr-topbar-microscope-icon">🔬</span>
+                    <span class="hr-topbar-org-name">{org_title}</span>
                 </div>
-                <div class="hr-topbar-user-meta">
-                    <span class="hr-topbar-user-avatar">👤</span>
-                    <div class="hr-topbar-user-lines">
-                        <span class="hr-topbar-user-name">{emp_display_name}</span>
-                        <span class="hr-topbar-user-role">{emp_role_ar}</span>
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_home:
+            with st.container(key="top_home_wrap"):
+                if st.button("🏠 الرئيسية", key="top_home_btn"):
+                    st.session_state["active_page"] = "الرئيسية"
+                    st.rerun()
+        with col_user:
+            st.markdown(
+                f"""
+                <div class="hr-topbar-user-card">
+                    <div class="hr-topbar-avatar-ring">{avatar_inner_html}</div>
+                    <div class="hr-topbar-user-text">
+                        <span class="hr-topbar-uname">{emp_display_name}</span>
+                        <span class="hr-topbar-urole">{emp_role_ar}</span>
                     </div>
                 </div>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # شريط التحكم أسفل البانر: زر الرئيسية في طرف وزر خروج المدمج التحذيري في الطرف المقابل
-    st.markdown('<div class="hr-topbar-actions-strip">', unsafe_allow_html=True)
-    bar_right_home, bar_mid_spacer, bar_left_exit = st.columns([2.0, 6.0, 2.0])
-    with bar_right_home:
-        st.markdown('<div class="hr-top-home-btn">', unsafe_allow_html=True)
-        if st.button("🏠 الرئيسية", key="top_home_btn"):
-            st.session_state["active_page"] = "الرئيسية"
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-    with bar_left_exit:
-        st.markdown('<div class="hr-top-logout-btn">', unsafe_allow_html=True)
-        if st.button("↪ خروج", key="top_logout_btn"):
-            del st.session_state["current_user"]
-            st.session_state.pop("active_page", None)
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
-    st.markdown("</div>", unsafe_allow_html=True)
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_logout:
+            with st.container(key="top_logout_wrap"):
+                if st.button("↪ خروج", key="top_logout_btn"):
+                    del st.session_state["current_user"]
+                    st.session_state.pop("active_page", None)
+                    st.rerun()
 
     # مسار التنقل المختصر والعنوان الترحيبي
     cur_section_label = "القائمة الرئيسية" if page == "الرئيسية" else page_top_titles.get(page, page)
@@ -644,7 +732,7 @@ def main() -> None:
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
         pr_adv_notif_cnt = get_employee_pr_adv_notifications_count(current_user, penalties_rewards, advances)
 
-        # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة (4 كروت في الصف على الشاشات الواسعة)
+        # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة
         grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
             (
                 "المتابعة اليومية والعمليات",
@@ -652,7 +740,7 @@ def main() -> None:
                     ("screen_dashboard", "الداش بورد", "📊 الداش بورد", "home_mod_btn_الداش بورد", True, 0),
                     ("screen_approvals", "الموافقات", "🔔 الموافقات", "home_mod_btn_الموافقات", True, int(pending_cnt or 0)),
                     ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, 0),
-                    ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والـ Payroll", "home_mod_btn_البصمة والـ Payroll", True, 0),
+                    ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والمرتبات", "home_mod_btn_البصمة والـ Payroll", True, 0),
                 ],
             ),
             (
@@ -660,7 +748,7 @@ def main() -> None:
                 [
                     ("screen_pr_adv", "الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف", "home_mod_btn_الجزاءات والمكافآت والسلف", True, int(pr_adv_notif_cnt or 0)),
                     ("screen_regulations", "اللوائح", "📜 اللوائح", "home_mod_btn_اللوائح", True, 0),
-                    ("screen_kpis", "الـ KPIs", "🎯 الـ KPIs", "home_mod_btn_الـ KPIs", True, 0),
+                    ("screen_kpis", "الـ KPIs", "🎯 تقييم الأداء", "home_mod_btn_الـ KPIs", True, 0),
                 ],
             ),
             (
@@ -672,7 +760,7 @@ def main() -> None:
                     (
                         "screen_admin",
                         "الموظفون والفروع والصلاحيات",
-                        "👥 الإعدادات والصلاحيات",
+                        "⚙️ الإعدادات والصلاحيات",
                         "home_mod_btn_الموظفون والفروع والصلاحيات",
                         str(current_user.get("role") or "").lower() in ("general_manager", "hr"),
                         0,
@@ -683,7 +771,7 @@ def main() -> None:
 
         cards_per_row = 4
 
-        for grp_title, grp_candidates in grouped_menu_sections:
+        for grp_idx, (grp_title, grp_candidates) in enumerate(grouped_menu_sections):
             allowed_cards = [
                 (p_key, p_lbl, b_key, b_cnt)
                 for s_k, p_key, p_lbl, b_key, def_en, b_cnt in grp_candidates
@@ -694,23 +782,21 @@ def main() -> None:
 
             st.markdown(f'<div class="hr-group-heading">{grp_title}</div>', unsafe_allow_html=True)
 
-            for start_idx in range(0, len(allowed_cards), cards_per_row):
+            for row_idx, start_idx in enumerate(range(0, len(allowed_cards), cards_per_row)):
                 row_slice = allowed_cards[start_idx : start_idx + cards_per_row]
-                st.markdown('<div class="hr-cards-grid-row">', unsafe_allow_html=True)
-                grid_cols = st.columns(len(row_slice))
-                for col_i, (c_page_key, c_lbl, c_btn_key, c_badge_cnt) in enumerate(row_slice):
-                    with grid_cols[col_i]:
-                        st.markdown('<div class="hr-card-cell">', unsafe_allow_html=True)
-                        if c_badge_cnt > 0:
-                            st.markdown(
-                                f'<span class="hr-notif-badge">({c_badge_cnt})</span>',
-                                unsafe_allow_html=True,
-                            )
-                        if st.button(c_lbl, key=c_btn_key, use_container_width=True):
-                            st.session_state["active_page"] = c_page_key
-                            st.rerun()
-                        st.markdown("</div>", unsafe_allow_html=True)
-                st.markdown("</div>", unsafe_allow_html=True)
+                with st.container(key=f"cards_grid_row_{grp_idx}_{row_idx}"):
+                    grid_cols = st.columns(len(row_slice))
+                    for col_i, (c_page_key, c_lbl, c_btn_key, c_badge_cnt) in enumerate(row_slice):
+                        with grid_cols[col_i]:
+                            with st.container(key=f"card_box_{grp_idx}_{row_idx}_{col_i}"):
+                                if c_badge_cnt > 0:
+                                    st.markdown(
+                                        f'<span class="hr-notif-badge">({c_badge_cnt})</span>',
+                                        unsafe_allow_html=True,
+                                    )
+                                if st.button(c_lbl, key=c_btn_key, use_container_width=True):
+                                    st.session_state["active_page"] = c_page_key
+                                    st.rerun()
         return
 
     page_screen_map = {
