@@ -647,6 +647,7 @@ def main() -> None:
         advances,
         attendance_logs,
         employees=employees,
+        org_settings=org_settings,
     )
 
     emp_display_name = str(current_user.get("name_ar") or "الموظف").strip()
