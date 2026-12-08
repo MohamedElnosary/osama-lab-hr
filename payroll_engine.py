@@ -50,6 +50,7 @@ def evaluate_attendance_record(
     grace_early_minutes: int = 5,
     is_leave_day: bool = False,
     employee: Optional[Dict[str, Any]] = None,
+    overtime_requires_approval: bool = True,
 ) -> Dict[str, Any]:
     if is_leave_day:
         return {
@@ -92,7 +93,10 @@ def evaluate_attendance_record(
         elif cout_mins > end_mins:
             overtime_mins = int(cout_mins - end_mins)
 
-    ot_status = "pending_senior" if overtime_mins > 0 else "none"
+    if overtime_mins > 0:
+        ot_status = "pending_senior" if overtime_requires_approval else "approved"
+    else:
+        ot_status = "none"
 
     return {
         "late_minutes": late_mins,
@@ -295,6 +299,7 @@ def compute_employee_monthly_payroll(
     grace_late_minutes: int = 15,
     grace_early_minutes: int = 5,
     leave_requests: Optional[List[Dict[str, Any]]] = None,
+    overtime_requires_approval: bool = True,
 ) -> Dict[str, Any]:
     emp_id = str(employee.get("id") or "")
     emp_ids = _emp_id_set(employee)
@@ -376,8 +381,9 @@ def compute_employee_monthly_payroll(
         total_early_mins += int(att.get("early_leave_minutes") or 0)
 
         ot_m = int(att.get("overtime_minutes") or 0)
-        ot_st = (att.get("overtime_status") or "").lower()
-        if ot_m > 0 and ot_st == "approved":
+        ot_st = (att.get("overtime_status") or "").strip().lower()
+        is_ot_counted = (ot_st == "approved") if overtime_requires_approval else (ot_st != "rejected")
+        if ot_m > 0 and is_ot_counted:
             approved_ot_mins += ot_m
 
     late_deduction = round_half_up_2(((total_late_mins + total_early_mins) / 60.0) * hour_rate)
@@ -431,6 +437,7 @@ def build_employee_period_summary(
     attendance_logs: List[Dict[str, Any]],
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
+    overtime_requires_approval: bool = True,
 ) -> Dict[str, Any]:
     emp_ids = _emp_id_set(employee)
     emp_id = str(employee.get("id") or "")
@@ -462,7 +469,9 @@ def build_employee_period_summary(
             late_days_count += 1
             total_late_minutes += lm
         ot_m = int(att.get("overtime_minutes") or 0)
-        if ot_m > 0 and (att.get("overtime_status") or "").lower() == "approved":
+        ot_st_s = (att.get("overtime_status") or "").strip().lower()
+        is_ot_s_counted = (ot_st_s == "approved") if overtime_requires_approval else (ot_st_s != "rejected")
+        if ot_m > 0 and is_ot_s_counted:
             approved_ot_minutes += ot_m
 
     total_penalties = 0.0
