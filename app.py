@@ -105,6 +105,54 @@ st.markdown(
             line-height: 1.25 !important;
         }
 
+        /* توحيد شريط التبويبات الفرعية الديناميكي في جميع الموديولات */
+        div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]),
+        div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]),
+        div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]),
+        div[data-testid="stHorizontalBlock"]:has(button[id*="admin_staff_active_btn_btn_"]),
+        div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            justify-content: center !important;
+            align-items: center !important;
+            gap: 8px !important;
+            width: fit-content !important;
+            max-width: 100% !important;
+            margin: 6px auto 16px auto !important;
+            padding: 6px 10px !important;
+            background-color: #f8fafc !important;
+            border: 1.5px solid #e2e8f0 !important;
+            border-radius: 12px !important;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) > div[data-testid="stColumn"],
+        div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) > div[data-testid="stColumn"],
+        div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) > div[data-testid="stColumn"],
+        div[data-testid="stHorizontalBlock"]:has(button[id*="admin_staff_active_btn_btn_"]) > div[data-testid="stColumn"],
+        div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) > div[data-testid="stColumn"] {
+            flex: 0 0 auto !important;
+            width: auto !important;
+            min-width: fit-content !important;
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+
+        div[data-testid="stHorizontalBlock"]:has(button[id*="leaves_sub_btn_"]) .stButton > button,
+        div[data-testid="stHorizontalBlock"]:has(button[id*="pr_adv_active_sub_btn_btn_"]) .stButton > button,
+        div[data-testid="stHorizontalBlock"]:has(button[id*="att_pay_active_sub_btn_btn_"]) .stButton > button,
+        div[data-testid="stHorizontalBlock"]:has(button[id*="admin_staff_active_btn_btn_"]) .stButton > button,
+        div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) .stButton > button {
+            width: auto !important;
+            min-height: 38px !important;
+            padding: 0.36rem 0.88rem !important;
+            font-size: 14.5px !important;
+            font-weight: 800 !important;
+            border-radius: 9px !important;
+            white-space: nowrap !important;
+            margin: 0 !important;
+        }
+
         .home-menu-wrapper [data-testid="stHorizontalBlock"] {
             max-width: 620px !important;
             margin: 0 auto 10px auto !important;
