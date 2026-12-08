@@ -263,6 +263,16 @@ st.markdown(
             margin: 0 2px 16px 2px !important;
         }
 
+        .hr-screen-center-heading {
+            font-size: 23px !important;
+            font-weight: 800 !important;
+            color: #0d4b58 !important;
+            text-align: center !important;
+            width: 100% !important;
+            display: block !important;
+            margin: 4px auto 14px auto !important;
+        }
+
         /* ================= مجموعات الكروت المدمجة للقائمة الرئيسية (نفس حجم الصورة المرجعية) ================= */
         .hr-group-heading {
             font-size: 16px !important;
@@ -331,15 +341,19 @@ st.markdown(
 
         [class*="st-key-card_box_"] .stButton > button {
             width: 100% !important;
-            height: 82px !important;
-            min-height: 82px !important;
-            padding: 0.75rem 1.0rem !important;
-            border-radius: 14px !important;
-            border: 1.5px solid #e2e8f0 !important;
-            background-color: #ffffff !important;
+            height: 88px !important;
+            min-height: 88px !important;
+            padding: 0.8rem 1.05rem !important;
+            border-radius: 15px !important;
+            border: 1.5px solid #cbd5e1 !important;
+            border-bottom: 4.5px solid #0f5f73 !important;
+            background: linear-gradient(180deg, #ffffff 0%, #f1f7f9 100%) !important;
             color: #0f172a !important;
-            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05) !important;
-            transition: all 0.18s ease-in-out !important;
+            box-shadow:
+                0 6px 14px rgba(13, 75, 88, 0.11),
+                0 2px 4px rgba(15, 23, 42, 0.06),
+                inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+            transition: all 0.16s ease-in-out !important;
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
@@ -353,7 +367,7 @@ st.markdown(
         [class*="st-key-card_box_"] .stButton > button div {
             position: static !important;
             font-weight: 800 !important;
-            font-size: 17.5px !important;
+            font-size: 18.5px !important;
             color: #0f172a !important;
             text-align: center !important;
             justify-content: center !important;
@@ -364,11 +378,26 @@ st.markdown(
             width: 100% !important;
         }
 
+        [class*="st-key-card_box_"] .stButton > button p::first-letter {
+            font-size: 25px !important;
+            line-height: 1 !important;
+        }
+
         [class*="st-key-card_box_"] .stButton > button:hover {
             border-color: #0f5f73 !important;
-            background-color: #f0f9ff !important;
-            box-shadow: 0 6px 16px rgba(15, 95, 115, 0.14) !important;
+            border-bottom: 4.5px solid #0b3c47 !important;
+            background: linear-gradient(180deg, #f0f9fc 0%, #e0f1f6 100%) !important;
+            box-shadow:
+                0 10px 20px rgba(13, 75, 88, 0.18),
+                0 3px 6px rgba(15, 23, 42, 0.08),
+                inset 0 1px 0 #ffffff !important;
             transform: translateY(-2px) !important;
+        }
+
+        [class*="st-key-card_box_"] .stButton > button:active {
+            transform: translateY(2px) !important;
+            border-bottom-width: 2px !important;
+            box-shadow: 0 2px 6px rgba(13, 75, 88, 0.12) !important;
         }
 
         [class*="st-key-card_box_"] .stButton > button:hover p,
@@ -701,7 +730,7 @@ def main() -> None:
         )
     else:
         st.markdown(
-            f'<div class="hr-welcome-heading">{cur_section_label}</div>',
+            f'<div class="hr-screen-center-heading">{cur_section_label}</div>',
             unsafe_allow_html=True,
         )
 
