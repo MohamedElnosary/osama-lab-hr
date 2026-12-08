@@ -932,7 +932,6 @@ def render_kpis_module(
                 )
 
         elif active_gm_tab == "rep_emp":
-            st.markdown("#### تقرير الموظف")
             report_emps = [
                 e for e in employees
                 if (e.get("status") or "active") == "active"
@@ -941,8 +940,124 @@ def render_kpis_module(
             if not report_emps:
                 st.info("لا توجد بيانات موظفين متاحة.")
             else:
+                st.markdown(
+                    """
+                    <style>
+                        .kpi-rep-lbl-center {
+                            font-size: 15px !important;
+                            font-weight: 800 !important;
+                            color: #0f172a !important;
+                            text-align: center !important;
+                            width: 100% !important;
+                            display: block !important;
+                            margin: 8px 0 6px 0 !important;
+                        }
+                        .kpi-rep-emp-name-center {
+                            font-size: 18px !important;
+                            font-weight: 800 !important;
+                            color: #0f4c5c !important;
+                            text-align: center !important;
+                            width: 100% !important;
+                            display: block !important;
+                            margin: 12px 0 10px 0 !important;
+                        }
+                        .kpi-rep-sec-center {
+                            font-size: 16.5px !important;
+                            font-weight: 800 !important;
+                            color: #0f4c5c !important;
+                            text-align: center !important;
+                            width: 100% !important;
+                            display: block !important;
+                            margin: 12px 0 8px 0 !important;
+                        }
+                        .kpi-rep-picker-wrap {
+                            max-width: 440px !important;
+                            margin: 0 auto 8px auto !important;
+                        }
+                        .kpi-rep-picker-wrap [data-baseweb="select"] > div,
+                        .kpi-rep-picker-wrap [data-baseweb="select"] span {
+                            text-align: center !important;
+                            justify-content: center !important;
+                            font-weight: 800 !important;
+                        }
+                        .kpi-rtl-tbl-wrap {
+                            width: 100% !important;
+                            overflow-x: auto !important;
+                            direction: rtl !important;
+                            margin: 8px 0 14px 0 !important;
+                        }
+                        .kpi-rtl-tbl {
+                            width: 100% !important;
+                            border-collapse: collapse !important;
+                            direction: rtl !important;
+                            font-family: 'Cairo', sans-serif !important;
+                            background: #ffffff !important;
+                            border-radius: 10px !important;
+                            overflow: hidden !important;
+                        }
+                        .kpi-rtl-tbl th {
+                            background: #dbeafe !important;
+                            color: #0f172a !important;
+                            font-weight: 800 !important;
+                            font-size: 14.5px !important;
+                            padding: 10px 10px !important;
+                            border: 1px solid #cbd5e1 !important;
+                            text-align: center !important;
+                            white-space: nowrap !important;
+                        }
+                        .kpi-rtl-tbl td {
+                            padding: 9px 10px !important;
+                            border: 1px solid #e2e8f0 !important;
+                            font-size: 14.5px !important;
+                            font-weight: 800 !important;
+                            color: #0f172a !important;
+                            text-align: center !important;
+                        }
+                        .kpi-rtl-tbl tbody tr:nth-child(even) td {
+                            background: #f8fafc !important;
+                        }
+                        .kpi-rtl-tbl tbody tr.kpi-tot-row td {
+                            background: #e2e8f0 !important;
+                            font-weight: 800 !important;
+                            font-size: 15px !important;
+                        }
+                        .kpi-rep-metrics-center [data-testid="stMetricLabel"],
+                        .kpi-rep-metrics-center [data-testid="stMetricLabel"] p,
+                        .kpi-rep-metrics-center [data-testid="stMetricValue"] {
+                            font-weight: 800 !important;
+                            text-align: center !important;
+                            justify-content: center !important;
+                            width: 100% !important;
+                        }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                def _render_kpi_centered_table(rows_list: List[Dict[str, Any]], cols_rtl: List[str], highlight_last_total: bool = False) -> None:
+                    if not rows_list:
+                        return
+                    th_html = "".join(f"<th>{c}</th>" for c in cols_rtl)
+                    tr_parts: List[str] = []
+                    for idx_r, r_obj in enumerate(rows_list):
+                        is_tot = highlight_last_total and idx_r == len(rows_list) - 1
+                        cls_attr = " class='kpi-tot-row'" if is_tot else ""
+                        tds = "".join(f"<td>{r_obj.get(c) if r_obj.get(c) not in (None, '') else '—'}</td>" for c in cols_rtl)
+                        tr_parts.append(f"<tr{cls_attr}>{tds}</tr>")
+                    st.markdown(
+                        f"<div class='kpi-rtl-tbl-wrap'><table class='kpi-rtl-tbl'>"
+                        f"<thead><tr>{th_html}</tr></thead>"
+                        f"<tbody>{''.join(tr_parts)}</tbody>"
+                        f"</table></div>",
+                        unsafe_allow_html=True,
+                    )
+
                 rep_emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in report_emps}
-                sel_rep_emp_lbl = st.selectbox("اختر الموظف", list(rep_emp_map.keys()), key="gm_kpi_rep_emp_sel")
+                st.markdown('<div class="kpi-rep-picker-wrap">', unsafe_allow_html=True)
+                st.markdown('<div class="kpi-rep-lbl-center">اختر الموظف</div>', unsafe_allow_html=True)
+                sel_rep_emp_lbl = st.selectbox("اختر الموظف", list(rep_emp_map.keys()), key="gm_kpi_rep_emp_sel", label_visibility="collapsed")
+                st.markdown("</div>", unsafe_allow_html=True)
+
                 target_rep_emp = rep_emp_map[sel_rep_emp_lbl]
                 t_emp_ids = get_emp_identifiers(target_rep_emp)
 
@@ -992,8 +1107,9 @@ def render_kpis_module(
                     "تقييم المدير المباشر": tot_mgr_val,
                 }
 
-                st.markdown(f"### الاسم: {target_rep_emp.get('name_ar')}")
-                st.dataframe(rows_data + [total_row], use_container_width=True, hide_index=True)
+                st.markdown(f"<div class='kpi-rep-emp-name-center'>{target_rep_emp.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
+                eval_cols_rtl = ["البند", "تقييم الموظف لنفسه", "تقييم المدير المباشر"]
+                _render_kpi_centered_table(rows_data + [total_row], eval_cols_rtl, highlight_last_total=True)
 
                 det = build_full_employee_kpi_report_data(
                     emp=target_rep_emp,
@@ -1006,39 +1122,75 @@ def render_kpis_module(
                 )
 
                 st.divider()
-                st.markdown("#### 📌 السجل التفصيلي للفترة (الإجازات، المكافآت، الجزاءات، السلف، الإضافي، التأخيرات)")
+                st.markdown('<div class="kpi-rep-sec-center">السجل التفصيلي</div>', unsafe_allow_html=True)
 
+                st.markdown('<div class="kpi-rep-metrics-center">', unsafe_allow_html=True)
                 m_top1, m_top2, m_top3, m_top4, m_top5 = st.columns(5)
                 m_top1.metric("الإجازات (أيام)", det["total_leave_days"])
                 m_top2.metric("المكافآت (مرات)", det["rewards_count"])
                 m_top3.metric("الجزاءات (مرات)", det["penalties_count"])
                 m_top4.metric("السلف (ج)", f"{det['advances_total_amt']:,.2f}")
                 m_top5.metric("الإضافي / التأخيرات", f"{det['total_ot_days']} ي / {det['total_late_cnt']} ت")
+                st.markdown("</div>", unsafe_allow_html=True)
 
-                st.caption(f"تفصيل الإجازات: عارضة (**{det['casual_days']}** يوم) — اعتيادي (**{det['regular_days']}** يوم)")
-
-                if det["monthly_summary_rows"]:
-                    st.markdown("**التوزيع بالشهور خلال فترة التقييم:**")
-                    st.dataframe(det["monthly_summary_rows"], use_container_width=True, hide_index=True)
+                st.markdown('<div class="kpi-rep-sec-center">تفاصيل الإجازات</div>', unsafe_allow_html=True)
+                leave_summary_rows = [
+                    {
+                        "الشهر": r_m.get("الشهر") or "—",
+                        "الإجازات (يوم)": r_m.get("الإجازات (يوم)") if r_m.get("الإجازات (يوم)") is not None else 0,
+                        "المكافآت (عدد)": r_m.get("المكافآت (عدد)") if r_m.get("المكافآت (عدد)") is not None else 0,
+                        "الجزاءات (عدد)": r_m.get("الجزاءات (عدد)") if r_m.get("الجزاءات (عدد)") is not None else 0,
+                        "السلف (ج)": r_m.get("السلف (ج)") if r_m.get("السلف (ج)") is not None else 0,
+                        "الإضافي (أيام / دقيقة)": r_m.get("الإضافي (أيام / دقيقة)") or "—",
+                        "التأخيرات (مرات)": r_m.get("التأخيرات (مرات)") if r_m.get("التأخيرات (مرات)") is not None else 0,
+                    }
+                    for r_m in (det["monthly_summary_rows"] or [])
+                ]
+                if not leave_summary_rows:
+                    leave_summary_rows = [{
+                        "الشهر": "—",
+                        "الإجازات (يوم)": det["total_leave_days"],
+                        "المكافآت (عدد)": det["rewards_count"],
+                        "الجزاءات (عدد)": det["penalties_count"],
+                        "السلف (ج)": det["advances_total_amt"],
+                        "الإضافي (أيام / دقيقة)": f"{det['total_ot_days']} ي / {det['total_ot_mins']} د",
+                        "التأخيرات (مرات)": det["total_late_cnt"],
+                    }]
+                _render_kpi_centered_table(
+                    leave_summary_rows,
+                    ["الشهر", "الإجازات (يوم)", "المكافآت (عدد)", "الجزاءات (عدد)", "السلف (ج)", "الإضافي (أيام / دقيقة)", "التأخيرات (مرات)"],
+                )
 
                 if det["leave_details"]:
-                    st.markdown("**تفصيل الإجازات:**")
-                    st.dataframe(det["leave_details"], use_container_width=True, hide_index=True)
+                    _render_kpi_centered_table(
+                        det["leave_details"],
+                        ["نوع الإجازة", "الشهر", "من", "إلى", "الأيام", "السبب"],
+                    )
+
                 if det["rewards_list"]:
-                    st.markdown("**تفصيل المكافآت:**")
-                    st.dataframe(det["rewards_list"], use_container_width=True, hide_index=True)
+                    st.markdown('<div class="kpi-rep-sec-center">تفاصيل المكافآت</div>', unsafe_allow_html=True)
+                    _render_kpi_centered_table(det["rewards_list"], ["الشهر", "التاريخ", "القيمة (ج)", "السبب"])
+
                 if det["penalties_list"]:
-                    st.markdown("**تفصيل الجزاءات:**")
-                    st.dataframe(det["penalties_list"], use_container_width=True, hide_index=True)
+                    st.markdown('<div class="kpi-rep-sec-center">تفاصيل الجزاءات</div>', unsafe_allow_html=True)
+                    _render_kpi_centered_table(det["penalties_list"], ["الشهر", "التاريخ", "القيمة (ج)", "السبب"])
+
+                st.markdown('<div class="kpi-rep-sec-center">تفاصيل السلف</div>', unsafe_allow_html=True)
                 if det["advances_list"]:
-                    st.markdown("**تفصيل السلف:**")
-                    st.dataframe(det["advances_list"], use_container_width=True, hide_index=True)
+                    _render_kpi_centered_table(
+                        det["advances_list"],
+                        ["الشهر", "التاريخ", "الإجمالي (ج)", "المتبقي (ج)", "السبب"],
+                    )
+                else:
+                    st.info("لا توجد سلف مسجلة للموظف في هذه الفترة.")
+
                 if det["ot_list"]:
-                    st.markdown("**تفصيل الوقت الإضافي:**")
-                    st.dataframe(det["ot_list"], use_container_width=True, hide_index=True)
+                    st.markdown('<div class="kpi-rep-sec-center">تفاصيل الوقت الإضافي</div>', unsafe_allow_html=True)
+                    _render_kpi_centered_table(det["ot_list"], ["الشهر", "التاريخ", "الوقت الإضافي (دقيقة)"])
+
                 if det["late_list"]:
-                    st.markdown("**تفصيل التأخيرات:**")
-                    st.dataframe(det["late_list"], use_container_width=True, hide_index=True)
+                    st.markdown('<div class="kpi-rep-sec-center">تفاصيل التأخيرات</div>', unsafe_allow_html=True)
+                    _render_kpi_centered_table(det["late_list"], ["الشهر", "التاريخ", "تأخير (دقيقة)"])
 
                 emp_summary_xl: List[Tuple[str, str]] = [
                     ("الاسم", str(target_rep_emp.get("name_ar") or "")),
@@ -1053,7 +1205,7 @@ def render_kpis_module(
                 ]
 
                 _render_printable_and_excel_actions(
-                    doc_title=f"الاسم: {target_rep_emp.get('name_ar')} | الفترة: {period_lbl}",
+                    doc_title=f"{target_rep_emp.get('name_ar')} | الفترة: {period_lbl}",
                     table_rows=rows_data + [total_row],
                     excel_file_name=f"kpi_employee_{target_rep_emp.get('employee_no', 'emp')}.xlsx",
                     summary_rows=emp_summary_xl,
@@ -1061,7 +1213,6 @@ def render_kpis_module(
                 )
 
         elif active_gm_tab == "rep_sen":
-            st.markdown("#### تقرير السينيور")
             seniors_only = [
                 e for e in employees
                 if (e.get("status") or "active") == "active"
@@ -1070,10 +1221,31 @@ def render_kpis_module(
             if not seniors_only:
                 st.info("لا يوجد سينيور مسجل في النظام حالياً.")
             else:
+                st.markdown(
+                    """
+                    <style>
+                        .kpi-peer-lbl-center { font-size: 15px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; width: 100% !important; display: block !important; margin: 8px 0 6px 0 !important; }
+                        .kpi-peer-name-center { font-size: 18px !important; font-weight: 800 !important; color: #0f4c5c !important; text-align: center !important; width: 100% !important; display: block !important; margin: 12px 0 10px 0 !important; }
+                        .kpi-peer-picker-wrap { max-width: 440px !important; margin: 0 auto 8px auto !important; }
+                        .kpi-peer-picker-wrap [data-baseweb="select"] > div, .kpi-peer-picker-wrap [data-baseweb="select"] span { text-align: center !important; justify-content: center !important; font-weight: 800 !important; }
+                        .kpi-peer-tbl-wrap { width: 100% !important; overflow-x: auto !important; direction: rtl !important; margin: 8px 0 14px 0 !important; }
+                        .kpi-peer-tbl { width: 100% !important; border-collapse: collapse !important; direction: rtl !important; font-family: 'Cairo', sans-serif !important; background: #ffffff !important; border-radius: 10px !important; overflow: hidden !important; }
+                        .kpi-peer-tbl th { background: #dbeafe !important; color: #0f172a !important; font-weight: 800 !important; font-size: 14.5px !important; padding: 10px 10px !important; border: 1px solid #cbd5e1 !important; text-align: center !important; }
+                        .kpi-peer-tbl td { padding: 9px 10px !important; border: 1px solid #e2e8f0 !important; font-size: 14.5px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; }
+                        .kpi-peer-tbl tbody tr:last-child td { background: #e2e8f0 !important; font-size: 15px !important; }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 sen_sel_map = {f"{s.get('name_ar')} (#{s.get('employee_no')})": s for s in seniors_only}
-                picked_sen_lbl = st.selectbox("اختر السينيور", list(sen_sel_map.keys()), key="gm_rep_sen_filter_sel")
+                st.markdown('<div class="kpi-peer-picker-wrap">', unsafe_allow_html=True)
+                st.markdown('<div class="kpi-peer-lbl-center">اختر السينيور</div>', unsafe_allow_html=True)
+                picked_sen_lbl = st.selectbox("اختر السينيور", list(sen_sel_map.keys()), key="gm_rep_sen_filter_sel", label_visibility="collapsed")
+                st.markdown("</div>", unsafe_allow_html=True)
+
                 picked_sen_obj = sen_sel_map[picked_sen_lbl]
                 picked_sen_ids = get_emp_identifiers(picked_sen_obj)
+                st.markdown(f"<div class='kpi-peer-name-center'>{picked_sen_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
 
                 rater_cols_sen: Dict[str, Dict[str, float]] = {}
                 rater_counter_s = 0
@@ -1095,10 +1267,13 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للسينيور ({picked_sen_obj.get('name_ar')}) بعد.")
                 else:
                     mat_s = build_peer_matrix_table(peer_q_by_target.get("senior") or [], rater_cols_sen)
-                    st.dataframe(mat_s["rows"], use_container_width=True, hide_index=True)
+                    cols_s = list(mat_s["rows"][0].keys())
+                    th_s = "".join(f"<th>{c}</th>" for c in cols_s)
+                    tr_s = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_s) + "</tr>" for r in mat_s["rows"])
+                    st.markdown(f"<div class='kpi-peer-tbl-wrap'><table class='kpi-peer-tbl'><thead><tr>{th_s}</tr></thead><tbody>{tr_s}</tbody></table></div>", unsafe_allow_html=True)
                     st.metric("الإجمالي الكلي", f"{mat_s['grand_total']:g}")
                     _render_printable_and_excel_actions(
-                        doc_title=f"تقرير تقييم السينيور: {picked_sen_obj.get('name_ar')} | الإجمالي الكلي: {mat_s['grand_total']:g}",
+                        doc_title=f"{picked_sen_obj.get('name_ar')} | الإجمالي الكلي: {mat_s['grand_total']:g}",
                         table_rows=mat_s["rows"],
                         excel_file_name="kpi_senior_report.xlsx",
                         summary_rows=[("السينيور", str(picked_sen_obj.get("name_ar") or "")), ("الإجمالي الكلي", f"{mat_s['grand_total']:g}")],
@@ -1106,7 +1281,6 @@ def render_kpis_module(
                     )
 
         elif active_gm_tab == "rep_mgr":
-            st.markdown("#### تقرير المدير المباشر")
             managers_only = [
                 e for e in employees
                 if (e.get("status") or "active") == "active"
@@ -1115,10 +1289,31 @@ def render_kpis_module(
             if not managers_only:
                 st.info("لا يوجد مدير مباشر مسجل في النظام حالياً.")
             else:
+                st.markdown(
+                    """
+                    <style>
+                        .kpi-peer-lbl-center { font-size: 15px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; width: 100% !important; display: block !important; margin: 8px 0 6px 0 !important; }
+                        .kpi-peer-name-center { font-size: 18px !important; font-weight: 800 !important; color: #0f4c5c !important; text-align: center !important; width: 100% !important; display: block !important; margin: 12px 0 10px 0 !important; }
+                        .kpi-peer-picker-wrap { max-width: 440px !important; margin: 0 auto 8px auto !important; }
+                        .kpi-peer-picker-wrap [data-baseweb="select"] > div, .kpi-peer-picker-wrap [data-baseweb="select"] span { text-align: center !important; justify-content: center !important; font-weight: 800 !important; }
+                        .kpi-peer-tbl-wrap { width: 100% !important; overflow-x: auto !important; direction: rtl !important; margin: 8px 0 14px 0 !important; }
+                        .kpi-peer-tbl { width: 100% !important; border-collapse: collapse !important; direction: rtl !important; font-family: 'Cairo', sans-serif !important; background: #ffffff !important; border-radius: 10px !important; overflow: hidden !important; }
+                        .kpi-peer-tbl th { background: #dbeafe !important; color: #0f172a !important; font-weight: 800 !important; font-size: 14.5px !important; padding: 10px 10px !important; border: 1px solid #cbd5e1 !important; text-align: center !important; }
+                        .kpi-peer-tbl td { padding: 9px 10px !important; border: 1px solid #e2e8f0 !important; font-size: 14.5px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; }
+                        .kpi-peer-tbl tbody tr:last-child td { background: #e2e8f0 !important; font-size: 15px !important; }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 mgr_sel_map = {f"{m.get('name_ar')} (#{m.get('employee_no')})": m for m in managers_only}
-                picked_mgr_lbl = st.selectbox("اختر المدير المباشر", list(mgr_sel_map.keys()), key="gm_rep_mgr_filter_sel")
+                st.markdown('<div class="kpi-peer-picker-wrap">', unsafe_allow_html=True)
+                st.markdown('<div class="kpi-peer-lbl-center">اختر المدير المباشر</div>', unsafe_allow_html=True)
+                picked_mgr_lbl = st.selectbox("اختر المدير المباشر", list(mgr_sel_map.keys()), key="gm_rep_mgr_filter_sel", label_visibility="collapsed")
+                st.markdown("</div>", unsafe_allow_html=True)
+
                 picked_mgr_obj = mgr_sel_map[picked_mgr_lbl]
                 picked_mgr_ids = get_emp_identifiers(picked_mgr_obj)
+                st.markdown(f"<div class='kpi-peer-name-center'>{picked_mgr_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
 
                 rater_cols_mgr: Dict[str, Dict[str, float]] = {}
                 rater_counter_m = 0
@@ -1140,10 +1335,13 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للمدير المباشر ({picked_mgr_obj.get('name_ar')}) بعد.")
                 else:
                     mat_m = build_peer_matrix_table(peer_q_by_target.get("manager") or [], rater_cols_mgr)
-                    st.dataframe(mat_m["rows"], use_container_width=True, hide_index=True)
+                    cols_m = list(mat_m["rows"][0].keys())
+                    th_m = "".join(f"<th>{c}</th>" for c in cols_m)
+                    tr_m = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_m) + "</tr>" for r in mat_m["rows"])
+                    st.markdown(f"<div class='kpi-peer-tbl-wrap'><table class='kpi-peer-tbl'><thead><tr>{th_m}</tr></thead><tbody>{tr_m}</tbody></table></div>", unsafe_allow_html=True)
                     st.metric("الإجمالي الكلي", f"{mat_m['grand_total']:g}")
                     _render_printable_and_excel_actions(
-                        doc_title=f"تقرير تقييم المدير المباشر: {picked_mgr_obj.get('name_ar')} | الإجمالي الكلي: {mat_m['grand_total']:g}",
+                        doc_title=f"{picked_mgr_obj.get('name_ar')} | الإجمالي الكلي: {mat_m['grand_total']:g}",
                         table_rows=mat_m["rows"],
                         excel_file_name="kpi_manager_report.xlsx",
                         summary_rows=[("المدير المباشر", str(picked_mgr_obj.get("name_ar") or "")), ("الإجمالي الكلي", f"{mat_m['grand_total']:g}")],
@@ -1151,7 +1349,10 @@ def render_kpis_module(
                     )
 
         elif active_gm_tab == "rep_gm":
-            st.markdown("#### تقرير المدير العام")
+            gm_emp_rep = next((e for e in employees if str(e.get("role") or "").strip().lower() == "general_manager"), None)
+            gm_name_rep = (gm_emp_rep or {}).get("name_ar") or "المدير العام"
+            st.markdown(f"<div style='font-size:18px;font-weight:800;color:#0f4c5c;text-align:center;margin:10px 0;'>{gm_name_rep}</div>", unsafe_allow_html=True)
+
             rater_cols_gm: Dict[str, Dict[str, float]] = {}
             rater_counter_g = 0
             for ev in kpi_evaluations:
@@ -1170,10 +1371,23 @@ def render_kpis_module(
                 st.info("لا توجد تقييمات مسجلة من الموظفين للمدير العام بعد.")
             else:
                 mat_g = build_peer_matrix_table(peer_q_by_target.get("gm") or [], rater_cols_gm)
-                st.dataframe(mat_g["rows"], use_container_width=True, hide_index=True)
+                cols_g = list(mat_g["rows"][0].keys())
+                th_g = "".join(f"<th>{c}</th>" for c in cols_g)
+                tr_g = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_g) + "</tr>" for r in mat_g["rows"])
+                st.markdown(
+                    "<style>"
+                    ".kpi-gm-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:8px 0 14px 0;}"
+                    ".kpi-gm-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:10px;overflow:hidden;}"
+                    ".kpi-gm-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:10px 10px;border:1px solid #cbd5e1;text-align:center;}"
+                    ".kpi-gm-tbl td{padding:9px 10px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:800;color:#0f172a;text-align:center;}"
+                    ".kpi-gm-tbl tbody tr:last-child td{background:#e2e8f0;font-size:15px;}"
+                    "</style>"
+                    f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_g}</tr></thead><tbody>{tr_g}</tbody></table></div>",
+                    unsafe_allow_html=True,
+                )
                 st.metric("الإجمالي الكلي", f"{mat_g['grand_total']:g}")
                 _render_printable_and_excel_actions(
-                    doc_title=f"تقرير تقييم المدير العام | الإجمالي الكلي: {mat_g['grand_total']:g}",
+                    doc_title=f"{gm_name_rep} | الإجمالي الكلي: {mat_g['grand_total']:g}",
                     table_rows=mat_g["rows"],
                     excel_file_name="kpi_gm_report.xlsx",
                     summary_rows=[("الإجمالي الكلي", f"{mat_g['grand_total']:g}")],
