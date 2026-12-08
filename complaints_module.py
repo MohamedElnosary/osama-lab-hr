@@ -615,42 +615,32 @@ def render_complaints_module(
     st.markdown(
         """
         <style>
-            div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) {
+            .cmp-subtabs-box [data-testid="stHorizontalBlock"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
-                gap: 8px !important;
+                gap: 6px !important;
                 justify-content: center !important;
                 align-items: center !important;
-                width: fit-content !important;
-                max-width: 100% !important;
-                margin: 6px auto 16px auto !important;
-                padding: 6px 10px !important;
-                background-color: #f8fafc !important;
-                border: 1.5px solid #e2e8f0 !important;
-                border-radius: 12px !important;
-                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+                margin: 6px auto 14px auto !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) > div[data-testid="stColumn"] {
+            .cmp-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
                 flex: 0 0 auto !important;
                 width: auto !important;
                 min-width: fit-content !important;
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) .stButton > button,
-            div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) .stButton > button p,
-            div[data-testid="stHorizontalBlock"]:has(button[id*="cmp_tab_btn_"]) .stButton > button span {
-                width: auto !important;
+            .cmp-subtabs-box .stButton > button,
+            .cmp-subtabs-box .stButton > button p,
+            .cmp-subtabs-box .stButton > button span {
                 font-weight: 800 !important;
-                font-size: 13.5px !important;
-                padding: 0.34rem 0.78rem !important;
-                min-height: 36px !important;
+                font-size: 12.2px !important;
+                padding: 0.24rem 0.56rem !important;
+                min-height: 32px !important;
                 line-height: 1.2 !important;
-                border-radius: 9px !important;
                 white-space: nowrap !important;
                 text-overflow: clip !important;
                 overflow: visible !important;
-                margin: 0 !important;
             }
             .cmp-sec-title {
                 font-size: 16.5px !important;
@@ -708,18 +698,17 @@ def render_complaints_module(
     if st.session_state.get("cmp_active_sub_tab") not in valid_keys:
         st.session_state["cmp_active_sub_tab"] = valid_keys[0]
 
-    st.markdown('<div class="cmp-subtabs-box">', unsafe_allow_html=True)
-    t_cols = st.columns(len(tab_defs))
-    for i_t, (tk, tl) in enumerate(tab_defs):
-        with t_cols[i_t]:
-            if st.button(
-                tl,
-                key=f"cmp_tab_btn_{tk}",
-                type="primary" if st.session_state["cmp_active_sub_tab"] == tk else "secondary",
-            ):
-                st.session_state["cmp_active_sub_tab"] = tk
-                st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+    with st.container(key="subtabs_pill_cmp"):
+        t_cols = st.columns(len(tab_defs))
+        for i_t, (tk, tl) in enumerate(tab_defs):
+            with t_cols[i_t]:
+                if st.button(
+                    tl,
+                    key=f"cmp_tab_btn_{tk}",
+                    type="primary" if st.session_state["cmp_active_sub_tab"] == tk else "secondary",
+                ):
+                    st.session_state["cmp_active_sub_tab"] = tk
+                    st.rerun()
 
     active_tab = st.session_state["cmp_active_sub_tab"]
 
