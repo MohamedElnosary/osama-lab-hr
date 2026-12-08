@@ -296,14 +296,16 @@ st.markdown(
             width: 100% !important;
             margin: 0 !important;
             padding: 0 !important;
+            gap: 0 !important;
         }
 
-        [class*="st-key-card_box_"] [data-testid="stMarkdownContainer"] {
+        [class*="st-key-card_box_"] > [data-testid="stElementContainer"]:has(.hr-notif-badge) {
             position: absolute !important;
-            top: -9px !important;
+            top: -10px !important;
             left: 12px !important;
             z-index: 25 !important;
             width: auto !important;
+            height: 0 !important;
             margin: 0 !important;
             padding: 0 !important;
             pointer-events: none !important;
@@ -313,12 +315,12 @@ st.markdown(
             display: inline-block !important;
             background: #dc2626 !important;
             color: #ffffff !important;
-            font-size: 12px !important;
+            font-size: 12.5px !important;
             font-weight: 800 !important;
-            padding: 1px 9px !important;
+            padding: 2px 9px !important;
             border-radius: 999px !important;
             box-shadow: 0 2px 6px rgba(220, 38, 38, 0.35) !important;
-            line-height: 1.4 !important;
+            line-height: 1.35 !important;
             text-align: center !important;
         }
 
@@ -331,7 +333,7 @@ st.markdown(
             width: 100% !important;
             height: 82px !important;
             min-height: 82px !important;
-            padding: 0.85rem 1.15rem !important;
+            padding: 0.75rem 1.0rem !important;
             border-radius: 14px !important;
             border: 1.5px solid #e2e8f0 !important;
             background-color: #ffffff !important;
@@ -341,18 +343,25 @@ st.markdown(
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
+            text-align: center !important;
             margin: 0 !important;
         }
 
+        [class*="st-key-card_box_"] .stButton > button [data-testid="stMarkdownContainer"],
         [class*="st-key-card_box_"] .stButton > button p,
         [class*="st-key-card_box_"] .stButton > button span,
         [class*="st-key-card_box_"] .stButton > button div {
+            position: static !important;
             font-weight: 800 !important;
-            font-size: 15.5px !important;
+            font-size: 17.5px !important;
             color: #0f172a !important;
             text-align: center !important;
             justify-content: center !important;
+            align-items: center !important;
+            margin: 0 !important;
+            padding: 0 !important;
             line-height: 1.35 !important;
+            width: 100% !important;
         }
 
         [class*="st-key-card_box_"] .stButton > button:hover {
