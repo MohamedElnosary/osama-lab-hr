@@ -496,54 +496,71 @@ def _render_printable_and_excel_actions(
     excel_file_name: str,
     summary_rows: Optional[List[Tuple[str, str]]],
     key_suffix: str,
+    extra_sections: Optional[List[Tuple[str, List[Dict[str, Any]]]]] = None,
 ) -> None:
-    if not table_rows:
+    if not table_rows and not extra_sections:
         return
-    cols_keys = list(table_rows[0].keys())
-    hdr_html = "".join(f"<th>{c_k}</th>" for c_k in cols_keys)
-    bdy_parts: List[str] = []
-    for idx_r, r_item in enumerate(table_rows):
-        is_tot = str(r_item.get("البند") or "") == "الإجمالي" and idx_r == len(table_rows) - 1
-        tr_cls = " class='tot-row'" if is_tot else ""
-        cells_html = "".join(f"<td>{r_item[c_k]}</td>" for c_k in cols_keys)
-        bdy_parts.append(f"<tr{tr_cls}>{cells_html}</tr>")
-    bdy_html = "".join(bdy_parts)
+
+    def _build_html_table(r_list: List[Dict[str, Any]], highlight_tot: bool = False) -> str:
+        if not r_list:
+            return ''
+        c_keys = list(r_list[0].keys())
+        h_html = ''.join(f'<th>{ck}</th>' for ck in c_keys)
+        b_parts: List[str] = []
+        for idx_r, r_it in enumerate(r_list):
+            is_t = highlight_tot and idx_r == len(r_list) - 1
+            t_cls = " class='tot-row'" if is_t else ''
+            c_html = ''.join(f"<td>{r_it.get(ck) if r_it.get(ck) not in (None, '') else '—'}</td>" for ck in c_keys)
+            b_parts.append(f'<tr{t_cls}>{c_html}</tr>')
+        return f'<table><thead><tr>{h_html}</tr></thead><tbody>{"".join(b_parts)}</tbody></table>'
+
+    main_tbl_html = _build_html_table(table_rows, highlight_tot=True) if table_rows else ''
+
+    extra_blocks_html: List[str] = []
+    if extra_sections:
+        for sec_heading, sec_rows in extra_sections:
+            if sec_rows:
+                sec_t_html = _build_html_table(sec_rows, highlight_tot=False)
+                extra_blocks_html.append(f"<div class='sec-hdr'>{sec_heading}</div>{sec_t_html}")
 
     print_html_doc = (
         f"<!DOCTYPE html><html dir='rtl' lang='ar'><head><meta charset='utf-8'><title>{doc_title}</title>"
-        "<style>"
-        "body{font-family:'Cairo',Tahoma,sans-serif;direction:rtl;margin:28px;color:#0f172a;}"
-        ".hdr{font-size:20px;font-weight:700;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #0f4c5c;}"
-        "table{width:100%;border-collapse:collapse;margin-top:10px;}"
-        "th,td{border:1px solid #334155;padding:10px;text-align:center;font-size:14px;}"
-        "th{background:#f1f5f9;font-weight:700;}"
-        ".tot-row td{background:#e2e8f0;font-weight:700;font-size:15px;}"
-        "</style></head><body>"
+        '<style>'
+        'body{font-family:"Cairo",Tahoma,sans-serif;direction:rtl;margin:24px;color:#0f172a;}'
+        '.hdr{font-size:19px;font-weight:800;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #0f4c5c;text-align:center;}'
+        '.sec-hdr{font-size:16px;font-weight:800;color:#0f4c5c;margin:18px 0 8px 0;text-align:center;}'
+        'table{width:100%;border-collapse:collapse;margin-top:8px;margin-bottom:12px;}'
+        'th,td{border:1px solid #334155;padding:9px;text-align:center;font-size:13.5px;font-weight:700;}'
+        'th{background:#dbeafe;font-weight:800;color:#0f172a;}'
+        '.tot-row td{background:#e2e8f0;font-weight:800;font-size:14.5px;}'
+        '@media print{body{margin:12px;}}'
+        '</style></head><body>'
         f"<div class='hdr'>{doc_title}</div>"
-        f"<table><thead><tr>{hdr_html}</tr></thead><tbody>{bdy_html}</tbody></table>"
-        "</body></html>"
+        f'{main_tbl_html}'
+        f'{"".join(extra_blocks_html)}'
+        '</body></html>'
     )
-    b64_html = base64.b64encode(print_html_doc.encode("utf-8")).decode("ascii")
+    b64_html = base64.b64encode(print_html_doc.encode('utf-8')).decode('ascii')
     excel_bytes = build_report_excel_bytes(table_rows=table_rows, summary_rows=summary_rows)
 
     p_col_a, p_col_b = st.columns([1.5, 1.5])
     with p_col_a:
         btn_html = (
             "<div style='direction:rtl;text-align:right;'>"
-            f"<button data-b64='{b64_html}' onclick=\"var txt=decodeURIComponent(escape(atob(this.getAttribute('data-b64'))));var w=window.open('','_blank','width=950,height=700');w.document.write(txt);w.document.close();w.focus();setTimeout(function(){{w.print();}},300);\" "
-            "style='background:#0f4c5c;color:#fff;border:none;border-radius:8px;padding:8px 16px;font-family:Cairo,sans-serif;font-size:14px;font-weight:700;cursor:pointer;'>"
-            "🖨️ طباعة في ورقة مستقلة"
-            "</button>"
-            "</div>"
+            f"<button data-b64='{b64_html}' onclick=\"var txt=decodeURIComponent(escape(atob(this.getAttribute('data-b64'))));var w=window.open('','_blank','width=980,height=740');w.document.write(txt);w.document.close();w.focus();setTimeout(function(){{w.print();}},300);\" "
+            "style='background:#0f4c5c;color:#fff;border:none;border-radius:8px;padding:8px 20px;font-family:Cairo,sans-serif;font-size:14px;font-weight:800;cursor:pointer;'>"
+            '🖨️ طباعة'
+            '</button>'
+            '</div>'
         )
         st.components.v1.html(btn_html, height=50)
     with p_col_b:
         st.download_button(
-            "📥 تحميل التقرير Excel",
+            '📥 تحميل التقرير Excel',
             data=excel_bytes,
             file_name=excel_file_name,
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            key=f"dl_kpi_xl_{key_suffix}",
+            mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            key=f'dl_kpi_xl_{key_suffix}',
         )
 
 
@@ -1204,12 +1221,29 @@ def render_kpis_module(
                     ("التأخيرات (مرات)", str(det["total_late_cnt"])),
                 ]
 
+                _emp_print_extra = []
+                if leave_summary_rows:
+                    _emp_print_extra.append(('تفاصيل الإجازات', leave_summary_rows))
+                if det['leave_details']:
+                    _emp_print_extra.append(('بيان الإجازات التفصيلي', det['leave_details']))
+                if det['rewards_list']:
+                    _emp_print_extra.append(('تفاصيل المكافآت', det['rewards_list']))
+                if det['penalties_list']:
+                    _emp_print_extra.append(('تفاصيل الجزاءات', det['penalties_list']))
+                if det['advances_list']:
+                    _emp_print_extra.append(('تفاصيل السلف', det['advances_list']))
+                if det['ot_list']:
+                    _emp_print_extra.append(('تفاصيل الوقت الإضافي', det['ot_list']))
+                if det['late_list']:
+                    _emp_print_extra.append(('تفاصيل التأخيرات', det['late_list']))
+
                 _render_printable_and_excel_actions(
                     doc_title=f"{target_rep_emp.get('name_ar')} | الفترة: {period_lbl}",
                     table_rows=rows_data + [total_row],
                     excel_file_name=f"kpi_employee_{target_rep_emp.get('employee_no', 'emp')}.xlsx",
                     summary_rows=emp_summary_xl,
                     key_suffix=f"emp_{target_rep_emp['id']}",
+                    extra_sections=_emp_print_extra,
                 )
 
         elif active_gm_tab == "rep_sen":
