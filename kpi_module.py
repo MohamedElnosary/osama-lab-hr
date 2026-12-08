@@ -701,7 +701,6 @@ def render_kpis_module(
     org_settings: Dict[str, Any],
 ) -> None:
     apply_full_rtl_styles()
-    st.markdown("### 🎯 تقييم الأداء (KPIs)")
     user_id = str(current_user.get("id"))
     user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_any_id: Dict[str, Dict[str, Any]] = {}
@@ -720,23 +719,37 @@ def render_kpis_module(
         st.warning("فترة تقييم الأداء (KPIs) غير مفعّلة حالياً.")
         return
 
-    st.caption(
-        f"فترة التقييم: **{eval_cycle_type}** | من **`{kpi_start_dt.isoformat()}`** إلى **`{kpi_end_dt.isoformat()}`**"
-    )
-
     self_q_by_tab = get_all_self_questions(eff_org)
     peer_q_by_target = get_all_peer_questions(eff_org)
 
     if user_role == "general_manager":
-        gm_tabs = st.tabs([
-            "👥 تقييم الموظفين",
-            "📄 تقرير الموظف",
-            "👨‍🔬 تقرير السينيور",
-            "👔 تقرير المدير المباشر",
-            "🏢 تقرير المدير العام",
-        ])
+        gm_tab_defs: List[Tuple[str, str]] = [
+            ("rate_emps", "👥 تقييم الموظفين"),
+            ("rep_emp", "📄 تقرير الموظف"),
+            ("rep_sen", "👨‍🔬 تقرير السينيور"),
+            ("rep_mgr", "👔 تقرير المدير المباشر"),
+            ("rep_gm", "🏢 تقرير المدير العام"),
+        ]
+        valid_gm_keys = [k for k, _ in gm_tab_defs]
+        if st.session_state.get("kpi_gm_active_sub_btn") not in valid_gm_keys:
+            st.session_state["kpi_gm_active_sub_btn"] = valid_gm_keys[0]
 
-        with gm_tabs[0]:
+        with st.container(key="subtabs_pill_kpis"):
+            gm_cols = st.columns(len(gm_tab_defs))
+            for idx_gt, (gt_key, gt_lbl) in enumerate(gm_tab_defs):
+                is_sel = st.session_state["kpi_gm_active_sub_btn"] == gt_key
+                with gm_cols[idx_gt]:
+                    if st.button(
+                        gt_lbl,
+                        key=f"kpi_gm_sub_btn_{gt_key}",
+                        type="primary" if is_sel else "secondary",
+                    ):
+                        st.session_state["kpi_gm_active_sub_btn"] = gt_key
+                        st.rerun()
+
+        active_gm_tab = str(st.session_state.get("kpi_gm_active_sub_btn") or valid_gm_keys[0])
+
+        if active_gm_tab == "rate_emps":
             st.markdown("#### تقييم الموظفين")
             rateable_emps = [
                 e for e in employees
@@ -778,7 +791,7 @@ def render_kpis_module(
                     on_save_callback=_save_gm_emp_eval,
                 )
 
-        with gm_tabs[1]:
+        elif active_gm_tab == "rep_emp":
             st.markdown("#### تقرير الموظف")
             report_emps = [
                 e for e in employees
@@ -907,7 +920,7 @@ def render_kpis_module(
                     key_suffix=f"emp_{target_rep_emp['id']}",
                 )
 
-        with gm_tabs[2]:
+        elif active_gm_tab == "rep_sen":
             st.markdown("#### تقرير السينيور")
             seniors_only = [
                 e for e in employees
@@ -952,7 +965,7 @@ def render_kpis_module(
                         key_suffix="senior_rep",
                     )
 
-        with gm_tabs[3]:
+        elif active_gm_tab == "rep_mgr":
             st.markdown("#### تقرير المدير المباشر")
             managers_only = [
                 e for e in employees
@@ -997,7 +1010,7 @@ def render_kpis_module(
                         key_suffix="manager_rep",
                     )
 
-        with gm_tabs[4]:
+        elif active_gm_tab == "rep_gm":
             st.markdown("#### تقرير المدير العام")
             rater_cols_gm: Dict[str, Dict[str, float]] = {}
             rater_counter_g = 0
@@ -1033,19 +1046,35 @@ def render_kpis_module(
     my_mgr_emp = emp_by_any_id.get(my_mgr_id_str)
     mgr_is_gm = bool(my_mgr_emp and str(my_mgr_emp.get("role") or "").strip().lower() == "general_manager")
 
-    user_sub_tabs: List[str] = ["🙋 تقييم نفسي"]
+    user_sub_tab_defs: List[Tuple[str, str]] = [("self_eval", "🙋 تقييم نفسي")]
     if has_my_senior:
-        user_sub_tabs.append("👨‍🔬 تقييم السينيور")
+        user_sub_tab_defs.append(("rate_sen", "👨‍🔬 تقييم السينيور"))
     if user_role == "manager":
-        user_sub_tabs.append("👥 تقييم الموظفين")
+        user_sub_tab_defs.append(("rate_subs", "👥 تقييم الموظفين"))
     if not mgr_is_gm and my_mgr_emp:
-        user_sub_tabs.append("👔 تقييم المدير المباشر")
-    user_sub_tabs.append("🏢 تقييم المدير العام")
+        user_sub_tab_defs.append(("rate_mgr", "👔 تقييم المدير المباشر"))
+    user_sub_tab_defs.append(("rate_gm", "🏢 تقييم المدير العام"))
 
-    sub_tabs = st.tabs(user_sub_tabs)
-    st_idx = 0
+    valid_usr_keys = [k for k, _ in user_sub_tab_defs]
+    if st.session_state.get("kpi_usr_active_sub_btn") not in valid_usr_keys:
+        st.session_state["kpi_usr_active_sub_btn"] = valid_usr_keys[0]
 
-    with sub_tabs[st_idx]:
+    with st.container(key="subtabs_pill_kpis_user"):
+        usr_cols = st.columns(len(user_sub_tab_defs))
+        for idx_ut, (ut_key, ut_lbl) in enumerate(user_sub_tab_defs):
+            is_sel = st.session_state["kpi_usr_active_sub_btn"] == ut_key
+            with usr_cols[idx_ut]:
+                if st.button(
+                    ut_lbl,
+                    key=f"kpi_usr_sub_btn_{ut_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["kpi_usr_active_sub_btn"] = ut_key
+                    st.rerun()
+
+    active_usr_tab = str(st.session_state.get("kpi_usr_active_sub_btn") or valid_usr_keys[0])
+
+    if active_usr_tab == "self_eval":
         mapped_tab = map_job_title_to_self_tab(current_user)
         st.markdown(f"#### التقييم الذاتي — **{mapped_tab}**")
 
@@ -1112,105 +1141,62 @@ def render_kpis_module(
         s4.metric("السلف (ج)", f"{det_self['advances_total_amt']:,.2f}")
         s5.metric("الإضافي (أيام)", det_self["total_ot_days"])
         s6.metric("التأخيرات (مرات)", det_self["total_late_cnt"])
-    st_idx += 1
 
-    if has_my_senior:
-        with sub_tabs[st_idx]:
-            sen_emp = emp_by_any_id.get(str(current_user.get("senior_id") or "").strip())
-            if sen_emp:
-                st.markdown(f"#### تقييم السينيور: **{sen_emp.get('name_ar')}**")
+    elif active_usr_tab == "rate_sen" and has_my_senior:
+        sen_emp = emp_by_any_id.get(str(current_user.get("senior_id") or "").strip())
+        if sen_emp:
+            st.markdown(f"#### تقييم السينيور: **{sen_emp.get('name_ar')}**")
 
-                def _save_sen_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
-                    upsert_record(
-                        "kpi_evaluations",
-                        {
-                            "employee_id": sen_emp["id"],
-                            "manager_id": user_id,
-                            "period_label": f"{period_lbl} | تقييم سينيور بواسطة {current_user.get('name_ar')}",
-                            "period_start": kpi_start_dt.isoformat(),
-                            "period_end": kpi_end_dt.isoformat(),
-                            "manager_scores": sc_map,
-                            "manager_percentage": pct_v,
-                            "status": "peer_senior_evaluated",
-                        },
-                        on_conflict="employee_id,period_label",
-                    )
-                    st.success("✅ تم حفظ تقييم السينيور بنجاح.")
-                    st.rerun()
-
-                _render_slider_rating_form(
-                    q_items=peer_q_by_target.get("senior") or [],
-                    key_prefix=f"kpi_rate_sen_{user_id}_{sen_emp['id']}",
-                    save_btn_label="💾 حفظ تقييم السينيور",
-                    save_btn_key="save_kpi_rate_sen_btn",
-                    on_save_callback=_save_sen_eval,
-                )
-        st_idx += 1
-
-    if user_role == "manager":
-        with sub_tabs[st_idx]:
-            st.markdown("#### تقييم الموظفين التابعين")
-            subs_list = [
-                e for e in employees
-                if (e.get("status") or "active") == "active"
-                and str(e.get("id") or "") != user_id
-                and str(e.get("role") or "").strip().lower() != "general_manager"
-            ]
-            if not subs_list:
-                st.info("لا يوجد موظفون تابعون لك لتقييمهم حالياً.")
-            else:
-                sub_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in subs_list}
-                sel_sub_lbl = st.selectbox("اختر الموظف", list(sub_map.keys()), key="mgr_rate_sub_emp_sel")
-                picked_sub_emp = sub_map[sel_sub_lbl]
-                auto_sub_cat = map_job_title_to_self_tab(picked_sub_emp)
-                st.caption(f"الموظف: **{picked_sub_emp.get('name_ar')}** — الفئة: **`{auto_sub_cat}`**")
-
-                def _save_mgr_sub_eval(sc_map: Dict[str, float], earned_t: float, max_p: float, pct_v: float) -> None:
-                    upsert_record(
-                        "kpi_evaluations",
-                        {
-                            "employee_id": picked_sub_emp["id"],
-                            "manager_id": user_id,
-                            "period_label": f"{period_lbl} | مدير مباشر ({auto_sub_cat})",
-                            "period_start": kpi_start_dt.isoformat(),
-                            "period_end": kpi_end_dt.isoformat(),
-                            "manager_scores": sc_map,
-                            "manager_percentage": pct_v,
-                            "status": "peer_manager_evaluated",
-                        },
-                        on_conflict="employee_id,period_label",
-                    )
-                    write_audit_log(
-                        "kpi_evaluations",
-                        "save_kpi_mgr_sub",
-                        "تقييم",
-                        f"تقييم المدير المباشر للموظف {picked_sub_emp.get('name_ar')} ({earned_t:g}/{max_p:g})",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
-                    st.success(f"✅ تم حفظ تقييم الموظف {picked_sub_emp.get('name_ar')} بنجاح.")
-                    st.rerun()
-
-                _render_slider_rating_form(
-                    q_items=self_q_by_tab.get(auto_sub_cat) or [],
-                    key_prefix=f"mgr_rate_sub_sl_{picked_sub_emp['id']}_{auto_sub_cat}",
-                    save_btn_label="💾 حفظ تقييم الموظف",
-                    save_btn_key=f"save_mgr_rate_sub_{picked_sub_emp['id']}",
-                    on_save_callback=_save_mgr_sub_eval,
-                )
-        st_idx += 1
-
-    if not mgr_is_gm and my_mgr_emp:
-        with sub_tabs[st_idx]:
-            st.markdown(f"#### تقييم المدير المباشر: **{my_mgr_emp.get('name_ar')}**")
-
-            def _save_mgr_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
+            def _save_sen_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
                 upsert_record(
                     "kpi_evaluations",
                     {
-                        "employee_id": my_mgr_emp["id"],
+                        "employee_id": sen_emp["id"],
                         "manager_id": user_id,
-                        "period_label": f"{period_lbl} | تقييم مدير مباشر بواسطة {current_user.get('name_ar')}",
+                        "period_label": f"{period_lbl} | تقييم سينيور بواسطة {current_user.get('name_ar')}",
+                        "period_start": kpi_start_dt.isoformat(),
+                        "period_end": kpi_end_dt.isoformat(),
+                        "manager_scores": sc_map,
+                        "manager_percentage": pct_v,
+                        "status": "peer_senior_evaluated",
+                    },
+                    on_conflict="employee_id,period_label",
+                )
+                st.success("✅ تم حفظ تقييم السينيور بنجاح.")
+                st.rerun()
+
+            _render_slider_rating_form(
+                q_items=peer_q_by_target.get("senior") or [],
+                key_prefix=f"kpi_rate_sen_{user_id}_{sen_emp['id']}",
+                save_btn_label="💾 حفظ تقييم السينيور",
+                save_btn_key="save_kpi_rate_sen_btn",
+                on_save_callback=_save_sen_eval,
+            )
+
+    elif active_usr_tab == "rate_subs" and user_role == "manager":
+        st.markdown("#### تقييم الموظفين التابعين")
+        subs_list = [
+            e for e in employees
+            if (e.get("status") or "active") == "active"
+            and str(e.get("id") or "") != user_id
+            and str(e.get("role") or "").strip().lower() != "general_manager"
+        ]
+        if not subs_list:
+            st.info("لا يوجد موظفون تابعون لك لتقييمهم حالياً.")
+        else:
+            sub_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in subs_list}
+            sel_sub_lbl = st.selectbox("اختر الموظف", list(sub_map.keys()), key="mgr_rate_sub_emp_sel")
+            picked_sub_emp = sub_map[sel_sub_lbl]
+            auto_sub_cat = map_job_title_to_self_tab(picked_sub_emp)
+            st.caption(f"الموظف: **{picked_sub_emp.get('name_ar')}** — الفئة: **`{auto_sub_cat}`**")
+
+            def _save_mgr_sub_eval(sc_map: Dict[str, float], earned_t: float, max_p: float, pct_v: float) -> None:
+                upsert_record(
+                    "kpi_evaluations",
+                    {
+                        "employee_id": picked_sub_emp["id"],
+                        "manager_id": user_id,
+                        "period_label": f"{period_lbl} | مدير مباشر ({auto_sub_cat})",
                         "period_start": kpi_start_dt.isoformat(),
                         "period_end": kpi_end_dt.isoformat(),
                         "manager_scores": sc_map,
@@ -1219,19 +1205,55 @@ def render_kpis_module(
                     },
                     on_conflict="employee_id,period_label",
                 )
-                st.success("✅ تم حفظ تقييم المدير المباشر بنجاح.")
+                write_audit_log(
+                    "kpi_evaluations",
+                    "save_kpi_mgr_sub",
+                    "تقييم",
+                    f"تقييم المدير المباشر للموظف {picked_sub_emp.get('name_ar')} ({earned_t:g}/{max_p:g})",
+                    by_name=current_user.get("name_ar", ""),
+                    by_user_id=user_id,
+                )
+                st.success(f"✅ تم حفظ تقييم الموظف {picked_sub_emp.get('name_ar')} بنجاح.")
                 st.rerun()
 
             _render_slider_rating_form(
-                q_items=peer_q_by_target.get("manager") or [],
-                key_prefix=f"kpi_rate_mgr_{user_id}_{my_mgr_emp['id']}",
-                save_btn_label="💾 حفظ تقييم المدير المباشر",
-                save_btn_key="save_kpi_rate_mgr_btn",
-                on_save_callback=_save_mgr_eval,
+                q_items=self_q_by_tab.get(auto_sub_cat) or [],
+                key_prefix=f"mgr_rate_sub_sl_{picked_sub_emp['id']}_{auto_sub_cat}",
+                save_btn_label="💾 حفظ تقييم الموظف",
+                save_btn_key=f"save_mgr_rate_sub_{picked_sub_emp['id']}",
+                on_save_callback=_save_mgr_sub_eval,
             )
-        st_idx += 1
 
-    with sub_tabs[st_idx]:
+    elif active_usr_tab == "rate_mgr" and (not mgr_is_gm and my_mgr_emp):
+        st.markdown(f"#### تقييم المدير المباشر: **{my_mgr_emp.get('name_ar')}**")
+
+        def _save_mgr_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
+            upsert_record(
+                "kpi_evaluations",
+                {
+                    "employee_id": my_mgr_emp["id"],
+                    "manager_id": user_id,
+                    "period_label": f"{period_lbl} | تقييم مدير مباشر بواسطة {current_user.get('name_ar')}",
+                    "period_start": kpi_start_dt.isoformat(),
+                    "period_end": kpi_end_dt.isoformat(),
+                    "manager_scores": sc_map,
+                    "manager_percentage": pct_v,
+                    "status": "peer_manager_evaluated",
+                },
+                on_conflict="employee_id,period_label",
+            )
+            st.success("✅ تم حفظ تقييم المدير المباشر بنجاح.")
+            st.rerun()
+
+        _render_slider_rating_form(
+            q_items=peer_q_by_target.get("manager") or [],
+            key_prefix=f"kpi_rate_mgr_{user_id}_{my_mgr_emp['id']}",
+            save_btn_label="💾 حفظ تقييم المدير المباشر",
+            save_btn_key="save_kpi_rate_mgr_btn",
+            on_save_callback=_save_mgr_eval,
+        )
+
+    elif active_usr_tab == "rate_gm":
         gm_emp = next((e for e in employees if str(e.get("role") or "").lower() == "general_manager"), None)
         gm_target_id = gm_emp["id"] if gm_emp else None
         gm_name = gm_emp.get("name_ar") if gm_emp else "المدير العام"
