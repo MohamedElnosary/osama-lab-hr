@@ -69,13 +69,18 @@ def insert_record(table_name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     client = get_supabase_client()
     working_payload = dict(payload)
 
-    for _ in range(10):
+    for _ in range(12):
         try:
             response = client.table(table_name).insert(working_payload).execute()
             clear_data_cache()
             return response.data[0] if response.data else {}
         except Exception as exc:
-            missing_col = _extract_missing_column(str(exc))
+            err_s = str(exc)
+            missing_col = _extract_missing_column(err_s)
+            if not missing_col:
+                m_any = re.search(r"([a-zA-Z0-9_]+)\s+column", err_s)
+                if m_any and m_any.group(1) in working_payload:
+                    missing_col = m_any.group(1)
             if missing_col and missing_col in working_payload:
                 working_payload.pop(missing_col, None)
                 continue
