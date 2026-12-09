@@ -1,3 +1,4 @@
+import os
 from typing import Any, Dict, List, Tuple
 import streamlit as st
 
@@ -649,17 +650,23 @@ def main() -> None:
     org_title = org_settings.get("org_name") or "معامل أ.د. أسامة عبد المتعال منصور"
 
     if "current_user" not in st.session_state:
+        import re as _re_login
         logo_uri = get_lab_logo_data_uri(org_settings)
-        logo_img_tag = (
-            f'<img src="{logo_uri}" alt="{org_title}" style="width:100%;height:100%;object-fit:contain;border-radius:10px;background:#ffffff;padding:4px;" />'
-            if logo_uri
-            else '<span class="hr-topbar-microscope-icon">🔬</span>'
-        )
         brand_hero_img = (
-            f'<img src="{logo_uri}" alt="{org_title}" style="max-width:150px;max-height:110px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
+            f'<img src="{logo_uri}" alt="{org_title}" style="max-width:140px;max-height:105px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
             if logo_uri
             else '<div style="font-size:48px;">🔬</div>'
         )
+
+        # Load remembered username if "تذكرني" was checked previously
+        rem_file = "/tmp/osama_lab_remembered_user.txt"
+        saved_rem_user = str(st.session_state.get("remembered_login_user") or "").strip()
+        if not saved_rem_user and os.path.exists(rem_file):
+            try:
+                with open(rem_file, "r", encoding="utf-8") as f_rm:
+                    saved_rem_user = f_rm.read().strip()
+            except Exception:
+                saved_rem_user = ""
 
         st.markdown(
             """
@@ -667,19 +674,10 @@ def main() -> None:
                 .stApp {
                     background: linear-gradient(135deg, #e8f1f8 0%, #f4f8fb 55%, #e3eef6 100%) !important;
                 }
-                .login-split-shell {
-                    max-width: 980px !important;
-                    margin: 26px auto 18px auto !important;
-                    border-radius: 22px !important;
-                    overflow: hidden !important;
-                    background: #ffffff !important;
-                    box-shadow: 0 20px 45px rgba(13, 75, 88, 0.16) !important;
-                    border: 1px solid #dbe5ee !important;
-                }
                 .login-right-brand-panel {
                     background: linear-gradient(155deg, #0b3d5c 0%, #0f4c5c 52%, #136f82 100%) !important;
                     padding: 36px 28px !important;
-                    min-height: 430px !important;
+                    min-height: 450px !important;
                     display: flex !important;
                     flex-direction: column !important;
                     align-items: center !important;
@@ -687,6 +685,7 @@ def main() -> None:
                     text-align: center !important;
                     color: #ffffff !important;
                     gap: 14px !important;
+                    border-radius: 14px !important;
                 }
                 .login-right-brand-panel div,
                 .login-right-brand-panel p,
@@ -706,15 +705,21 @@ def main() -> None:
                     color: #bae6fd !important;
                     line-height: 1.6 !important;
                 }
-                .login-left-form-panel {
-                    padding: 36px 34px !important;
-                    background: #ffffff !important;
+                .login-left-panel-box {
+                    padding: 18px 24px !important;
+                    max-width: 440px !important;
+                    margin: 0 auto !important;
+                }
+                .login-top-badge-icon {
                     display: flex !important;
-                    flex-direction: column !important;
                     justify-content: center !important;
+                    align-items: center !important;
+                    gap: 8px !important;
+                    font-size: 32px !important;
+                    margin: 0 auto 6px auto !important;
                 }
                 .login-form-heading {
-                    font-size: 23px !important;
+                    font-size: 24px !important;
                     font-weight: 800 !important;
                     color: #0b3d5c !important;
                     text-align: center !important;
@@ -731,26 +736,53 @@ def main() -> None:
                     display: block !important;
                     margin-bottom: 18px !important;
                 }
-                .login-field-bold-center {
-                    font-size: 15.5px !important;
+                .login-field-lbl-right {
+                    font-size: 14.5px !important;
                     font-weight: 800 !important;
-                    color: #0b3d5c !important;
-                    text-align: center !important;
+                    color: #0f172a !important;
+                    text-align: right !important;
                     width: 100% !important;
                     display: block !important;
-                    margin: 10px 0 6px 0 !important;
+                    margin: 10px 0 5px 0 !important;
                 }
-                [data-testid="stForm"] input {
+                .login-input-visual-wrap {
+                    position: relative !important;
+                    width: 100% !important;
+                }
+                .login-input-visual-wrap .stTextInput input {
                     text-align: center !important;
                     font-weight: 800 !important;
                     font-size: 15px !important;
                     border-radius: 10px !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    padding-right: 36px !important;
+                    padding-left: 38px !important;
+                    min-height: 42px !important;
                 }
-                [data-testid="stForm"] [data-testid="stIconMaterial"],
-                [data-testid="stForm"] button[aria-label*="password"],
-                [data-testid="stForm"] button[title*="password"] {
-                    font-family: 'Material Symbols Rounded', 'Material Icons', sans-serif !important;
-                    direction: ltr !important;
+                .login-field-leading-ico {
+                    position: absolute !important;
+                    right: 11px !important;
+                    top: 50% !important;
+                    transform: translateY(-50%) !important;
+                    font-size: 15px !important;
+                    color: #64748b !important;
+                    pointer-events: none !important;
+                    z-index: 5 !important;
+                }
+                .login-field-trailing-ico {
+                    position: absolute !important;
+                    left: 11px !important;
+                    top: 50% !important;
+                    transform: translateY(-50%) !important;
+                    font-size: 15px !important;
+                    color: #0e7490 !important;
+                    pointer-events: none !important;
+                    z-index: 5 !important;
+                }
+                [data-testid="stForm"] [data-testid="stCheckbox"] label p {
+                    font-weight: 800 !important;
+                    font-size: 14px !important;
+                    color: #0f172a !important;
                 }
                 [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
                 [data-testid="stForm"] button[kind="primaryFormSubmit"] {
@@ -762,10 +794,34 @@ def main() -> None:
                     font-weight: 800 !important;
                     color: #ffffff !important;
                 }
+                .login-security-footer {
+                    margin-top: 14px !important;
+                    padding-top: 10px !important;
+                    border-top: 1px solid #e2e8f0 !important;
+                    text-align: center !important;
+                    font-size: 12.5px !important;
+                    font-weight: 700 !important;
+                    color: #64748b !important;
+                    width: 100% !important;
+                }
+                .login-security-footer div,
+                .login-security-footer span {
+                    text-align: center !important;
+                    color: #64748b !important;
+                }
             </style>
             """,
             unsafe_allow_html=True,
         )
+
+        def _clean_username_input(raw_val: str) -> str:
+            # Remove all whitespace/spaces and lowercase
+            s_no_space = _re_login.sub(r"\s+", "", str(raw_val or "")).lower().strip()
+            return s_no_space
+
+        def _collapse_extra_chars(s_val: str) -> str:
+            # Collapse accidental consecutive duplicate characters (e.g. mm.elnosary -> m.elnosary)
+            return _re_login.sub(r"(.)\1+", r"\1", s_val)
 
         _, center_wrap_col, _ = st.columns([0.5, 9.0, 0.5])
         with center_wrap_col:
@@ -783,38 +839,64 @@ def main() -> None:
                         unsafe_allow_html=True,
                     )
                 with col_left_login:
+                    st.markdown('<div class="login-left-panel-box">', unsafe_allow_html=True)
+                    st.markdown('<div class="login-top-badge-icon">🧬🔬</div>', unsafe_allow_html=True)
                     st.markdown('<div class="login-form-heading">تسجيل الدخول</div>', unsafe_allow_html=True)
-                    st.markdown('<div class="login-form-sub">أدخل اسم المستخدم وكلمة المرور للمتابعة</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="login-form-sub">أهلاً بك مجدداً! يرجى إدخال بيانات حسابك</div>', unsafe_allow_html=True)
                     with st.form("login_form"):
-                        st.markdown('<div class="login-field-bold-center">اسم المستخدم</div>', unsafe_allow_html=True)
+                        st.markdown('<div class="login-field-lbl-right">اسم المستخدم</div>', unsafe_allow_html=True)
+                        st.markdown(
+                            '<div class="login-input-visual-wrap"><span class="login-field-leading-ico">👤</span>',
+                            unsafe_allow_html=True,
+                        )
                         user_inp = st.text_input(
                             "اسم المستخدم",
-                            placeholder="m.elnossary",
+                            value=saved_rem_user,
+                            placeholder="أدخل اسم المستخدم",
                             label_visibility="collapsed",
                         )
-                        st.markdown('<div class="login-field-bold-center">كلمة المرور</div>', unsafe_allow_html=True)
+                        st.markdown('</div>', unsafe_allow_html=True)
+
+                        st.markdown('<div class="login-field-lbl-right">كلمة السر</div>', unsafe_allow_html=True)
+                        st.markdown(
+                            '<div class="login-input-visual-wrap"><span class="login-field-leading-ico">🔒</span><span class="login-field-trailing-ico">👁️</span>',
+                            unsafe_allow_html=True,
+                        )
                         pin_inp = st.text_input(
-                            "كلمة المرور",
+                            "كلمة السر",
                             type="password",
-                            placeholder="••••••••",
+                            placeholder="أدخل كلمة السر",
                             label_visibility="collapsed",
                         )
+                        st.markdown('</div>', unsafe_allow_html=True)
+
+                        rem_chk = st.checkbox("تذكرني", value=bool(saved_rem_user), key="login_remember_me_chk")
                         st.write("")
                         if st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True):
-                            entered_u = str(user_inp or "").strip().lower()
+                            entered_u = _clean_username_input(user_inp)
+                            entered_u_collapsed = _collapse_extra_chars(entered_u)
                             entered_p = str(pin_inp or "").strip()
+
                             active_emps = [e for e in employees if (e.get("status") or "active") != "inactive"] or list(employees)
                             matched_user = None
+                            target_gm_username = "m.elnosary"
+
                             for emp_cand in active_emps:
-                                raw_u = str(emp_cand.get("username") or "").strip().lower()
+                                raw_u_clean = _clean_username_input(emp_cand.get("username") or "")
                                 eno_clean = str(emp_cand.get("employee_no") or "").strip().lstrip("0")
                                 is_gm_acc = (eno_clean == "1") or (str(emp_cand.get("role") or "").strip().lower() == "general_manager")
-                                if not raw_u and is_gm_acc:
-                                    raw_u = "m.elnossary"
-                                valid_aliases = {raw_u} if raw_u else set()
                                 if is_gm_acc:
-                                    valid_aliases.update({"m.elnosary"})
-                                if entered_u and entered_u in valid_aliases:
+                                    raw_u_clean = target_gm_username
+                                cand_collapsed = _collapse_extra_chars(raw_u_clean)
+
+                                valid_keys = {k for k in (raw_u_clean, cand_collapsed) if k}
+                                if is_gm_acc:
+                                    valid_keys.add(target_gm_username)
+
+                                if entered_u and (
+                                    entered_u in valid_keys
+                                    or entered_u_collapsed in valid_keys
+                                ):
                                     matched_user = emp_cand
                                     break
 
@@ -823,17 +905,41 @@ def main() -> None:
                             else:
                                 saved_pin = str(matched_user.get("pin_code") or "").strip()
                                 if not saved_pin or entered_p == saved_pin:
-                                    if str(matched_user.get("employee_no") or "").strip() == "1" and not str(matched_user.get("username") or "").strip():
+                                    eno_m = str(matched_user.get("employee_no") or "").strip().lstrip("0")
+                                    is_gm_m = (eno_m == "1") or (str(matched_user.get("role") or "").strip().lower() == "general_manager")
+                                    final_u_val = target_gm_username if is_gm_m else _clean_username_input(matched_user.get("username") or entered_u)
+                                    if is_gm_m and str(matched_user.get("username") or "").strip() != target_gm_username:
                                         try:
-                                            update_record("employees", matched_user["id"], {"username": "m.elnossary"})
-                                            matched_user = {**matched_user, "username": "m.elnossary"}
+                                            update_record("employees", matched_user["id"], {"username": target_gm_username})
+                                            matched_user = {**matched_user, "username": target_gm_username}
                                         except Exception:
                                             pass
+                                    if rem_chk:
+                                        st.session_state["remembered_login_user"] = final_u_val
+                                        try:
+                                            with open(rem_file, "w", encoding="utf-8") as f_ws:
+                                                f_ws.write(final_u_val)
+                                        except Exception:
+                                            pass
+                                    else:
+                                        st.session_state.pop("remembered_login_user", None)
+                                        try:
+                                            if os.path.exists(rem_file):
+                                                os.remove(rem_file)
+                                        except Exception:
+                                            pass
+
                                     st.session_state["current_user"] = matched_user
                                     st.session_state["active_page"] = "الرئيسية"
                                     st.rerun()
                                 else:
-                                    st.error("كلمة المرور غير صحيحة.")
+                                    st.error("كلمة السر غير صحيحة.")
+
+                    st.markdown(
+                        '<div class="login-security-footer">🛡️ بوابة الموظفين والمديرين • نظام آمن ومحمي</div>',
+                        unsafe_allow_html=True,
+                    )
+                    st.markdown('</div>', unsafe_allow_html=True)
         return
 
     current_user = st.session_state["current_user"]
