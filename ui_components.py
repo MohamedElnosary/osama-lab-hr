@@ -5613,13 +5613,32 @@ def render_admin_and_staff(
                         "status": "active",
                         "created_by": user_id,
                     }
-                    if uname_val.strip():
-                        new_emp_payload["username"] = uname_val.strip()
+                    clean_uname = "".join(str(uname_val or "").strip().lower().split())
+                    if clean_uname:
+                        new_emp_payload["username"] = clean_uname
                     try:
-                        insert_record("employees", new_emp_payload)
+                        created_emp_res = insert_record("employees", new_emp_payload)
                     except Exception:
                         new_emp_payload.pop("username", None)
-                        insert_record("employees", new_emp_payload)
+                        created_emp_res = insert_record("employees", new_emp_payload)
+                    if clean_uname:
+                        import json as _u_json
+                        _u_map_path = "/tmp/osama_lab_usernames_map.json"
+                        _u_map = {}
+                        try:
+                            if os.path.exists(_u_map_path):
+                                with open(_u_map_path, "r", encoding="utf-8") as _fu:
+                                    _u_map = _u_json.load(_fu) or {}
+                        except Exception:
+                            _u_map = {}
+                        _key_id = str((created_emp_res or {}).get("id") or "") or f"eno_{eno.strip()}"
+                        _u_map[_key_id] = clean_uname
+                        _u_map[f"eno_{eno.strip()}"] = clean_uname
+                        try:
+                            with open(_u_map_path, "w", encoding="utf-8") as _fw:
+                                _u_json.dump(_u_map, _fw, ensure_ascii=False)
+                        except Exception:
+                            pass
                     write_audit_log(
                         "employees",
                         "create_employee",
@@ -5705,6 +5724,20 @@ def render_admin_and_staff(
             def_role_idx = role_code_keys.index(cur_role_code)
 
             locked_username_disp = str(target_e.get("username") or "").strip()
+            if not locked_username_disp:
+                try:
+                    import json as _u_json_ed
+                    _u_map_p2 = "/tmp/osama_lab_usernames_map.json"
+                    if os.path.exists(_u_map_p2):
+                        with open(_u_map_p2, "r", encoding="utf-8") as _fe:
+                            _um2 = _u_json_ed.load(_fe) or {}
+                        locked_username_disp = str(
+                            _um2.get(str(target_e.get("id") or ""))
+                            or _um2.get(f"eno_{str(target_e.get('employee_no') or '').strip()}")
+                            or ""
+                        ).strip()
+                except Exception:
+                    pass
             if not locked_username_disp and str(target_e.get("employee_no") or "").strip().lstrip("0") == "1":
                 locked_username_disp = "m.elnosary"
             if not locked_username_disp:
