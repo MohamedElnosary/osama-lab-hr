@@ -2,6 +2,7 @@ from typing import Any, Dict, List, Tuple
 import streamlit as st
 
 from complaints_module import get_complaints_notifications_count, render_complaints_module
+from kpi_module import get_lab_logo_data_uri
 from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
 from ui_components import (
@@ -606,34 +607,180 @@ def main() -> None:
     org_title = org_settings.get("org_name") or "معامل أ.د. أسامة عبد المتعال منصور"
 
     if "current_user" not in st.session_state:
-        with st.container(key="unified_top_bar"):
-            st.markdown(
-                f"""
-                <div class="hr-topbar-brand-box">
-                    <span class="hr-topbar-microscope-icon">🔬</span>
-                    <span class="hr-topbar-org-name">{org_title}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
-        labels = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emps}
-        if not labels:
-            st.warning("لا يوجد موظفون نشطون.")
-            return
+        logo_uri = get_lab_logo_data_uri(org_settings)
+        logo_img_tag = (
+            f'<img src="{logo_uri}" alt="{org_title}" style="width:100%;height:100%;object-fit:contain;border-radius:10px;background:#ffffff;padding:4px;" />'
+            if logo_uri
+            else '<span class="hr-topbar-microscope-icon">🔬</span>'
+        )
+        brand_hero_img = (
+            f'<img src="{logo_uri}" alt="{org_title}" style="max-width:150px;max-height:110px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
+            if logo_uri
+            else '<div style="font-size:48px;">🔬</div>'
+        )
 
-        with st.form("login_form"):
-            chosen_lbl = st.selectbox("اختر الحساب", list(labels.keys()))
-            pin_inp = st.text_input("رمز الدخول / الباسورد", type="password", placeholder="الافتراضي 1234")
-            if st.form_submit_button("دخول", type="primary"):
-                emp_sel = labels[chosen_lbl]
-                saved_pin = str(emp_sel.get("pin_code") or "").strip()
-                if not saved_pin or pin_inp.strip() == saved_pin:
-                    st.session_state["current_user"] = emp_sel
-                    st.session_state["active_page"] = "الرئيسية"
-                    st.rerun()
-                else:
-                    st.error("رمز الدخول غير صحيح.")
+        st.markdown(
+            """
+            <style>
+                .stApp {
+                    background: linear-gradient(135deg, #e8f1f8 0%, #f4f8fb 55%, #e3eef6 100%) !important;
+                }
+                .login-split-shell {
+                    max-width: 980px !important;
+                    margin: 26px auto 18px auto !important;
+                    border-radius: 22px !important;
+                    overflow: hidden !important;
+                    background: #ffffff !important;
+                    box-shadow: 0 20px 45px rgba(13, 75, 88, 0.16) !important;
+                    border: 1px solid #dbe5ee !important;
+                }
+                .login-right-brand-panel {
+                    background: linear-gradient(155deg, #0b3d5c 0%, #0f4c5c 52%, #136f82 100%) !important;
+                    padding: 36px 28px !important;
+                    min-height: 430px !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    text-align: center !important;
+                    color: #ffffff !important;
+                    gap: 14px !important;
+                }
+                .login-right-brand-panel div,
+                .login-right-brand-panel p,
+                .login-right-brand-panel span {
+                    text-align: center !important;
+                    color: #ffffff !important;
+                }
+                .login-brand-title-big {
+                    font-size: 22px !important;
+                    font-weight: 800 !important;
+                    line-height: 1.45 !important;
+                    margin-top: 6px !important;
+                }
+                .login-brand-sub-txt {
+                    font-size: 14px !important;
+                    font-weight: 600 !important;
+                    color: #bae6fd !important;
+                    line-height: 1.6 !important;
+                }
+                .login-left-form-panel {
+                    padding: 36px 34px !important;
+                    background: #ffffff !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                    justify-content: center !important;
+                }
+                .login-form-heading {
+                    font-size: 23px !important;
+                    font-weight: 800 !important;
+                    color: #0b3d5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin-bottom: 4px !important;
+                }
+                .login-form-sub {
+                    font-size: 13.5px !important;
+                    font-weight: 700 !important;
+                    color: #64748b !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin-bottom: 18px !important;
+                }
+                .login-field-bold-center {
+                    font-size: 15.5px !important;
+                    font-weight: 800 !important;
+                    color: #0b3d5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 10px 0 6px 0 !important;
+                }
+                [data-testid="stForm"] input {
+                    text-align: center !important;
+                    font-weight: 800 !important;
+                    font-size: 15px !important;
+                    border-radius: 10px !important;
+                }
+                [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
+                [data-testid="stForm"] button[kind="primaryFormSubmit"] {
+                    background: linear-gradient(90deg, #0b3d5c 0%, #0e7490 100%) !important;
+                    border: none !important;
+                    border-radius: 11px !important;
+                    min-height: 44px !important;
+                    font-size: 16px !important;
+                    font-weight: 800 !important;
+                    color: #ffffff !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        _, center_wrap_col, _ = st.columns([0.5, 9.0, 0.5])
+        with center_wrap_col:
+            with st.container(border=True):
+                col_right_info, col_left_login = st.columns([1.05, 1.15])
+                with col_right_info:
+                    st.markdown(
+                        f"""
+                        <div class="login-right-brand-panel">
+                            {brand_hero_img}
+                            <div class="login-brand-title-big">{org_title}</div>
+                            <div class="login-brand-sub-txt">نظام إدارة الموارد البشرية والعمليات الطبية<br/>بوابة دخول آمنة ومخصصة لفريق العمل</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with col_left_login:
+                    st.markdown('<div class="login-form-heading">تسجيل الدخول</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="login-form-sub">أدخل اسم المستخدم وكلمة المرور للمتابعة</div>', unsafe_allow_html=True)
+                    with st.form("login_form"):
+                        st.markdown('<div class="login-field-bold-center">اسم المستخدم</div>', unsafe_allow_html=True)
+                        user_inp = st.text_input(
+                            "اسم المستخدم",
+                            placeholder="m.elnossary",
+                            label_visibility="collapsed",
+                        )
+                        st.markdown('<div class="login-field-bold-center">كلمة المرور</div>', unsafe_allow_html=True)
+                        pin_inp = st.text_input(
+                            "كلمة المرور",
+                            type="password",
+                            placeholder="••••••••",
+                            label_visibility="collapsed",
+                        )
+                        st.write("")
+                        if st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True):
+                            entered_u = str(user_inp or "").strip().lower()
+                            entered_p = str(pin_inp or "").strip()
+                            active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
+                            matched_user = None
+                            for emp_cand in active_emps:
+                                raw_u = str(emp_cand.get("username") or "").strip().lower()
+                                if not raw_u and str(emp_cand.get("employee_no") or "").strip() == "1":
+                                    raw_u = "m.elnossary"
+                                if entered_u and raw_u == entered_u:
+                                    matched_user = emp_cand
+                                    break
+
+                            if not matched_user:
+                                st.error("اسم المستخدم غير صحيح.")
+                            else:
+                                saved_pin = str(matched_user.get("pin_code") or "").strip()
+                                if not saved_pin or entered_p == saved_pin:
+                                    if str(matched_user.get("employee_no") or "").strip() == "1" and not str(matched_user.get("username") or "").strip():
+                                        try:
+                                            update_record("employees", matched_user["id"], {"username": "m.elnossary"})
+                                            matched_user = {**matched_user, "username": "m.elnossary"}
+                                        except Exception:
+                                            pass
+                                    st.session_state["current_user"] = matched_user
+                                    st.session_state["active_page"] = "الرئيسية"
+                                    st.rerun()
+                                else:
+                                    st.error("كلمة المرور غير صحيحة.")
         return
 
     current_user = st.session_state["current_user"]
@@ -683,10 +830,16 @@ def main() -> None:
     with st.container(key="unified_top_bar"):
         col_brand, col_home, col_user, col_logout = st.columns([4.4, 1.4, 3.0, 1.2])
         with col_brand:
+            _top_logo_uri = get_lab_logo_data_uri(org_settings)
+            _top_logo_html = (
+                f'<img src="{_top_logo_uri}" alt="{org_title}" style="width:42px;height:42px;object-fit:contain;background:#ffffff;border-radius:10px;padding:3px;flex-shrink:0;" />'
+                if _top_logo_uri
+                else '<span class="hr-topbar-microscope-icon">🔬</span>'
+            )
             st.markdown(
                 f"""
                 <div class="hr-topbar-brand-box">
-                    <span class="hr-topbar-microscope-icon">🔬</span>
+                    {_top_logo_html}
                     <span class="hr-topbar-org-name">{org_title}</span>
                 </div>
                 """,
