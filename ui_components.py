@@ -5201,8 +5201,8 @@ def render_admin_and_staff(
     fa_types_list = _get_fixed_allowance_types(eff_org)
 
     raw_p_adm = _parse_raw_permissions(current_user)
-    if not (_perm_bool(raw_p_adm, "screen_admin", False) or perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "hr")):
-        st.warning("هذا القسم مخصص للإدارة والموارد البشرية.")
+    if user_role not in ("general_manager", "chairman", "vice_chairman"):
+        st.warning("هذا القسم مخصص للإدارة العليا فقط (المدير العام، رئيس مجلس الإدارة، نائب رئيس مجلس الإدارة).")
         return
 
     admin_tab_defs: List[Tuple[str, str]] = []
