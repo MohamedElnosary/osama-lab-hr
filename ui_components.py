@@ -21,14 +21,29 @@ from kpi_module import (
     render_kpis_module as _render_kpis_from_module,
     save_org_settings_patch,
 )
+import inspect as _ui_inspect
 from payroll_engine import (
     calculate_advance_schedule,
     calculate_penalty_or_reward_amount,
-    compute_employee_monthly_payroll,
-    evaluate_attendance_record,
+    compute_employee_monthly_payroll as _raw_compute_employee_monthly_payroll,
+    evaluate_attendance_record as _raw_evaluate_attendance_record,
     extract_active_fixed_allowances,
     get_employee_monthly_advances_summary,
 )
+
+
+def evaluate_attendance_record(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    sig = _ui_inspect.signature(_raw_evaluate_attendance_record)
+    if "overtime_requires_approval" not in sig.parameters:
+        kwargs.pop("overtime_requires_approval", None)
+    return _raw_evaluate_attendance_record(*args, **kwargs)
+
+
+def compute_employee_monthly_payroll(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+    sig = _ui_inspect.signature(_raw_compute_employee_monthly_payroll)
+    if "overtime_requires_approval" not in sig.parameters:
+        kwargs.pop("overtime_requires_approval", None)
+    return _raw_compute_employee_monthly_payroll(*args, **kwargs)
 from rules_engine import (
     calculate_prorated_leave_entitlement,
     determine_initial_approval_route,
@@ -3856,11 +3871,17 @@ def render_attendance_and_payroll(
             ]
             sel_ot_emp = st.selectbox("فلتر باسم الموظف", ot_emp_opts, key="ot_f_emp", label_visibility="collapsed")
 
-        ot_records = [a for a in attendance_logs if int(a.get("overtime_minutes") or 0) > 0]
         ot_rows = []
         ym_clean = ot_filter_ym.strip()[:7]
-        for rec in ot_records:
+        for rec in attendance_logs:
             emp_o = emp_by_id.get(str(rec.get("employee_id") or ""), {})
+            bd_ot = _compute_attendance_breakdown(rec, emp_o, grace_late, grace_early)
+            ot_mins_val = int(rec.get("overtime_minutes") or 0)
+            if ot_mins_val <= 0:
+                ot_mins_val = int(bd_ot.get("overtime_out") or 0)
+            if ot_mins_val <= 0:
+                continue
+
             emp_lbl = f"{emp_o.get('name_ar', '')} (#{emp_o.get('employee_no', '')})"
             rec_ym = str(rec.get("work_date") or "")[:7]
             if ym_clean and ym_clean.lower() not in ("الكل", "all") and rec_ym != ym_clean:
@@ -3868,13 +3889,14 @@ def render_attendance_and_payroll(
             if sel_ot_emp != "الكل" and emp_lbl != sel_ot_emp:
                 continue
             w_d = parse_date_safe(rec.get("work_date"))
+            sched_end_disp = str(rec.get("scheduled_end") or emp_o.get("work_end_time") or "")[:5] or "—"
             ot_rows.append({
                 "الموظف": emp_o.get("name_ar", ""),
                 "الشهر": rec_ym,
                 "التاريخ": w_d.strftime("%d/%m/%Y") if w_d else str(rec.get("work_date") or "")[:10],
-                "الانصراف": str(rec.get("check_out") or "")[:5],
-                "نهاية الدوام": str(rec.get("scheduled_end") or "")[:5],
-                "الوقت الإضافي (دقيقة)": rec.get("overtime_minutes"),
+                "الانصراف": str(rec.get("check_out") or "")[:5] or "—",
+                "نهاية الدوام": sched_end_disp,
+                "الوقت الإضافي (دقيقة)": ot_mins_val,
                 "حالة الاعتماد": (
                     rec.get("overtime_status")
                     if ot_requires_approval
@@ -5739,43 +5761,86 @@ def render_admin_and_staff(
                     direction: ltr !important;
                 }
                 .perm-user-picker-wrap {
-                    max-width: 460px !important;
-                    margin: 4px auto 14px auto !important;
+                    max-width: 480px !important;
+                    margin: 6px auto 16px auto !important;
                 }
                 .perm-user-picker-wrap [data-baseweb="select"] > div,
                 .perm-user-picker-wrap [data-baseweb="select"] span {
                     text-align: center !important;
                     justify-content: center !important;
                     font-weight: 800 !important;
-                    font-size: 15px !important;
+                    font-size: 15.5px !important;
                 }
-                .perm-tree-wrap [data-testid="stExpander"] summary {
+                .perm-screen-bar [data-testid="stHorizontalBlock"] {
                     display: flex !important;
-                    flex-direction: row !important;
+                    flex-wrap: wrap !important;
+                    gap: 8px !important;
+                    justify-content: center !important;
                     align-items: center !important;
-                    justify-content: flex-start !important;
-                    gap: 12px !important;
-                    padding: 10px 14px !important;
-                    background-color: #f8fafc !important;
+                    margin: 6px auto 16px auto !important;
+                    padding: 10px 12px !important;
+                    background: #f8fafc !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    border-radius: 12px !important;
                 }
-                .perm-tree-wrap [data-testid="stExpander"] summary [data-testid="stIconMaterial"] {
-                    margin-left: 10px !important;
-                    margin-right: 0 !important;
-                    flex-shrink: 0 !important;
-                }
-                .perm-tree-wrap [data-testid="stExpander"] summary p,
-                .perm-tree-wrap [data-testid="stExpander"] summary span:not([data-testid="stIconMaterial"]),
-                .perm-tree-wrap [data-testid="stExpander"] summary strong {
-                    font-weight: 800 !important;
-                    font-size: 16px !important;
-                    color: #0f4c5c !important;
-                    padding-right: 8px !important;
+                .perm-screen-bar [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                    flex: 0 0 auto !important;
+                    width: auto !important;
+                    min-width: fit-content !important;
+                    padding: 0 !important;
                     margin: 0 !important;
                 }
-                .perm-tree-wrap [data-testid="stCheckbox"] label p,
-                .perm-tree-wrap [data-testid="stCheckbox"] label strong {
+                .perm-screen-bar .stButton > button {
                     font-weight: 800 !important;
-                    font-size: 14.5px !important;
+                    font-size: 13.5px !important;
+                    padding: 0.34rem 0.72rem !important;
+                    min-height: 36px !important;
+                    border-radius: 9px !important;
+                    white-space: nowrap !important;
+                }
+                .perm-card-shell {
+                    background: #ffffff !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    border-radius: 14px !important;
+                    padding: 16px 18px !important;
+                    margin: 8px 0 14px 0 !important;
+                    box-shadow: 0 3px 10px rgba(15, 76, 92, 0.06) !important;
+                }
+                .perm-card-title {
+                    font-size: 18px !important;
+                    font-weight: 800 !important;
+                    color: #0d4b58 !important;
+                    text-align: center !important;
+                    padding-bottom: 10px !important;
+                    margin-bottom: 12px !important;
+                    border-bottom: 1.5px solid #e2e8f0 !important;
+                }
+                .perm-sub-item-card {
+                    background: #f8fafc !important;
+                    border: 1.5px solid #e2e8f0 !important;
+                    border-radius: 10px !important;
+                    padding: 8px 12px !important;
+                    margin-bottom: 8px !important;
+                }
+                .perm-card-shell [data-testid="stCheckbox"] label p,
+                .perm-card-shell [data-testid="stCheckbox"] label span,
+                .perm-card-shell [data-testid="stCheckbox"] label strong {
+                    font-weight: 800 !important;
+                    font-size: 15.5px !important;
+                    color: #0f172a !important;
+                }
+                .perm-monitor-card {
+                    background: #fffbeb !important;
+                    border: 1.5px solid #fcd34d !important;
+                    border-radius: 12px !important;
+                    padding: 12px 16px !important;
+                    margin: 12px 0 14px 0 !important;
+                }
+                .perm-monitor-card [data-testid="stCheckbox"] label p,
+                .perm-monitor-card [data-testid="stCheckbox"] label strong {
+                    font-weight: 800 !important;
+                    font-size: 15.5px !important;
+                    color: #78350f !important;
                 }
             </style>
             """,
@@ -5812,12 +5877,14 @@ def render_admin_and_staff(
                 {
                     "main_key": "screen_dashboard",
                     "main_label": "📊 الداش بورد",
+                    "short_btn": "📊 الداش بورد",
                     "default_main": True,
                     "subs": [],
                 },
                 {
                     "main_key": "screen_leaves",
                     "main_label": "🗓️ الإجازات والأرصدة",
+                    "short_btn": "🗓️ الإجازات والأرصدة",
                     "default_main": True,
                     "subs": [
                         ("sub_leaves_create", "➕ تقديم طلب إجازة", True),
@@ -5829,6 +5896,7 @@ def render_admin_and_staff(
                 {
                     "main_key": "screen_pr_adv",
                     "main_label": "💰 الجزاءات والمكافآت والسلف",
+                    "short_btn": "💰 الجزاءات والسلف",
                     "default_main": True,
                     "subs": [
                         ("sub_pr_add", "➕ إنشاء الجزاءات والمكافآت", is_gm_target or p_emp_role in ("manager", "senior")),
@@ -5840,7 +5908,8 @@ def render_admin_and_staff(
                 },
                 {
                     "main_key": "screen_att_pay",
-                    "main_label": "⏱️ البصمة والـ Payroll",
+                    "main_label": "⏱️ البصمة والمرتبات",
+                    "short_btn": "⏱️ البصمة والمرتبات",
                     "default_main": True,
                     "subs": [
                         ("sub_att_sheet", "📋 شيت البصمة", True),
@@ -5853,6 +5922,7 @@ def render_admin_and_staff(
                 {
                     "main_key": "screen_approvals",
                     "main_label": "🔔 الموافقات",
+                    "short_btn": "🔔 الموافقات",
                     "default_main": True,
                     "subs": [
                         ("approve_leaves", "اعتماد الإجازات", bool(eff.get("approve_leaves"))),
@@ -5866,6 +5936,7 @@ def render_admin_and_staff(
                 {
                     "main_key": "screen_reports",
                     "main_label": "📑 التقارير",
+                    "short_btn": "📑 التقارير",
                     "default_main": True,
                     "subs": [
                         ("view_all_reports", "عرض كل التقارير / المتابعة", bool(eff.get("view_all_reports"))),
@@ -5874,12 +5945,14 @@ def render_admin_and_staff(
                 {
                     "main_key": "screen_regulations",
                     "main_label": "📜 اللوائح",
+                    "short_btn": "📜 اللوائح",
                     "default_main": True,
                     "subs": [],
                 },
                 {
                     "main_key": "screen_complaints",
                     "main_label": "📩 الشكاوى والاقتراحات",
+                    "short_btn": "📩 الشكاوى",
                     "default_main": True,
                     "subs": [
                         ("create_complaints", "🏥 تسجيل شكوى مريض", is_gm_target or bool(raw_p_dict.get("create_complaints"))),
@@ -5893,83 +5966,151 @@ def render_admin_and_staff(
                 },
                 {
                     "main_key": "screen_kpis",
-                    "main_label": "🎯 الـ KPIs",
+                    "main_label": "🎯 تقييم الأداء",
+                    "short_btn": "🎯 تقييم الأداء",
                     "default_main": True,
                     "subs": [],
                 },
                 {
                     "main_key": "screen_profile",
                     "main_label": "🪪 البيانات الأساسية للموظف",
+                    "short_btn": "🪪 البيانات الأساسية",
                     "default_main": True,
                     "subs": [],
                 },
                 {
                     "main_key": "screen_admin",
                     "main_label": "👥 الإعدادات والصلاحيات",
+                    "short_btn": "👥 الإعدادات والصلاحيات",
                     "default_main": is_gm_target or p_emp_role == "hr",
                     "subs": [
                         ("sub_admin_emp", "👤 الموظفون", is_gm_target or p_emp_role == "hr"),
                         ("sub_admin_org", "🏢 الفروع", is_gm_target or p_emp_role == "hr"),
                         ("sub_admin_perms", "🔐 الصلاحيات", is_gm_target or p_emp_role == "hr"),
-                        ("sub_admin_kpi_cfg", "🎯 KPIs", is_gm_target or p_emp_role == "hr"),
+                        ("sub_admin_kpi_cfg", "🎯 تقييم الأداء", is_gm_target or p_emp_role == "hr"),
                     ],
                 },
             ]
 
-            st.markdown('<div class="perm-tree-wrap">', unsafe_allow_html=True)
-            with st.form(f"edit_perms_tree_form_{p_emp_id_str}"):
-                collected_perms: Dict[str, bool] = {}
+            all_m_keys = [g["main_key"] for g in screen_tree]
+            if st.session_state.get("perm_active_screen_key") not in all_m_keys:
+                st.session_state["perm_active_screen_key"] = all_m_keys[0]
 
+            # تهيئة قيم الصلاحيات المؤقتة للموظف المختار في session_state
+            perm_state_cache_key = f"perm_draft_map_{p_emp_id_str}"
+            if perm_state_cache_key not in st.session_state:
+                init_map: Dict[str, bool] = {}
                 for grp in screen_tree:
-                    m_key = grp["main_key"]
-                    m_lbl = grp["main_label"]
-                    m_def = _perm_bool(raw_p_dict, m_key, bool(grp["default_main"]))
-                    sub_list = grp["subs"]
+                    m_k = grp["main_key"]
+                    init_map[m_k] = _perm_bool(raw_p_dict, m_k, bool(grp["default_main"]))
+                    for s_k, _, s_def_fb in grp["subs"]:
+                        init_map[s_k] = _perm_bool(raw_p_dict, s_k, bool(s_def_fb))
+                init_map["is_monitor_only"] = bool(eff.get("is_monitor_only", False))
+                st.session_state[perm_state_cache_key] = init_map
 
-                    if not sub_list:
-                        collected_perms[m_key] = st.checkbox(
-                            f"**{m_lbl}**",
-                            value=m_def,
-                            key=f"chk_{p_emp_id_str}_{m_key}",
-                        )
-                    else:
-                        with st.expander(f"**{m_lbl}**", expanded=True):
-                            all_checked = st.checkbox(
-                                f"**تفعيل الشاشة بالكامل ({m_lbl})**",
-                                value=m_def,
-                                key=f"chk_all_{p_emp_id_str}_{m_key}",
-                            )
-                            collected_perms[m_key] = all_checked
+            draft_perms: Dict[str, bool] = st.session_state[perm_state_cache_key]
 
-                            s_cols = st.columns(min(3, len(sub_list)))
-                            for idx_s, (s_key, s_lbl, s_def_fallback) in enumerate(sub_list):
-                                cur_s_val = _perm_bool(raw_p_dict, s_key, bool(s_def_fallback))
-                                with s_cols[idx_s % len(s_cols)]:
-                                    collected_perms[s_key] = st.checkbox(
-                                        s_lbl,
-                                        value=cur_s_val,
-                                        key=f"chk_{p_emp_id_str}_{s_key}",
-                                    )
+            # شريط أزرار اختيار الشاشة (عرض شاشة واحدة فقط في كل مرة)
+            st.markdown('<div class="perm-screen-bar">', unsafe_allow_html=True)
+            s_btn_cols = st.columns(len(screen_tree))
+            for idx_g, grp in enumerate(screen_tree):
+                gk = grp["main_key"]
+                is_act_g = st.session_state["perm_active_screen_key"] == gk
+                with s_btn_cols[idx_g]:
+                    if st.button(
+                        grp["short_btn"],
+                        key=f"perm_pick_scr_{p_emp_id_str}_{gk}",
+                        type="primary" if is_act_g else "secondary",
+                    ):
+                        st.session_state["perm_active_screen_key"] = gk
+                        st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
-                st.divider()
-                p_mon = st.checkbox(
-                    "**وضع المتابعة فقط (بدون موافقات)**",
-                    value=bool(eff.get("is_monitor_only", False)),
-                    key=f"chk_{p_emp_id_str}_is_monitor_only",
-                )
+            active_grp = next(
+                (g for g in screen_tree if g["main_key"] == st.session_state["perm_active_screen_key"]),
+                screen_tree[0],
+            )
+            m_key = active_grp["main_key"]
+            m_lbl = active_grp["main_label"]
+            sub_list = active_grp["subs"]
 
-                st.write("")
-                _, mid_save_p_col, _ = st.columns([1.4, 2.2, 1.4])
-                with mid_save_p_col:
-                    sub_save_perms = st.form_submit_button("💾 حفظ الصلاحيات", type="primary", use_container_width=True)
+            st.markdown('<div class="perm-card-shell">', unsafe_allow_html=True)
+            st.markdown(f'<div class="perm-card-title">{m_lbl}</div>', unsafe_allow_html=True)
 
-                if sub_save_perms:
+            # أزرار تحديد الكل / إلغاء الكل للشاشة المختارة
+            qa1, qa2, qa3 = st.columns([1.3, 1.3, 2.4])
+            with qa1:
+                if st.button("☑️ تحديد الكل", key=f"perm_sel_all_{p_emp_id_str}_{m_key}", use_container_width=True):
+                    draft_perms[m_key] = True
+                    st.session_state[f"chk_main_{p_emp_id_str}_{m_key}"] = True
+                    for s_k, _, _ in sub_list:
+                        draft_perms[s_k] = True
+                        st.session_state[f"chk_sub_{p_emp_id_str}_{s_k}"] = True
+                    st.rerun()
+            with qa2:
+                if st.button("⬜ إلغاء الكل", key=f"perm_clr_all_{p_emp_id_str}_{m_key}", use_container_width=True):
+                    draft_perms[m_key] = False
+                    st.session_state[f"chk_main_{p_emp_id_str}_{m_key}"] = False
+                    for s_k, _, _ in sub_list:
+                        draft_perms[s_k] = False
+                        st.session_state[f"chk_sub_{p_emp_id_str}_{s_k}"] = False
+                    st.rerun()
+
+            main_chk_key = f"chk_main_{p_emp_id_str}_{m_key}"
+            if main_chk_key not in st.session_state:
+                st.session_state[main_chk_key] = bool(draft_perms.get(m_key, True))
+
+            st.markdown('<div class="perm-sub-item-card">', unsafe_allow_html=True)
+            m_checked_now = st.checkbox(
+                f"تفعيل شاشة ({m_lbl})",
+                key=main_chk_key,
+            )
+            draft_perms[m_key] = bool(m_checked_now)
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            # عرض الصلاحيات الفرعية في كارتين في الصف بوضوح
+            if sub_list:
+                for row_s_i in range(0, len(sub_list), 2):
+                    pair_subs = sub_list[row_s_i : row_s_i + 2]
+                    sc_cols = st.columns(2)
+                    for col_s_i, (s_key, s_lbl, _) in enumerate(pair_subs):
+                        s_chk_key = f"chk_sub_{p_emp_id_str}_{s_key}"
+                        if s_chk_key not in st.session_state:
+                            st.session_state[s_chk_key] = bool(draft_perms.get(s_key, True))
+                        with sc_cols[col_s_i]:
+                            st.markdown('<div class="perm-sub-item-card">', unsafe_allow_html=True)
+                            s_val_now = st.checkbox(s_lbl, key=s_chk_key)
+                            draft_perms[s_key] = bool(s_val_now)
+                            st.markdown("</div>", unsafe_allow_html=True)
+
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            # كارت مستقل لوضع المتابعة فقط وزر حفظ الصلاحيات
+            mon_chk_key = f"chk_mon_{p_emp_id_str}_is_monitor_only"
+            if mon_chk_key not in st.session_state:
+                st.session_state[mon_chk_key] = bool(draft_perms.get("is_monitor_only", False))
+
+            st.markdown('<div class="perm-monitor-card">', unsafe_allow_html=True)
+            p_mon_val = st.checkbox(
+                "وضع المتابعة فقط (بدون موافقات)",
+                key=mon_chk_key,
+            )
+            draft_perms["is_monitor_only"] = bool(p_mon_val)
+            st.markdown("</div>", unsafe_allow_html=True)
+
+            _, mid_save_p_col, _ = st.columns([1.4, 2.2, 1.4])
+            with mid_save_p_col:
+                if st.button("💾 حفظ الصلاحيات", type="primary", key=f"save_perms_btn_{p_emp_id_str}", use_container_width=True):
                     final_perm_payload: Dict[str, Any] = dict(raw_p_dict)
-                    final_perm_payload.update(collected_perms)
+                    for grp in screen_tree:
+                        gk = grp["main_key"]
+                        final_perm_payload[gk] = bool(draft_perms.get(gk, False))
+                        for sk, _, _ in grp["subs"]:
+                            final_perm_payload[sk] = bool(draft_perms.get(sk, False))
                     final_perm_payload["manage_settings"] = bool(
-                        collected_perms.get("screen_admin") or eff.get("manage_settings", False)
+                        final_perm_payload.get("screen_admin") or eff.get("manage_settings", False)
                     )
-                    final_perm_payload["is_monitor_only"] = bool(p_mon)
+                    final_perm_payload["is_monitor_only"] = bool(draft_perms.get("is_monitor_only", False))
 
                     update_record("employees", p_emp["id"], {"permissions": final_perm_payload})
                     p_emp["permissions"] = final_perm_payload
@@ -5987,42 +6128,6 @@ def render_admin_and_staff(
                     )
                     st.success("✅ تم حفظ الصلاحيات بنجاح.")
                     st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown(
-            """
-            <style>
-                .cfg-sec-hdr-center {
-                    font-size: 17px !important;
-                    font-weight: 800 !important;
-                    color: #0f4c5c !important;
-                    text-align: center !important;
-                    width: 100% !important;
-                    display: block !important;
-                    margin: 14px 0 10px 0 !important;
-                }
-                .cfg-lbl-bold-center {
-                    font-size: 14px !important;
-                    font-weight: 800 !important;
-                    color: #0f172a !important;
-                    text-align: center !important;
-                    width: 100% !important;
-                    display: block !important;
-                    margin: 8px 0 4px 0 !important;
-                }
-                .cfg-form-box input,
-                .cfg-form-box textarea,
-                .cfg-form-box [data-baseweb="select"] > div,
-                .cfg-form-box [data-baseweb="select"] span,
-                .cfg-form-box [data-testid="stDateInput"] input {
-                    text-align: center !important;
-                    justify-content: center !important;
-                    font-weight: 700 !important;
-                }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
 
         st.divider()
         st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات</div>', unsafe_allow_html=True)
