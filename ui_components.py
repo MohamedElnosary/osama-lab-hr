@@ -2303,243 +2303,340 @@ def render_leaves_module(
         def_ann = float(org_settings.get("default_annual") or 15)
         def_cas = float(org_settings.get("default_casual") or 6)
 
-        st.markdown('<div class="lv-center-heading">تحديث / إضافة رصيد لموظف محدد أو للجميع</div>', unsafe_allow_html=True)
-
-        active_emp_bal_list = [e for e in employees if (e.get("status") or "active") == "active"]
-        single_emp_map = {
-            f"{e.get('name_ar')} (#{e.get('employee_no')})": e
-            for e in active_emp_bal_list
-            if e.get("id")
-        }
-
-        target_scope_mode = st.radio(
-            "نطاق التحديث",
-            ["موظف محدد", "كل الموظفين النشطين"],
-            horizontal=True,
-            key="bal_update_scope_radio",
+        st.markdown(
+            """
+            <style>
+                .bal-admin-bar {
+                    background: #f8fafc;
+                    border: 1.5px solid #cbd5e1;
+                    border-radius: 12px;
+                    padding: 12px 16px;
+                    margin: 6px 0 14px 0;
+                    text-align: center;
+                }
+                .bal-edit-card {
+                    background: #ffffff;
+                    border: 2px solid #0f4c5c;
+                    border-radius: 14px;
+                    padding: 16px 18px;
+                    margin: 10px 0 16px 0;
+                    box-shadow: 0 4px 14px rgba(15, 76, 92, 0.10);
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
         )
 
-        if target_scope_mode == "موظف محدد" and single_emp_map:
-            st.markdown('<div class="lv-narrow-form-wrap">', unsafe_allow_html=True)
-            st.markdown('<div class="lv-field-label-center">اختر الموظف</div>', unsafe_allow_html=True)
-            picked_bal_emp_lbl = st.selectbox(
-                "اختر الموظف",
-                list(single_emp_map.keys()),
-                key="single_emp_bal_picker",
-                label_visibility="collapsed",
+        # شريط التحديث الجماعي المبسط (يسحب مباشرة من إعدادات النظام ويحافظ على المستخدم)
+        st.markdown('<div class="bal-admin-bar">', unsafe_allow_html=True)
+        b_info_c, b_chk_c, b_btn_c = st.columns([2.6, 1.8, 1.6])
+        with b_info_c:
+            st.markdown(
+                f"<div style='text-align:center;font-weight:800;color:#0f4c5c;padding-top:6px;'>"
+                f"الافتراضي بإعدادات النظام: اعتيادي ({def_ann:g} يوم) | عارضة ({def_cas:g} يوم) — سنة {admin_yr}"
+                f"</div>",
+                unsafe_allow_html=True,
             )
-            picked_bal_emp = single_emp_map[picked_bal_emp_lbl]
-            ex_b_single = bal_by_emp.get(str(picked_bal_emp["id"])) or bal_by_emp.get(str(picked_bal_emp.get("team_user_id") or "")) or {}
-
-            cur_ann_ent = float(ex_b_single.get("annual") or 0.0)
-            cur_cas_ent = float(ex_b_single.get("casual") or 0.0)
-            cur_ann_used = float(ex_b_single.get("used_annual") or 0.0)
-            cur_cas_used = float(ex_b_single.get("used_casual") or 0.0)
-
-            st.caption(
-                f"الرصيد الحالي للموظف: اعتيادي مستحق `{cur_ann_ent:g}` (مستخدم `{cur_ann_used:g}` / متبقي `{cur_ann_ent - cur_ann_used:g}`) | "
-                f"عارضة مستحق `{cur_cas_ent:g}` (مستخدم `{cur_cas_used:g}` / متبقي `{cur_cas_ent - cur_cas_used:g}`)"
-            )
-
-            single_apply_mode = st.selectbox(
-                "طريقة ضبط الرصيد للموظف",
-                ["إضافة أيام على الرصيد الحالي", "تعيين الرصيد المستحق مباشرة", "احتساب نسبي حسب تاريخ التعيين"],
-                key="single_emp_bal_apply_mode",
-            )
-
-            prorated_ann_s, prorated_cas_s, prorated_note_s = calculate_prorated_leave_entitlement(
-                picked_bal_emp.get("hire_date"),
-                admin_year=admin_yr,
-                annual_base=def_ann,
-                casual_base=def_cas,
-                is_annual_reset=False,
-            )
-
-            sc1, sc2 = st.columns(2)
-            with sc1:
-                def_s_ann = prorated_ann_s if single_apply_mode == "احتساب نسبي حسب تاريخ التعيين" else (cur_ann_ent if single_apply_mode == "تعيين الرصيد المستحق مباشرة" else 0.0)
-                s_ann_val = st.number_input(
-                    "الاعتيادي (أيام)",
-                    min_value=0.0,
-                    max_value=90.0,
-                    value=float(def_s_ann),
-                    step=0.25,
-                    key=f"single_emp_ann_inp_{picked_bal_emp['id']}_{single_apply_mode}",
-                )
-            with sc2:
-                def_s_cas = prorated_cas_s if single_apply_mode == "احتساب نسبي حسب تاريخ التعيين" else (cur_cas_ent if single_apply_mode == "تعيين الرصيد المستحق مباشرة" else 0.0)
-                s_cas_val = st.number_input(
-                    "العارضة (أيام)",
-                    min_value=0.0,
-                    max_value=30.0,
-                    value=float(def_s_cas),
-                    step=0.25,
-                    key=f"single_emp_cas_inp_{picked_bal_emp['id']}_{single_apply_mode}",
-                )
-
-            reset_used_single = st.checkbox(
-                "تصفير الأيام المستخدمة لهذا الموظف فقط",
+        with b_chk_c:
+            is_new_year_reset = st.checkbox(
+                "تجديد بداية سنة جديدة (تصفير المستخدم للجميع)",
                 value=False,
-                key=f"reset_used_single_emp_{picked_bal_emp['id']}",
+                key="bulk_bal_new_year_reset_chk",
             )
-
-            if single_apply_mode == "احتساب نسبي حسب تاريخ التعيين":
-                st.caption(f"الاحتساب النسبي المقترح: {prorated_note_s}")
-
-            if st.button("💾 حفظ رصيد هذا الموظف فقط", type="primary", key="save_single_emp_bal_btn", use_container_width=True):
-                if single_apply_mode == "إضافة أيام على الرصيد الحالي":
-                    final_ann_s = round_half_up_2(cur_ann_ent + float(s_ann_val))
-                    final_cas_s = round_half_up_2(cur_cas_ent + float(s_cas_val))
-                else:
-                    final_ann_s = round_half_up_2(float(s_ann_val))
-                    final_cas_s = round_half_up_2(float(s_cas_val))
-
-                final_used_ann_s = 0.0 if reset_used_single else cur_ann_used
-                final_used_cas_s = 0.0 if reset_used_single else cur_cas_used
-
-                if ex_b_single and ex_b_single.get("id"):
-                    upsert_record(
+        with b_btn_c:
+            if can_manage_all_balances or perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
+                if st.button("⚡ تحديث أرصدة الإجازات", type="primary", use_container_width=True, key="bulk_sync_all_bals_btn"):
+                    for emp in employees:
+                        if (emp.get("status") or "active") != "active":
+                            continue
+                        ann_ent, cas_ent, _ = calculate_prorated_leave_entitlement(
+                            emp.get("hire_date"),
+                            admin_year=admin_yr,
+                            annual_base=def_ann,
+                            casual_base=def_cas,
+                            is_annual_reset=is_new_year_reset,
+                        )
+                        existing_b = bal_by_emp.get(str(emp["id"])) or bal_by_emp.get(str(emp.get("team_user_id") or ""))
+                        if existing_b and existing_b.get("id"):
+                            payload_b = {
+                                "id": existing_b["id"],
+                                "employee_id": emp["id"],
+                                "team_user_id": emp.get("team_user_id"),
+                                "admin_year": admin_yr,
+                                "annual": ann_ent,
+                                "casual": cas_ent,
+                                "used_annual": 0.0 if is_new_year_reset else float(existing_b.get("used_annual") or 0),
+                                "used_casual": 0.0 if is_new_year_reset else float(existing_b.get("used_casual") or 0),
+                            }
+                            upsert_record("leave_balances", payload_b, on_conflict="id")
+                        else:
+                            insert_record("leave_balances", {
+                                "employee_id": emp["id"],
+                                "team_user_id": emp.get("team_user_id"),
+                                "admin_year": admin_yr,
+                                "annual": ann_ent,
+                                "casual": cas_ent,
+                                "used_annual": 0.0,
+                                "used_casual": 0.0,
+                            })
+                    write_audit_log(
                         "leave_balances",
-                        {
-                            "id": ex_b_single["id"],
-                            "employee_id": picked_bal_emp["id"],
-                            "team_user_id": picked_bal_emp.get("team_user_id"),
-                            "admin_year": admin_yr,
-                            "annual": final_ann_s,
-                            "casual": final_cas_s,
-                            "used_annual": final_used_ann_s,
-                            "used_casual": final_used_cas_s,
-                        },
-                        on_conflict="id",
+                        "sync_leave_balances",
+                        "تحديث",
+                        f"تحديث أرصدة الإجازات للسنة {admin_yr} من إعدادات النظام (اعتيادي: {def_ann:g}، عارضة: {def_cas:g}، تصفير المستخدم: {is_new_year_reset})",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=user_id,
                     )
-                else:
-                    insert_record(
-                        "leave_balances",
-                        {
-                            "employee_id": picked_bal_emp["id"],
-                            "team_user_id": picked_bal_emp.get("team_user_id"),
-                            "admin_year": admin_yr,
-                            "annual": final_ann_s,
-                            "casual": final_cas_s,
-                            "used_annual": final_used_ann_s,
-                            "used_casual": final_used_cas_s,
-                        },
-                    )
-                write_audit_log(
-                    "leave_balances",
-                    "update_single_employee_leave_balance",
-                    "تعديل",
-                    f"تحديث رصيد الموظف {picked_bal_emp.get('name_ar')} ({single_apply_mode}) -> اعتيادي: {final_ann_s:g}، عارضة: {final_cas_s:g}",
-                    by_name=current_user.get("name_ar", ""),
-                    by_user_id=user_id,
+                    st.success("✅ تم تحديث أرصدة الإجازات من إعدادات النظام مع الحفاظ على رصيد المستخدم.")
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        # نافذة تعديل رصيد موظف محدد عند الضغط على زر (تعديل) بجانب اسمه
+        editing_emp_id = str(st.session_state.get("editing_single_bal_emp_id") or "").strip()
+        if editing_emp_id:
+            target_edit_emp = next((e for e in employees if str(e.get("id") or "") == editing_emp_id), None)
+            if target_edit_emp:
+                ex_b_s = bal_by_emp.get(str(target_edit_emp["id"])) or bal_by_emp.get(str(target_edit_emp.get("team_user_id") or "")) or {}
+                cur_ann_s = round_half_up_2(float(ex_b_s.get("annual") or 0.0))
+                cur_cas_s = round_half_up_2(float(ex_b_s.get("casual") or 0.0))
+                cur_u_ann_s = round_half_up_2(float(ex_b_s.get("used_annual") or 0.0))
+                cur_u_cas_s = round_half_up_2(float(ex_b_s.get("used_casual") or 0.0))
+
+                pro_ann_s, pro_cas_s, pro_note_s = calculate_prorated_leave_entitlement(
+                    target_edit_emp.get("hire_date"),
+                    admin_year=admin_yr,
+                    annual_base=def_ann,
+                    casual_base=def_cas,
+                    is_annual_reset=False,
                 )
-                st.success(f"✅ تم تحديث رصيد الموظف ({picked_bal_emp.get('name_ar')}) فقط دون المساس ببقية الموظفين.")
-                st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-            st.divider()
-        else:
-            c_r1, c_r2, c_r3, c_r4 = st.columns([2.2, 1.3, 1.3, 1.8])
-            with c_r1:
-                is_reset_mode = st.checkbox("تفعيل وضع (تصفير/تجديد بداية السنة للجميع بالتساوي)", value=False)
-            with c_r2:
-                new_ann_bal_val = st.number_input(
-                    "الاعتيادي للسنة الجديدة",
-                    min_value=0.0,
-                    max_value=90.0,
-                    value=float(def_ann),
-                    step=1.0,
-                    key="new_year_ann_balance_inp",
+
+                st.markdown('<div class="bal-edit-card">', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="lv-center-heading">✏️ تعديل رصيد الموظف: {target_edit_emp.get("name_ar")} (#{target_edit_emp.get("employee_no")})</div>',
+                    unsafe_allow_html=True,
                 )
-            with c_r3:
-                new_cas_bal_val = st.number_input(
-                    "العارضة للسنة الجديدة",
-                    min_value=0.0,
-                    max_value=30.0,
-                    value=float(def_cas),
-                    step=1.0,
-                    key="new_year_cas_balance_inp",
+                st.caption(
+                    f"تاريخ التعيين: `{str(target_edit_emp.get('hire_date') or '—')[:10]}` | "
+                    f"الاستحقاق النسبي المقترح حسب تاريخ التعيين: اعتيادي `{pro_ann_s:g}` يوم ، عارضة `{pro_cas_s:g}` يوم ({pro_note_s})"
                 )
-            with c_r4:
-                st.write("")
-                if can_manage_all_balances or perms.get("manage_settings") or perms.get("manage_payroll") or user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
-                    if st.button("⚡ تحديث أرصدة الإجازات", type="primary"):
-                        for emp in employees:
-                            if (emp.get("status") or "active") != "active":
-                                continue
-                            eff_ann_base = float(new_ann_bal_val) if is_reset_mode else def_ann
-                            eff_cas_base = float(new_cas_bal_val) if is_reset_mode else def_cas
-                            ann_ent, cas_ent, _ = calculate_prorated_leave_entitlement(
-                                emp.get("hire_date"),
-                                admin_year=admin_yr,
-                                annual_base=eff_ann_base,
-                                casual_base=eff_cas_base,
-                                is_annual_reset=is_reset_mode,
+
+                with st.form(f"edit_single_emp_bal_form_{editing_emp_id}"):
+                    ec1, ec2, ec3, ec4 = st.columns(4)
+                    with ec1:
+                        st.markdown('<div class="lv-field-label-center">الاعتيادي / السنوي المستحق</div>', unsafe_allow_html=True)
+                        inp_ann_s = st.number_input(
+                            "الاعتيادي / السنوي المستحق",
+                            min_value=0.0,
+                            max_value=90.0,
+                            value=float(cur_ann_s),
+                            step=0.25,
+                            label_visibility="collapsed",
+                        )
+                    with ec2:
+                        st.markdown('<div class="lv-field-label-center">المستخدم من الاعتيادي</div>', unsafe_allow_html=True)
+                        inp_u_ann_s = st.number_input(
+                            "المستخدم من الاعتيادي",
+                            min_value=0.0,
+                            max_value=90.0,
+                            value=float(cur_u_ann_s),
+                            step=0.25,
+                            label_visibility="collapsed",
+                        )
+                    with ec3:
+                        st.markdown('<div class="lv-field-label-center">العارضة المستحق</div>', unsafe_allow_html=True)
+                        inp_cas_s = st.number_input(
+                            "العارضة المستحق",
+                            min_value=0.0,
+                            max_value=30.0,
+                            value=float(cur_cas_s),
+                            step=0.25,
+                            label_visibility="collapsed",
+                        )
+                    with ec4:
+                        st.markdown('<div class="lv-field-label-center">المستخدم من العارضة</div>', unsafe_allow_html=True)
+                        inp_u_cas_s = st.number_input(
+                            "المستخدم من العارضة",
+                            min_value=0.0,
+                            max_value=30.0,
+                            value=float(cur_u_cas_s),
+                            step=0.25,
+                            label_visibility="collapsed",
+                        )
+
+                    btn_c1, btn_c2, btn_c3 = st.columns([1.4, 1.4, 1.0])
+                    with btn_c1:
+                        save_one_btn = st.form_submit_button("💾 حفظ رصيد الموظف", type="primary", use_container_width=True)
+                    with btn_c2:
+                        apply_pro_btn = st.form_submit_button("📐 تطبيق النسبي حسب التعيين", use_container_width=True)
+                    with btn_c3:
+                        cancel_one_btn = st.form_submit_button("✖️ إلغاء", use_container_width=True)
+
+                    if cancel_one_btn:
+                        st.session_state.pop("editing_single_bal_emp_id", None)
+                        st.rerun()
+
+                    if apply_pro_btn:
+                        final_a = round_half_up_2(pro_ann_s)
+                        final_c = round_half_up_2(pro_cas_s)
+                        final_ua = round_half_up_2(float(inp_u_ann_s))
+                        final_uc = round_half_up_2(float(inp_u_cas_s))
+                        if ex_b_s and ex_b_s.get("id"):
+                            upsert_record(
+                                "leave_balances",
+                                {
+                                    "id": ex_b_s["id"],
+                                    "employee_id": target_edit_emp["id"],
+                                    "team_user_id": target_edit_emp.get("team_user_id"),
+                                    "admin_year": admin_yr,
+                                    "annual": final_a,
+                                    "casual": final_c,
+                                    "used_annual": final_ua,
+                                    "used_casual": final_uc,
+                                },
+                                on_conflict="id",
                             )
-                            existing_b = bal_by_emp.get(str(emp["id"])) or bal_by_emp.get(str(emp.get("team_user_id") or ""))
-                            if existing_b and existing_b.get("id"):
-                                payload_b = {
-                                    "id": existing_b["id"],
-                                    "employee_id": emp["id"],
-                                    "team_user_id": emp.get("team_user_id"),
+                        else:
+                            insert_record(
+                                "leave_balances",
+                                {
+                                    "employee_id": target_edit_emp["id"],
+                                    "team_user_id": target_edit_emp.get("team_user_id"),
                                     "admin_year": admin_yr,
-                                    "annual": ann_ent,
-                                    "casual": cas_ent,
-                                    "used_annual": 0.0 if is_reset_mode else float(existing_b.get("used_annual") or 0),
-                                    "used_casual": 0.0 if is_reset_mode else float(existing_b.get("used_casual") or 0),
-                                }
-                                upsert_record("leave_balances", payload_b, on_conflict="id")
-                            else:
-                                insert_record("leave_balances", {
-                                    "employee_id": emp["id"],
-                                    "team_user_id": emp.get("team_user_id"),
-                                    "admin_year": admin_yr,
-                                    "annual": ann_ent,
-                                    "casual": cas_ent,
-                                    "used_annual": 0.0,
-                                    "used_casual": 0.0,
-                                })
+                                    "annual": final_a,
+                                    "casual": final_c,
+                                    "used_annual": final_ua,
+                                    "used_casual": final_uc,
+                                },
+                            )
                         write_audit_log(
                             "leave_balances",
-                            "sync_leave_balances",
-                            "تحديث",
-                            f"تحديث أرصدة الإجازات للسنة {admin_yr} (اعتيادي: {new_ann_bal_val:g}، عارضة: {new_cas_bal_val:g}، تصفير: {is_reset_mode})",
+                            "prorate_single_employee_balance",
+                            "تعديل",
+                            f"تطبيق الاستحقاق النسبي للموظف {target_edit_emp.get('name_ar')} -> اعتيادي: {final_a:g}، عارضة: {final_c:g}",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
-                        st.success("✅ تم تحديث وتصفير أرصدة الإجازات (الاعتيادي والعارضة) بنجاح.")
+                        st.session_state.pop("editing_single_bal_emp_id", None)
+                        st.success(f"✅ تم ضبط الرصيد النسبي للموظف ({target_edit_emp.get('name_ar')}).")
                         st.rerun()
 
-        bal_cols_rtl = [
+                    if save_one_btn:
+                        final_a = round_half_up_2(float(inp_ann_s))
+                        final_c = round_half_up_2(float(inp_cas_s))
+                        final_ua = round_half_up_2(float(inp_u_ann_s))
+                        final_uc = round_half_up_2(float(inp_u_cas_s))
+                        if ex_b_s and ex_b_s.get("id"):
+                            upsert_record(
+                                "leave_balances",
+                                {
+                                    "id": ex_b_s["id"],
+                                    "employee_id": target_edit_emp["id"],
+                                    "team_user_id": target_edit_emp.get("team_user_id"),
+                                    "admin_year": admin_yr,
+                                    "annual": final_a,
+                                    "casual": final_c,
+                                    "used_annual": final_ua,
+                                    "used_casual": final_uc,
+                                },
+                                on_conflict="id",
+                            )
+                        else:
+                            insert_record(
+                                "leave_balances",
+                                {
+                                    "employee_id": target_edit_emp["id"],
+                                    "team_user_id": target_edit_emp.get("team_user_id"),
+                                    "admin_year": admin_yr,
+                                    "annual": final_a,
+                                    "casual": final_c,
+                                    "used_annual": final_ua,
+                                    "used_casual": final_uc,
+                                },
+                            )
+                        write_audit_log(
+                            "leave_balances",
+                            "update_single_employee_balance",
+                            "تعديل",
+                            f"تعديل رصيد الموظف {target_edit_emp.get('name_ar')} -> اعتيادي: {final_a:g} (مستخدم {final_ua:g})، عارضة: {final_c:g} (مستخدم {final_uc:g})",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.session_state.pop("editing_single_bal_emp_id", None)
+                        st.success(f"✅ تم حفظ رصيد الموظف ({target_edit_emp.get('name_ar')}) بنجاح.")
+                        st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+
+        # جدول أرصدة الموظفين مع زر (✏️ تعديل) بجانب كل موظف
+        st.markdown(
+            """
+            <style>
+                .bal-grid-hdr {
+                    background: #dbeafe;
+                    color: #0f172a;
+                    font-weight: 800;
+                    font-size: 13.5px;
+                    padding: 9px 4px;
+                    border: 1px solid #cbd5e1;
+                    border-radius: 6px;
+                    text-align: center;
+                }
+                .bal-grid-cell {
+                    background: #ffffff;
+                    color: #0f172a;
+                    font-weight: 700;
+                    font-size: 13.5px;
+                    padding: 8px 4px;
+                    border-bottom: 1px solid #e2e8f0;
+                    text-align: center;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        hdr_cols = st.columns([2.2, 0.9, 1.2, 1.1, 0.9, 0.9, 1.0, 1.0, 1.0, 1.1])
+        hdr_titles = [
             "الاسم",
-            "الرقم الوظيفي",
-            "تاريخ التعيين",
-            "اعتيادي/سنوي مستحق",
+            "الرقم",
+            "التعيين",
+            "اعتيادي مستحق",
             "مستخدم",
             "متبقي",
             "عارضة مستحق",
             "مستخدم عارضة",
             "متبقي عارضة",
+            "تعديل",
         ]
-        bal_rows = []
-        for emp in employees:
+        for hc, htitle in zip(hdr_cols, hdr_titles):
+            hc.markdown(f"<div class='bal-grid-hdr'>{htitle}</div>", unsafe_allow_html=True)
+
+        for idx_emp_b, emp in enumerate(employees):
             b = bal_by_emp.get(str(emp.get("id"))) or bal_by_emp.get(str(emp.get("team_user_id") or "")) or {}
             ann_t = round_half_up_2(float(b.get("annual") or 0))
             ann_u = round_half_up_2(float(b.get("used_annual") or 0))
             cas_t = round_half_up_2(float(b.get("casual") or 0))
             cas_u = round_half_up_2(float(b.get("used_casual") or 0))
             h_d = parse_date_safe(emp.get("hire_date"))
-            bal_rows.append({
-                "الاسم": emp.get("name_ar"),
-                "الرقم الوظيفي": emp.get("employee_no"),
-                "تاريخ التعيين": h_d.strftime("%d/%m/%Y") if h_d else str(emp.get("hire_date") or "")[:10],
-                "اعتيادي/سنوي مستحق": f"{ann_t:g}",
-                "مستخدم": f"{ann_u:g}",
-                "متبقي": f"{round_half_up_2(ann_t - ann_u):g}",
-                "عارضة مستحق": f"{cas_t:g}",
-                "مستخدم عارضة": f"{cas_u:g}",
-                "متبقي عارضة": f"{round_half_up_2(cas_t - cas_u):g}",
-            })
-        _render_centered_html_table(bal_rows, bal_cols_rtl)
+            h_disp = h_d.strftime("%d/%m/%Y") if h_d else str(emp.get("hire_date") or "—")[:10]
+
+            r_cols = st.columns([2.2, 0.9, 1.2, 1.1, 0.9, 0.9, 1.0, 1.0, 1.0, 1.1])
+            vals_row = [
+                str(emp.get("name_ar") or "—"),
+                str(emp.get("employee_no") or "—"),
+                h_disp,
+                f"{ann_t:g}",
+                f"{ann_u:g}",
+                f"{round_half_up_2(ann_t - ann_u):g}",
+                f"{cas_t:g}",
+                f"{cas_u:g}",
+                f"{round_half_up_2(cas_t - cas_u):g}",
+            ]
+            for rc, v_txt in zip(r_cols[:-1], vals_row):
+                rc.markdown(f"<div class='bal-grid-cell'>{v_txt}</div>", unsafe_allow_html=True)
+            with r_cols[-1]:
+                if emp.get("id") and st.button("✏️ تعديل", key=f"edit_bal_row_btn_{emp['id']}_{idx_emp_b}", use_container_width=True):
+                    st.session_state["editing_single_bal_emp_id"] = str(emp["id"])
+                    st.rerun()
 
 # =====================================================================
 # 4. الجزاءات والمكافآت والسلف
