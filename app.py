@@ -48,6 +48,48 @@ st.markdown(
             background-color: #f4f7f9 !important;
         }
 
+        input, textarea, select,
+        [data-testid="stTextInput"] input,
+        [data-testid="stNumberInput"] input,
+        [data-testid="stDateInput"] input,
+        [data-testid="stTimeInput"] input,
+        [data-testid="stTextArea"] textarea {
+            text-align: center !important;
+            font-weight: 800 !important;
+            font-size: 14.5px !important;
+            color: #0f172a !important;
+            -webkit-text-fill-color: #0f172a !important;
+        }
+        input:disabled, textarea:disabled,
+        [data-testid="stTextInput"] input:disabled,
+        [data-testid="stNumberInput"] input:disabled,
+        [data-testid="stDateInput"] input:disabled,
+        [data-testid="stTimeInput"] input:disabled {
+            text-align: center !important;
+            font-weight: 800 !important;
+            font-size: 14.5px !important;
+            color: #0f4c5c !important;
+            -webkit-text-fill-color: #0f4c5c !important;
+            opacity: 1 !important;
+        }
+        input::placeholder, textarea::placeholder {
+            text-align: center !important;
+            font-weight: 700 !important;
+            color: #64748b !important;
+            -webkit-text-fill-color: #64748b !important;
+            opacity: 1 !important;
+        }
+        [data-baseweb="select"] > div,
+        [data-baseweb="select"] [class*='valueContainer'],
+        [data-baseweb="select"] [class*='singleValue'],
+        [data-baseweb="select"] span {
+            text-align: center !important;
+            justify-content: center !important;
+            font-weight: 800 !important;
+            color: #0f172a !important;
+        }
+
+
         .main .block-container {
             padding-top: 0.9rem !important;
             padding-bottom: 2.5rem !important;
