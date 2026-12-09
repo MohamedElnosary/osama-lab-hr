@@ -5480,7 +5480,7 @@ def render_admin_and_staff(
 
             locked_username_disp = str(target_e.get("username") or "").strip()
             if not locked_username_disp and str(target_e.get("employee_no") or "").strip().lstrip("0") == "1":
-                locked_username_disp = "m.elnossary"
+                locked_username_disp = "m.elnosary"
             if not locked_username_disp:
                 locked_username_disp = "—"
 
