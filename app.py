@@ -653,12 +653,12 @@ def main() -> None:
         import re as _re_login
         logo_uri = get_lab_logo_data_uri(org_settings)
         brand_hero_img = (
-            f'<img src="{logo_uri}" alt="{org_title}" style="max-width:140px;max-height:105px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
+            f'<img src="{logo_uri}" alt="معامل ا.د أسامة عبد المتعال منصور" style="width:148px;height:118px;object-fit:contain;background:#ffffff;border-radius:16px;padding:10px 14px;box-shadow:0 10px 24px rgba(0,0,0,0.22);" />'
             if logo_uri
-            else '<div style="font-size:48px;">🔬</div>'
+            else '<div style="font-size:52px;">🔬</div>'
         )
+        right_brand_heading = "معامل ا.د أسامة عبد المتعال منصور"
 
-        # Load remembered username if "تذكرني" was checked previously
         rem_file = "/tmp/osama_lab_remembered_user.txt"
         saved_rem_user = str(st.session_state.get("remembered_login_user") or "").strip()
         if not saved_rem_user and os.path.exists(rem_file):
@@ -674,17 +674,40 @@ def main() -> None:
                 .stApp {
                     background: linear-gradient(135deg, #e8f1f8 0%, #f4f8fb 55%, #e3eef6 100%) !important;
                 }
+                .main .block-container {
+                    padding-top: 2.2rem !important;
+                    padding-bottom: 2rem !important;
+                    max-width: 980px !important;
+                }
+                /* توحيد ارتفاع وتنسيق البطاقتين اليمنى واليسرى داخل الحاوية */
+                [data-testid="stVerticalBlockBorderWrapper"]:has(.login-right-brand-panel) {
+                    background: #ffffff !important;
+                    border-radius: 18px !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    box-shadow: 0 12px 32px rgba(11, 61, 92, 0.10) !important;
+                    padding: 18px !important;
+                }
+                [data-testid="stHorizontalBlock"]:has(.login-right-brand-panel) {
+                    align-items: stretch !important;
+                    gap: 18px !important;
+                }
+                [data-testid="stHorizontalBlock"]:has(.login-right-brand-panel) > div[data-testid="stColumn"] {
+                    display: flex !important;
+                    flex-direction: column !important;
+                    justify-content: stretch !important;
+                }
                 .login-right-brand-panel {
                     background: linear-gradient(155deg, #0b3d5c 0%, #0f4c5c 52%, #136f82 100%) !important;
-                    padding: 36px 28px !important;
-                    min-height: 450px !important;
+                    padding: 36px 24px !important;
+                    height: 100% !important;
+                    min-height: 445px !important;
                     display: flex !important;
                     flex-direction: column !important;
                     align-items: center !important;
                     justify-content: center !important;
                     text-align: center !important;
                     color: #ffffff !important;
-                    gap: 14px !important;
+                    gap: 16px !important;
                     border-radius: 14px !important;
                 }
                 .login-right-brand-panel div,
@@ -694,20 +717,28 @@ def main() -> None:
                     color: #ffffff !important;
                 }
                 .login-brand-title-big {
-                    font-size: 22px !important;
+                    font-size: 21px !important;
                     font-weight: 800 !important;
-                    line-height: 1.45 !important;
-                    margin-top: 6px !important;
+                    line-height: 1.5 !important;
+                    margin-top: 4px !important;
                 }
-                .login-brand-sub-txt {
-                    font-size: 14px !important;
-                    font-weight: 600 !important;
+                .login-brand-sub-line {
+                    font-size: 13.5px !important;
+                    font-weight: 700 !important;
                     color: #bae6fd !important;
                     line-height: 1.6 !important;
                 }
+                /* إلغاء الإطار الزائد حول الفورم الأيسر وتوحيد المسافات */
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stForm"] {
+                    border: none !important;
+                    padding: 0 !important;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                }
                 .login-left-panel-box {
-                    padding: 18px 24px !important;
-                    max-width: 440px !important;
+                    padding: 14px 16px 6px 16px !important;
+                    max-width: 340px !important;
+                    width: 100% !important;
                     margin: 0 auto !important;
                 }
                 .login-top-badge-icon {
@@ -715,91 +746,113 @@ def main() -> None:
                     justify-content: center !important;
                     align-items: center !important;
                     gap: 8px !important;
-                    font-size: 32px !important;
-                    margin: 0 auto 6px auto !important;
+                    font-size: 28px !important;
+                    margin: 0 auto 4px auto !important;
                 }
                 .login-form-heading {
-                    font-size: 24px !important;
+                    font-size: 22px !important;
                     font-weight: 800 !important;
                     color: #0b3d5c !important;
                     text-align: center !important;
                     width: 100% !important;
                     display: block !important;
-                    margin-bottom: 4px !important;
+                    margin-bottom: 2px !important;
                 }
                 .login-form-sub {
-                    font-size: 13.5px !important;
+                    font-size: 13px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     text-align: center !important;
                     width: 100% !important;
                     display: block !important;
-                    margin-bottom: 18px !important;
+                    margin-bottom: 14px !important;
                 }
-                .login-field-lbl-right {
-                    font-size: 14.5px !important;
+                .login-field-lbl-center {
+                    font-size: 14px !important;
                     font-weight: 800 !important;
                     color: #0f172a !important;
-                    text-align: right !important;
+                    text-align: center !important;
                     width: 100% !important;
+                    max-width: 275px !important;
+                    margin: 8px auto 5px auto !important;
                     display: block !important;
-                    margin: 10px 0 5px 0 !important;
                 }
-                .login-input-visual-wrap {
-                    position: relative !important;
-                    width: 100% !important;
+                /* تصغير عرض حقلي اسم المستخدم وكلمة السر وزيادة الارتفاع وإخفاء كلمة visibility */
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] {
+                    max-width: 275px !important;
+                    width: 275px !important;
+                    margin: 0 auto 6px auto !important;
                 }
-                .login-input-visual-wrap .stTextInput input {
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] > div,
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] [data-baseweb="input"],
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-baseweb="base-input"] {
+                    min-height: 44px !important;
+                    height: 44px !important;
+                    border-radius: 11px !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    background-color: #f8fafc !important;
+                    overflow: hidden !important;
+                }
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] input {
                     text-align: center !important;
                     font-weight: 800 !important;
                     font-size: 15px !important;
-                    border-radius: 10px !important;
-                    border: 1.5px solid #cbd5e1 !important;
-                    padding-right: 36px !important;
-                    padding-left: 38px !important;
                     min-height: 42px !important;
+                    height: 42px !important;
+                    padding: 0 14px !important;
+                    background-color: transparent !important;
                 }
-                .login-field-leading-ico {
-                    position: absolute !important;
-                    right: 11px !important;
-                    top: 50% !important;
-                    transform: translateY(-50%) !important;
-                    font-size: 15px !important;
-                    color: #64748b !important;
-                    pointer-events: none !important;
-                    z-index: 5 !important;
+                /* إخفاء نص وأيقونة visibility المقصوصة نهائياً لمنع تشوه الحقل */
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] button,
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] [data-testid="stIconMaterial"],
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] svg {
+                    display: none !important;
+                    width: 0 !important;
+                    height: 0 !important;
+                    opacity: 0 !important;
+                    overflow: hidden !important;
                 }
-                .login-field-trailing-ico {
-                    position: absolute !important;
-                    left: 11px !important;
-                    top: 50% !important;
-                    transform: translateY(-50%) !important;
-                    font-size: 15px !important;
-                    color: #0e7490 !important;
-                    pointer-events: none !important;
-                    z-index: 5 !important;
+                /* توسيط خانة تذكرني وتنسيقها */
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] {
+                    max-width: 275px !important;
+                    margin: 6px auto 4px auto !important;
+                    display: flex !important;
+                    justify-content: center !important;
                 }
-                [data-testid="stForm"] [data-testid="stCheckbox"] label p {
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] label {
+                    justify-content: center !important;
+                    gap: 8px !important;
+                }
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] label p {
                     font-weight: 800 !important;
-                    font-size: 14px !important;
+                    font-size: 13.5px !important;
                     color: #0f172a !important;
                 }
+                /* تصغير عرض زر تسجيل الدخول وجعله متناسقاً في المنتصف */
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stFormSubmitButton"] {
+                    max-width: 195px !important;
+                    width: 195px !important;
+                    margin: 8px auto 0 auto !important;
+                }
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stFormSubmitButton"] button,
                 [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
                 [data-testid="stForm"] button[kind="primaryFormSubmit"] {
                     background: linear-gradient(90deg, #0b3d5c 0%, #0e7490 100%) !important;
                     border: none !important;
                     border-radius: 11px !important;
-                    min-height: 44px !important;
-                    font-size: 16px !important;
+                    min-height: 42px !important;
+                    height: 42px !important;
+                    font-size: 15px !important;
                     font-weight: 800 !important;
                     color: #ffffff !important;
+                    box-shadow: 0 4px 12px rgba(11, 61, 92, 0.22) !important;
                 }
                 .login-security-footer {
                     margin-top: 14px !important;
                     padding-top: 10px !important;
                     border-top: 1px solid #e2e8f0 !important;
                     text-align: center !important;
-                    font-size: 12.5px !important;
+                    font-size: 12px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     width: 100% !important;
@@ -815,25 +868,23 @@ def main() -> None:
         )
 
         def _clean_username_input(raw_val: str) -> str:
-            # Remove all whitespace/spaces and lowercase
             s_no_space = _re_login.sub(r"\s+", "", str(raw_val or "")).lower().strip()
             return s_no_space
 
         def _collapse_extra_chars(s_val: str) -> str:
-            # Collapse accidental consecutive duplicate characters (e.g. mm.elnosary -> m.elnosary)
-            return _re_login.sub(r"(.)\1+", r"\1", s_val)
+            return _re_login.sub(r"(.)+", r"", s_val)
 
-        _, center_wrap_col, _ = st.columns([0.5, 9.0, 0.5])
+        _, center_wrap_col, _ = st.columns([0.4, 9.2, 0.4])
         with center_wrap_col:
             with st.container(border=True):
-                col_right_info, col_left_login = st.columns([1.05, 1.15])
+                col_right_info, col_left_login = st.columns([1.0, 1.0])
                 with col_right_info:
                     st.markdown(
                         f"""
                         <div class="login-right-brand-panel">
                             {brand_hero_img}
-                            <div class="login-brand-title-big">{org_title}</div>
-                            <div class="login-brand-sub-txt">نظام إدارة الموارد البشرية والعمليات الطبية<br/>بوابة دخول آمنة ومخصصة لفريق العمل</div>
+                            <div class="login-brand-title-big">{right_brand_heading}</div>
+                            <div class="login-brand-sub-line">نظام إدارة الموارد البشرية والعمليات الطبية<br/>بوابة دخول آمنة ومخصصة لفريق العمل</div>
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -844,35 +895,27 @@ def main() -> None:
                     st.markdown('<div class="login-form-heading">تسجيل الدخول</div>', unsafe_allow_html=True)
                     st.markdown('<div class="login-form-sub">أهلاً بك مجدداً! يرجى إدخال بيانات حسابك</div>', unsafe_allow_html=True)
                     with st.form("login_form"):
-                        st.markdown('<div class="login-field-lbl-right">اسم المستخدم</div>', unsafe_allow_html=True)
-                        st.markdown(
-                            '<div class="login-input-visual-wrap"><span class="login-field-leading-ico">👤</span>',
-                            unsafe_allow_html=True,
-                        )
+                        st.markdown('<div class="login-field-lbl-center">👤 اسم المستخدم</div>', unsafe_allow_html=True)
                         user_inp = st.text_input(
                             "اسم المستخدم",
                             value=saved_rem_user,
                             placeholder="أدخل اسم المستخدم",
                             label_visibility="collapsed",
                         )
-                        st.markdown('</div>', unsafe_allow_html=True)
 
-                        st.markdown('<div class="login-field-lbl-right">كلمة السر</div>', unsafe_allow_html=True)
-                        st.markdown(
-                            '<div class="login-input-visual-wrap"><span class="login-field-leading-ico">🔒</span><span class="login-field-trailing-ico">👁️</span>',
-                            unsafe_allow_html=True,
-                        )
+                        st.markdown('<div class="login-field-lbl-center">🔒 كلمة السر</div>', unsafe_allow_html=True)
                         pin_inp = st.text_input(
                             "كلمة السر",
                             type="password",
                             placeholder="أدخل كلمة السر",
                             label_visibility="collapsed",
                         )
-                        st.markdown('</div>', unsafe_allow_html=True)
 
                         rem_chk = st.checkbox("تذكرني", value=bool(saved_rem_user), key="login_remember_me_chk")
-                        st.write("")
-                        if st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True):
+
+                        submitted_login = st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True)
+
+                        if submitted_login:
                             entered_u = _clean_username_input(user_inp)
                             entered_u_collapsed = _collapse_extra_chars(entered_u)
                             entered_p = str(pin_inp or "").strip()
