@@ -704,6 +704,12 @@ def main() -> None:
                     font-size: 15px !important;
                     border-radius: 10px !important;
                 }
+                [data-testid="stForm"] [data-testid="stIconMaterial"],
+                [data-testid="stForm"] button[aria-label*="password"],
+                [data-testid="stForm"] button[title*="password"] {
+                    font-family: 'Material Symbols Rounded', 'Material Icons', sans-serif !important;
+                    direction: ltr !important;
+                }
                 [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
                 [data-testid="stForm"] button[kind="primaryFormSubmit"] {
                     background: linear-gradient(90deg, #0b3d5c 0%, #0e7490 100%) !important;
@@ -755,13 +761,18 @@ def main() -> None:
                         if st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True):
                             entered_u = str(user_inp or "").strip().lower()
                             entered_p = str(pin_inp or "").strip()
-                            active_emps = [e for e in employees if (e.get("status") or "active") == "active"]
+                            active_emps = [e for e in employees if (e.get("status") or "active") != "inactive"] or list(employees)
                             matched_user = None
                             for emp_cand in active_emps:
                                 raw_u = str(emp_cand.get("username") or "").strip().lower()
-                                if not raw_u and str(emp_cand.get("employee_no") or "").strip() == "1":
+                                eno_clean = str(emp_cand.get("employee_no") or "").strip().lstrip("0")
+                                is_gm_acc = (eno_clean == "1") or (str(emp_cand.get("role") or "").strip().lower() == "general_manager")
+                                if not raw_u and is_gm_acc:
                                     raw_u = "m.elnossary"
-                                if entered_u and raw_u == entered_u:
+                                valid_aliases = {raw_u} if raw_u else set()
+                                if is_gm_acc:
+                                    valid_aliases.update({"m.elnossary", "m.elnosary"})
+                                if entered_u and entered_u in valid_aliases:
                                     matched_user = emp_cand
                                     break
 
