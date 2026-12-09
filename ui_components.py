@@ -2329,14 +2329,7 @@ def render_leaves_module(
 
         # شريط التحديث الجماعي المبسط (يسحب مباشرة من إعدادات النظام ويحافظ على المستخدم)
         st.markdown('<div class="bal-admin-bar">', unsafe_allow_html=True)
-        b_info_c, b_chk_c, b_btn_c = st.columns([2.6, 1.8, 1.6])
-        with b_info_c:
-            st.markdown(
-                f"<div style='text-align:center;font-weight:800;color:#0f4c5c;padding-top:6px;'>"
-                f"الافتراضي بإعدادات النظام: اعتيادي ({def_ann:g} يوم) | عارضة ({def_cas:g} يوم) — سنة {admin_yr}"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
+        b_chk_c, b_btn_c = st.columns([2.4, 1.8])
         with b_chk_c:
             is_new_year_reset = st.checkbox(
                 "تجديد بداية سنة جديدة (تصفير المستخدم للجميع)",
