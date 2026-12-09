@@ -6635,24 +6635,27 @@ def render_admin_and_staff(
                         is_ded = False
                         b_field_db = None
 
-                    insert_record("leave_types", {
-                        "code": auto_code,
-                        "name_ar": clean_lt_name,
-                        "deducts": bool(is_ded),
-                        "balance_field": b_field_db,
-                        "requires_attachment": bool(new_lt_att),
-                        "active": True,
-                    })
-                    write_audit_log(
-                        "leave_types",
-                        "create_leave_type",
-                        "إضافة",
-                        f"إضافة نوع إجازة: {clean_lt_name} ({deduct_mode_labels.get(new_lt_bal_field, '')})",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
-                    st.success(f"✅ تمت إضافة ({clean_lt_name}) وتفعيلها في شاشة الإجازات.")
-                    st.rerun()
+                    try:
+                        insert_record("leave_types", {
+                            "code": auto_code,
+                            "name_ar": clean_lt_name,
+                            "deducts": bool(is_ded),
+                            "balance_field": b_field_db,
+                            "requires_attachment": bool(new_lt_att),
+                            "active": True,
+                        })
+                        write_audit_log(
+                            "leave_types",
+                            "create_leave_type",
+                            "إضافة",
+                            f"إضافة نوع إجازة: {clean_lt_name} ({deduct_mode_labels.get(new_lt_bal_field, '')})",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.success(f"✅ تمت إضافة ({clean_lt_name}) وتفعيلها في شاشة الإجازات.")
+                        st.rerun()
+                    except Exception as exc_lt:
+                        st.error(f"❌ تعذر إضافة نوع الإجازة في قاعدة البيانات: {exc_lt}")
 
         # عرض أنواع الإجازات المضافة مع إمكانية التعديل عليها
         all_lt_list: List[Dict[str, Any]] = list(leave_types or [])
