@@ -1717,3 +1717,74 @@ def render_kpis_module(
             save_btn_key="save_kpi_rate_gm_btn",
             on_save_callback=_save_gm_eval,
         )
+
+
+import base64 as _b64_logo
+import os as _os_logo
+
+_DEFAULT_LOGO_FILE = _os_logo.path.join(_os_logo.path.dirname(_os_logo.path.abspath(__file__)), "lab_logo.png")
+_CUSTOM_LOGO_PERSIST_FILE = "/tmp/osama_lab_custom_logo.png"
+
+
+def get_lab_logo_bytes(org_settings: Optional[Dict[str, Any]] = None) -> bytes:
+    """إرجاع بايتات لوجو المعمل المخصّص إن وُجد، وإلا اللوجو الافتراضي المرفق مع النظام."""
+    live_b64 = st.session_state.get("live_lab_logo_b64")
+    if isinstance(live_b64, str) and live_b64.strip():
+        try:
+            return _b64_logo.b64decode(live_b64.strip())
+        except Exception:
+            pass
+
+    eff_org = get_effective_org_state(org_settings or {})
+    cfg_b64 = eff_org.get("lab_logo_b64")
+    if isinstance(cfg_b64, str) and cfg_b64.strip():
+        try:
+            return _b64_logo.b64decode(cfg_b64.strip())
+        except Exception:
+            pass
+
+    if _os_logo.path.exists(_CUSTOM_LOGO_PERSIST_FILE):
+        try:
+            with open(_CUSTOM_LOGO_PERSIST_FILE, "rb") as f_c:
+                b_c = f_c.read()
+                if b_c:
+                    return b_c
+        except Exception:
+            pass
+
+    if _os_logo.path.exists(_DEFAULT_LOGO_FILE):
+        with open(_DEFAULT_LOGO_FILE, "rb") as f_d:
+            return f_d.read()
+
+    return b""
+
+
+def get_lab_logo_data_uri(org_settings: Optional[Dict[str, Any]] = None) -> str:
+    """إرجاع Data URI للوجو المعمل للاستخدام داخل عناصر HTML/CSS."""
+    raw_b = get_lab_logo_bytes(org_settings)
+    if not raw_b:
+        return ""
+    mime = "image/png"
+    if raw_b[:3] == b"\xff\xd8\xff":
+        mime = "image/jpeg"
+    elif raw_b[:4] == b"RIFF" and raw_b[8:12] == b"WEBP":
+        mime = "image/webp"
+    encoded = _b64_logo.b64encode(raw_b).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
+def save_lab_logo_bytes(img_bytes: bytes) -> None:
+    """حفظ اللوجو الجديد وتحديث الكاش والملف المؤقت وقاعدة البيانات إن أمكن."""
+    if not img_bytes:
+        return
+    b64_str = _b64_logo.b64encode(img_bytes).decode("ascii")
+    st.session_state["live_lab_logo_b64"] = b64_str
+    try:
+        with open(_CUSTOM_LOGO_PERSIST_FILE, "wb") as f_w:
+            f_w.write(img_bytes)
+    except Exception:
+        pass
+    try:
+        save_org_settings_patch({"lab_logo_b64": b64_str})
+    except Exception:
+        pass
