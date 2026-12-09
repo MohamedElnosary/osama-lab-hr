@@ -227,6 +227,22 @@ def validate_leave_request(
             if (existing_regular_by_cycle.get(ck, 0.0) + added_cnt) > 2.0:
                 return False, "أنت مسموح لك يومين بس في الشهر."
 
+    today_d = date.today()
+    t_code_chk = str(leave_type.get("code") or "").strip().lower()
+    t_name_chk = str(leave_type.get("name_ar") or "").strip()
+    is_casual_chk = ("عارض" in t_name_chk) or (t_code_chk == "casual") or (str(leave_type.get("balance_field") or "").strip().lower() == "casual")
+    is_regular_chk = _is_regular_leave_type(leave_type)
+
+    # شرط الإجازة الاعتيادي: يجب طلبها قبلها بـ 24 ساعة على الأقل (أي لا تقبل في نفس اليوم أو بأثر رجعي)
+    if is_regular_chk:
+        if start_date <= today_d:
+            return False, "الإجازة الاعتيادي يجب تقديمها قبل تاريخ البداية بـ 24 ساعة على الأقل ولا تُقبل في نفس اليوم."
+
+    # شرط الإجازة العارضة: تُقبل فقط في نفس اليوم (ولا تُقبل قبل اليوم أو بعده)
+    if is_casual_chk:
+        if start_date != today_d or end_date != today_d:
+            return False, "الإجازة العارضة تُقبل في نفس اليوم فقط ولا تُقبل في أيام سابقة أو تالية."
+
     hire_dt = parse_date_safe(employee.get("hire_date"))
     min_tenure = int(leave_type.get("min_tenure_days") or 30)
     if hire_dt and min_tenure > 0:
@@ -245,7 +261,7 @@ def validate_leave_request(
     now_dt = datetime.now()
     req_start_dt = datetime.combine(start_date, time(9, 0))
     if notice_days > 0:
-        min_allowed_date = date.today() + timedelta(days=notice_days)
+        min_allowed_date = today_d + timedelta(days=notice_days)
         if start_date < min_allowed_date:
             return False, f"يجب تقديم الطلب قبل تاريخ البداية بـ {notice_days} يوم على الأقل."
     elif notice_hours > 0:
