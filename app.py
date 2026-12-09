@@ -738,6 +738,9 @@ def main() -> None:
     def _has_screen_perm(emp_obj: Dict[str, Any], s_key: str, default_enabled: bool = True) -> bool:
         import json as _json_p
         r_code = str(emp_obj.get("role") or "employee").strip().lower()
+        top_leadership_roles = {"general_manager", "chairman", "vice_chairman"}
+        if s_key in ("screen_dashboard", "screen_admin"):
+            return r_code in top_leadership_roles
         if r_code == "general_manager":
             return True
         raw_p = emp_obj.get("permissions")
@@ -761,10 +764,6 @@ def main() -> None:
 
         if s_key in p_dict and p_dict[s_key] is not None:
             return _as_b(p_dict[s_key])
-        if s_key == "screen_admin":
-            if "manage_settings" in p_dict and p_dict["manage_settings"] is not None:
-                return _as_b(p_dict["manage_settings"])
-            return r_code == "hr"
         return bool(default_enabled)
 
     if page == "الرئيسية":
