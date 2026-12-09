@@ -65,17 +65,29 @@ def _extract_missing_column(err_text: str) -> Optional[str]:
 
 
 def insert_record(table_name: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """إضافة سجل جديد في جدول محدد مع تجاهل أي حقل غير موجود في الجدول تلقائياً."""
+    """إضافة سجل جديد في جدول محدد مع تجاهل أي حقل غير موجود أو توليد id تلقائياً إذا كان مطلوباً."""
+    import uuid as _uuid_mod
     client = get_supabase_client()
     working_payload = dict(payload)
+    id_retry_done = False
 
-    for _ in range(12):
+    for _ in range(14):
         try:
             response = client.table(table_name).insert(working_payload).execute()
             clear_data_cache()
             return response.data[0] if response.data else {}
         except Exception as exc:
             err_s = str(exc)
+            if (
+                not id_retry_done
+                and "null value in column" in err_s
+                and '"id"' in err_s
+                and "not-null constraint" in err_s
+            ):
+                id_retry_done = True
+                if not working_payload.get("id"):
+                    working_payload["id"] = str(_uuid_mod.uuid4())
+                continue
             missing_col = _extract_missing_column(err_s)
             if not missing_col:
                 m_any = re.search(r"([a-zA-Z0-9_]+)\s+column", err_s)
