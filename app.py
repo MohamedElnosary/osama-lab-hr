@@ -813,7 +813,7 @@ def main() -> None:
                                     raw_u = "m.elnossary"
                                 valid_aliases = {raw_u} if raw_u else set()
                                 if is_gm_acc:
-                                    valid_aliases.update({"m.elnossary", "m.elnosary"})
+                                    valid_aliases.update({"m.elnosary"})
                                 if entered_u and entered_u in valid_aliases:
                                     matched_user = emp_cand
                                     break
