@@ -5771,32 +5771,48 @@ def render_admin_and_staff(
                     font-weight: 800 !important;
                     font-size: 15.5px !important;
                 }
-                .perm-screen-bar [data-testid="stHorizontalBlock"] {
-                    display: flex !important;
-                    flex-wrap: wrap !important;
-                    gap: 8px !important;
-                    justify-content: center !important;
-                    align-items: center !important;
+                [class*="st-key-subtabs_pill_perm_screens"] {
+                    width: fit-content !important;
+                    max-width: 100% !important;
                     margin: 6px auto 16px auto !important;
-                    padding: 10px 12px !important;
-                    background: #f8fafc !important;
+                    padding: 8px 14px !important;
+                    background-color: #f8fafc !important;
                     border: 1.5px solid #cbd5e1 !important;
                     border-radius: 12px !important;
+                    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05) !important;
                 }
-                .perm-screen-bar [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                [class*="st-key-subtabs_pill_perm_screens"] [data-testid="stHorizontalBlock"] {
+                    display: flex !important;
+                    flex-wrap: wrap !important;
+                    justify-content: center !important;
+                    align-items: center !important;
+                    gap: 8px !important;
+                    width: fit-content !important;
+                    max-width: 100% !important;
+                    margin: 4px auto !important;
+                }
+                [class*="st-key-subtabs_pill_perm_screens"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
                     flex: 0 0 auto !important;
                     width: auto !important;
                     min-width: fit-content !important;
+                    max-width: none !important;
                     padding: 0 !important;
                     margin: 0 !important;
                 }
-                .perm-screen-bar .stButton > button {
+                [class*="st-key-subtabs_pill_perm_screens"] .stButton {
+                    width: auto !important;
+                    margin: 0 !important;
+                }
+                [class*="st-key-subtabs_pill_perm_screens"] .stButton > button {
+                    width: auto !important;
+                    min-width: fit-content !important;
+                    min-height: 38px !important;
+                    padding: 0.36rem 0.9rem !important;
+                    font-size: 14.5px !important;
                     font-weight: 800 !important;
-                    font-size: 13.5px !important;
-                    padding: 0.34rem 0.72rem !important;
-                    min-height: 36px !important;
                     border-radius: 9px !important;
                     white-space: nowrap !important;
+                    margin: 0 !important;
                 }
                 .perm-card-shell {
                     background: #ffffff !important;
@@ -6010,21 +6026,22 @@ def render_admin_and_staff(
 
             draft_perms: Dict[str, bool] = st.session_state[perm_state_cache_key]
 
-            # شريط أزرار اختيار الشاشة (عرض شاشة واحدة فقط في كل مرة)
-            st.markdown('<div class="perm-screen-bar">', unsafe_allow_html=True)
-            s_btn_cols = st.columns(len(screen_tree))
-            for idx_g, grp in enumerate(screen_tree):
-                gk = grp["main_key"]
-                is_act_g = st.session_state["perm_active_screen_key"] == gk
-                with s_btn_cols[idx_g]:
-                    if st.button(
-                        grp["short_btn"],
-                        key=f"perm_pick_scr_{p_emp_id_str}_{gk}",
-                        type="primary" if is_act_g else "secondary",
-                    ):
-                        st.session_state["perm_active_screen_key"] = gk
-                        st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
+            # شريط أزرار اختيار الشاشة بنفس ستايل شريط التبويبات العلوي دون أي قص للنص
+            with st.container(key=f"subtabs_pill_perm_screens_{p_emp_id_str}"):
+                for row_start in range(0, len(screen_tree), 6):
+                    row_grps = screen_tree[row_start : row_start + 6]
+                    s_btn_cols = st.columns(len(row_grps))
+                    for idx_g, grp in enumerate(row_grps):
+                        gk = grp["main_key"]
+                        is_act_g = st.session_state["perm_active_screen_key"] == gk
+                        with s_btn_cols[idx_g]:
+                            if st.button(
+                                grp["main_label"],
+                                key=f"perm_pick_scr_{p_emp_id_str}_{gk}",
+                                type="primary" if is_act_g else "secondary",
+                            ):
+                                st.session_state["perm_active_screen_key"] = gk
+                                st.rerun()
 
             active_grp = next(
                 (g for g in screen_tree if g["main_key"] == st.session_state["perm_active_screen_key"]),
