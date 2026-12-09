@@ -6637,6 +6637,7 @@ def render_admin_and_staff(
 
                     try:
                         insert_record("leave_types", {
+                            "id": f"lt_{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}",
                             "code": auto_code,
                             "name_ar": clean_lt_name,
                             "deducts": bool(is_ded),
