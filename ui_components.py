@@ -5473,7 +5473,35 @@ def render_admin_and_staff(
             jt_options_edit = list(dict.fromkeys(EMPLOYEE_JOB_TITLES + ([cur_jt] if cur_jt else [])))
             def_jt_idx = jt_options_edit.index(cur_jt) if cur_jt in jt_options_edit else 0
 
-            with st.form("edit_emp_form"):
+            cur_role_code = str(target_e.get("role") or "employee").strip().lower()
+            if cur_role_code not in role_code_keys:
+                cur_role_code = "employee"
+            def_role_idx = role_code_keys.index(cur_role_code)
+
+            locked_username_disp = str(target_e.get("username") or "").strip()
+            if not locked_username_disp and str(target_e.get("employee_no") or "").strip().lstrip("0") == "1":
+                locked_username_disp = "m.elnossary"
+            if not locked_username_disp:
+                locked_username_disp = "—"
+
+            dept_lbl_by_id = {str(v): k for k, v in dept_choices.items() if v is not None}
+            dept_edit_opts = ["—"] + list(dept_choices.keys())
+            cur_dept_lbl = dept_lbl_by_id.get(str(target_e.get("department_id") or ""), "—")
+            def_dept_idx = dept_edit_opts.index(cur_dept_lbl) if cur_dept_lbl in dept_edit_opts else 0
+
+            ref_lbl_by_id: Dict[str, str] = {"": "لا يوجد"}
+            for r_lbl, r_id in emp_ref_choices.items():
+                if r_id is not None:
+                    ref_lbl_by_id[str(r_id)] = r_lbl
+            ref_edit_opts = list(emp_ref_choices.keys())
+
+            cur_sen_lbl = ref_lbl_by_id.get(str(target_e.get("senior_id") or "").strip(), "لا يوجد")
+            def_sen_idx = ref_edit_opts.index(cur_sen_lbl) if cur_sen_lbl in ref_edit_opts else 0
+
+            cur_mgr_lbl = ref_lbl_by_id.get(str(target_e.get("direct_manager_id") or "").strip(), "لا يوجد")
+            def_mgr_idx = ref_edit_opts.index(cur_mgr_lbl) if cur_mgr_lbl in ref_edit_opts else 0
+
+            with st.form(f"edit_emp_form_{target_e['id']}"):
                 ec1, ec2, ec3 = st.columns(3)
                 with ec1:
                     st.markdown('<div class="emp-admin-lbl-bold-center">الاسم</div>', unsafe_allow_html=True)
@@ -5482,13 +5510,47 @@ def render_admin_and_staff(
                     st.markdown('<div class="emp-admin-lbl-bold-center">المسمى الوظيفي</div>', unsafe_allow_html=True)
                     new_title = st.selectbox("المسمى الوظيفي", jt_options_edit, index=def_jt_idx, label_visibility="collapsed")
                 with ec3:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">الدور الوظيفي</div>', unsafe_allow_html=True)
+                    new_role = st.selectbox(
+                        "الدور الوظيفي",
+                        role_code_keys,
+                        index=def_role_idx,
+                        format_func=lambda r_k: role_ar_map.get(r_k, r_k),
+                        label_visibility="collapsed",
+                    )
+
+                ec4, ec5, ec6 = st.columns(3)
+                with ec4:
                     st.markdown('<div class="emp-admin-lbl-bold-center">تاريخ التعيين</div>', unsafe_allow_html=True)
                     new_hire = st.date_input("تاريخ التعيين", value=parse_date_safe(target_e.get("hire_date")) or date.today(), label_visibility="collapsed")
-
-                _, mid_st_col, _ = st.columns([1.0, 1.4, 1.0])
-                with mid_st_col:
+                with ec5:
                     st.markdown('<div class="emp-admin-lbl-bold-center">الحالة</div>', unsafe_allow_html=True)
                     new_status = st.selectbox("الحالة", ["active", "inactive"], index=0 if (target_e.get("status") or "active") == "active" else 1, label_visibility="collapsed")
+                with ec6:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">كلمة المرور / رمز الدخول</div>', unsafe_allow_html=True)
+                    new_pin = st.text_input("كلمة المرور / رمز الدخول", value=str(target_e.get("pin_code") or ""), label_visibility="collapsed")
+
+                ec7, ec8, ec9 = st.columns(3)
+                with ec7:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">الفرع / الوحدة</div>', unsafe_allow_html=True)
+                    new_dept_lbl = st.selectbox("الفرع / الوحدة", dept_edit_opts, index=def_dept_idx, label_visibility="collapsed")
+                with ec8:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">السينيور</div>', unsafe_allow_html=True)
+                    new_sen_lbl = st.selectbox("السينيور", ref_edit_opts, index=def_sen_idx, label_visibility="collapsed")
+                with ec9:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">المدير المباشر / مدير الفرع</div>', unsafe_allow_html=True)
+                    new_mgr_lbl = st.selectbox("المدير المباشر / مدير الفرع", ref_edit_opts, index=def_mgr_idx, label_visibility="collapsed")
+
+                _, mid_un_col, _ = st.columns([1.2, 2.0, 1.2])
+                with mid_un_col:
+                    st.markdown('<div class="emp-admin-lbl-bold-center">اسم المستخدم (غير قابل للتعديل)</div>', unsafe_allow_html=True)
+                    st.text_input(
+                        "اسم المستخدم (غير قابل للتعديل)",
+                        value=locked_username_disp,
+                        disabled=True,
+                        key=f"locked_emp_username_{target_e['id']}",
+                        label_visibility="collapsed",
+                    )
 
                 st.write("")
                 _, mid_upd_emp_col, _ = st.columns([1.4, 2.2, 1.4])
@@ -5504,6 +5566,10 @@ def render_admin_and_staff(
                     upd_payload: Dict[str, Any] = {
                         "name_ar": new_name.strip(),
                         "job_title": str(new_title).strip(),
+                        "role": str(new_role).strip(),
+                        "department_id": dept_choices.get(new_dept_lbl),
+                        "senior_id": emp_ref_choices.get(new_sen_lbl),
+                        "direct_manager_id": emp_ref_choices.get(new_mgr_lbl),
                         "hire_date": new_hire.isoformat(),
                         "base_salary": float(new_sal),
                         "fixed_allowances": clean_upd_fa,
@@ -5512,6 +5578,8 @@ def render_admin_and_staff(
                         "work_end_time": upd_w_end.strftime("%H:%M:%S"),
                         "work_hours": float(upd_hours_val),
                     }
+                    if str(new_pin or "").strip():
+                        upd_payload["pin_code"] = str(new_pin).strip()
                     update_record("employees", target_e["id"], upd_payload)
                     write_audit_log(
                         "employees",
