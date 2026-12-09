@@ -5639,6 +5639,17 @@ def render_admin_and_staff(
                                 _u_json.dump(_u_map, _fw, ensure_ascii=False)
                         except Exception:
                             pass
+                        try:
+                            write_audit_log(
+                                "employees",
+                                "save_emp_username",
+                                "حفظ_اسم_مستخدم",
+                                f"eno_{eno.strip()}::{clean_uname}",
+                                by_name=name_ar.strip(),
+                                by_user_id=str((created_emp_res or {}).get("id") or user_id),
+                            )
+                        except Exception:
+                            pass
                     write_audit_log(
                         "employees",
                         "create_employee",
