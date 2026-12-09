@@ -930,8 +930,25 @@ def main() -> None:
                             matched_user = None
                             target_gm_username = "m.elnosary"
 
+                            _u_map_login = {}
+                            try:
+                                import json as _u_json_lg
+                                _u_p_lg = "/tmp/osama_lab_usernames_map.json"
+                                if os.path.exists(_u_p_lg):
+                                    with open(_u_p_lg, "r", encoding="utf-8") as _flg:
+                                        _u_map_login = _u_json_lg.load(_flg) or {}
+                            except Exception:
+                                _u_map_login = {}
+
                             for emp_cand in active_emps:
-                                raw_u_clean = _clean_username_input(emp_cand.get("username") or "")
+                                raw_db_u = str(emp_cand.get("username") or "").strip()
+                                if not raw_db_u:
+                                    raw_db_u = str(
+                                        _u_map_login.get(str(emp_cand.get("id") or ""))
+                                        or _u_map_login.get(f"eno_{str(emp_cand.get('employee_no') or '').strip()}")
+                                        or ""
+                                    ).strip()
+                                raw_u_clean = _clean_username_input(raw_db_u)
                                 eno_clean = str(emp_cand.get("employee_no") or "").strip().lstrip("0")
                                 is_gm_acc = (eno_clean == "1") or (str(emp_cand.get("role") or "").strip().lower() == "general_manager")
                                 if is_gm_acc:
@@ -946,7 +963,7 @@ def main() -> None:
                                     entered_u in valid_keys
                                     or entered_u_collapsed in valid_keys
                                 ):
-                                    matched_user = emp_cand
+                                    matched_user = {**emp_cand, "username": raw_db_u or raw_u_clean}
                                     break
 
                             if not matched_user:
