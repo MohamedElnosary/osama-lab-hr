@@ -653,12 +653,12 @@ def main() -> None:
         import re as _re_login
         logo_uri = get_lab_logo_data_uri(org_settings)
         brand_hero_img = (
-            f'<img src="{logo_uri}" alt="{org_title}" style="max-width:140px;max-height:105px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
+            f'<img src="{logo_uri}" alt="معامل الأستاذ الدكتور أسامة عبد المتعال" style="max-width:136px;max-height:102px;object-fit:contain;background:#ffffff;border-radius:14px;padding:8px 12px;box-shadow:0 8px 20px rgba(0,0,0,0.22);" />'
             if logo_uri
             else '<div style="font-size:48px;">🔬</div>'
         )
+        right_brand_heading = "معامل الأستاذ الدكتور أسامة عبد المتعال"
 
-        # Load remembered username if "تذكرني" was checked previously
         rem_file = "/tmp/osama_lab_remembered_user.txt"
         saved_rem_user = str(st.session_state.get("remembered_login_user") or "").strip()
         if not saved_rem_user and os.path.exists(rem_file):
@@ -674,10 +674,14 @@ def main() -> None:
                 .stApp {
                     background: linear-gradient(135deg, #e8f1f8 0%, #f4f8fb 55%, #e3eef6 100%) !important;
                 }
+                [data-testid="stHorizontalBlock"]:has(.login-right-brand-panel) {
+                    align-items: stretch !important;
+                }
                 .login-right-brand-panel {
                     background: linear-gradient(155deg, #0b3d5c 0%, #0f4c5c 52%, #136f82 100%) !important;
-                    padding: 36px 28px !important;
-                    min-height: 450px !important;
+                    padding: 32px 24px !important;
+                    height: 100% !important;
+                    min-height: 410px !important;
                     display: flex !important;
                     flex-direction: column !important;
                     align-items: center !important;
@@ -694,20 +698,14 @@ def main() -> None:
                     color: #ffffff !important;
                 }
                 .login-brand-title-big {
-                    font-size: 22px !important;
+                    font-size: 21px !important;
                     font-weight: 800 !important;
-                    line-height: 1.45 !important;
+                    line-height: 1.5 !important;
                     margin-top: 6px !important;
                 }
-                .login-brand-sub-txt {
-                    font-size: 14px !important;
-                    font-weight: 600 !important;
-                    color: #bae6fd !important;
-                    line-height: 1.6 !important;
-                }
                 .login-left-panel-box {
-                    padding: 18px 24px !important;
-                    max-width: 440px !important;
+                    padding: 12px 18px !important;
+                    max-width: 360px !important;
                     margin: 0 auto !important;
                 }
                 .login-top-badge-icon {
@@ -715,91 +713,112 @@ def main() -> None:
                     justify-content: center !important;
                     align-items: center !important;
                     gap: 8px !important;
-                    font-size: 32px !important;
-                    margin: 0 auto 6px auto !important;
+                    font-size: 30px !important;
+                    margin: 0 auto 4px auto !important;
                 }
                 .login-form-heading {
-                    font-size: 24px !important;
+                    font-size: 22px !important;
                     font-weight: 800 !important;
                     color: #0b3d5c !important;
                     text-align: center !important;
                     width: 100% !important;
                     display: block !important;
-                    margin-bottom: 4px !important;
+                    margin-bottom: 3px !important;
                 }
                 .login-form-sub {
-                    font-size: 13.5px !important;
+                    font-size: 13px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     text-align: center !important;
                     width: 100% !important;
                     display: block !important;
-                    margin-bottom: 18px !important;
+                    margin-bottom: 14px !important;
                 }
                 .login-field-lbl-right {
-                    font-size: 14.5px !important;
+                    font-size: 14px !important;
                     font-weight: 800 !important;
                     color: #0f172a !important;
                     text-align: right !important;
                     width: 100% !important;
+                    max-width: 310px !important;
+                    margin: 8px auto 4px auto !important;
                     display: block !important;
-                    margin: 10px 0 5px 0 !important;
                 }
                 .login-input-visual-wrap {
                     position: relative !important;
+                    width: 100% !important;
+                    max-width: 310px !important;
+                    margin: 0 auto !important;
+                }
+                .login-input-visual-wrap .stTextInput {
                     width: 100% !important;
                 }
                 .login-input-visual-wrap .stTextInput input {
                     text-align: center !important;
                     font-weight: 800 !important;
-                    font-size: 15px !important;
+                    font-size: 14.5px !important;
                     border-radius: 10px !important;
                     border: 1.5px solid #cbd5e1 !important;
-                    padding-right: 36px !important;
-                    padding-left: 38px !important;
-                    min-height: 42px !important;
+                    padding-right: 34px !important;
+                    padding-left: 34px !important;
+                    min-height: 38px !important;
+                    height: 38px !important;
+                }
+                .login-input-visual-wrap [data-testid="stIconMaterial"],
+                .login-input-visual-wrap button[aria-label*="password"],
+                .login-input-visual-wrap button[title*="password"] {
+                    display: none !important;
                 }
                 .login-field-leading-ico {
                     position: absolute !important;
-                    right: 11px !important;
+                    right: 10px !important;
                     top: 50% !important;
                     transform: translateY(-50%) !important;
-                    font-size: 15px !important;
+                    font-size: 14px !important;
                     color: #64748b !important;
                     pointer-events: none !important;
                     z-index: 5 !important;
                 }
                 .login-field-trailing-ico {
                     position: absolute !important;
-                    left: 11px !important;
+                    left: 10px !important;
                     top: 50% !important;
                     transform: translateY(-50%) !important;
-                    font-size: 15px !important;
+                    font-size: 14px !important;
                     color: #0e7490 !important;
                     pointer-events: none !important;
                     z-index: 5 !important;
                 }
+                .login-rem-wrap {
+                    max-width: 310px !important;
+                    margin: 6px auto 0 auto !important;
+                }
                 [data-testid="stForm"] [data-testid="stCheckbox"] label p {
                     font-weight: 800 !important;
-                    font-size: 14px !important;
+                    font-size: 13.5px !important;
                     color: #0f172a !important;
+                }
+                .login-submit-btn-wrap {
+                    max-width: 240px !important;
+                    margin: 4px auto 0 auto !important;
                 }
                 [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
                 [data-testid="stForm"] button[kind="primaryFormSubmit"] {
                     background: linear-gradient(90deg, #0b3d5c 0%, #0e7490 100%) !important;
                     border: none !important;
-                    border-radius: 11px !important;
-                    min-height: 44px !important;
-                    font-size: 16px !important;
+                    border-radius: 10px !important;
+                    min-height: 38px !important;
+                    height: 38px !important;
+                    font-size: 15px !important;
                     font-weight: 800 !important;
                     color: #ffffff !important;
                 }
                 .login-security-footer {
-                    margin-top: 14px !important;
-                    padding-top: 10px !important;
+                    margin-top: 12px !important;
+                    padding-top: 8px !important;
                     border-top: 1px solid #e2e8f0 !important;
                     text-align: center !important;
-                    font-size: 12.5px !important;
+                    font-size: 12px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     width: 100% !important;
@@ -815,12 +834,10 @@ def main() -> None:
         )
 
         def _clean_username_input(raw_val: str) -> str:
-            # Remove all whitespace/spaces and lowercase
             s_no_space = _re_login.sub(r"\s+", "", str(raw_val or "")).lower().strip()
             return s_no_space
 
         def _collapse_extra_chars(s_val: str) -> str:
-            # Collapse accidental consecutive duplicate characters (e.g. mm.elnosary -> m.elnosary)
             return _re_login.sub(r"(.)\1+", r"\1", s_val)
 
         _, center_wrap_col, _ = st.columns([0.5, 9.0, 0.5])
@@ -832,8 +849,7 @@ def main() -> None:
                         f"""
                         <div class="login-right-brand-panel">
                             {brand_hero_img}
-                            <div class="login-brand-title-big">{org_title}</div>
-                            <div class="login-brand-sub-txt">نظام إدارة الموارد البشرية والعمليات الطبية<br/>بوابة دخول آمنة ومخصصة لفريق العمل</div>
+                            <div class="login-brand-title-big">{right_brand_heading}</div>
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -870,9 +886,16 @@ def main() -> None:
                         )
                         st.markdown('</div>', unsafe_allow_html=True)
 
+                        st.markdown('<div class="login-rem-wrap">', unsafe_allow_html=True)
                         rem_chk = st.checkbox("تذكرني", value=bool(saved_rem_user), key="login_remember_me_chk")
+                        st.markdown('</div>', unsafe_allow_html=True)
+
                         st.write("")
-                        if st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True):
+                        st.markdown('<div class="login-submit-btn-wrap">', unsafe_allow_html=True)
+                        submitted_login = st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True)
+                        st.markdown('</div>', unsafe_allow_html=True)
+
+                        if submitted_login:
                             entered_u = _clean_username_input(user_inp)
                             entered_u_collapsed = _collapse_extra_chars(entered_u)
                             entered_p = str(pin_inp or "").strip()
