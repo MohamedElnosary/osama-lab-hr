@@ -615,6 +615,37 @@ def _format_user_role_ar(emp_obj: Dict[str, Any]) -> str:
 def main() -> None:
     try:
         employees = _ensure_bootstrap_gm(fetch_table("employees", order_by="employee_no", limit=1500))
+        try:
+            import json as _u_hyd_json
+            _u_hyd_path = "/tmp/osama_lab_usernames_map.json"
+            _u_hyd_map = {}
+            if os.path.exists(_u_hyd_path):
+                with open(_u_hyd_path, "r", encoding="utf-8") as _fh_u:
+                    _u_hyd_map = _u_hyd_json.load(_fh_u) or {}
+            if not _u_hyd_map:
+                _al_u_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=300)
+                for _al_u in _al_u_rows:
+                    if isinstance(_al_u, dict) and str(_al_u.get("action") or "") == "save_emp_username":
+                        _det_u = str(_al_u.get("details") or "")
+                        if "::" in _det_u:
+                            _k_u, _v_u = _det_u.split("::", 1)
+                            if _k_u.strip() and _v_u.strip():
+                                _u_hyd_map.setdefault(_k_u.strip(), _v_u.strip())
+            if _u_hyd_map:
+                _hyd_emps = []
+                for _e_row in employees:
+                    if not str(_e_row.get("username") or "").strip():
+                        _m_u = str(
+                            _u_hyd_map.get(str(_e_row.get("id") or ""))
+                            or _u_hyd_map.get(f"eno_{str(_e_row.get('employee_no') or '').strip()}")
+                            or ""
+                        ).strip()
+                        if _m_u:
+                            _e_row = {**_e_row, "username": _m_u}
+                    _hyd_emps.append(_e_row)
+                employees = _hyd_emps
+        except Exception:
+            pass
         departments = fetch_table("departments", order_by="code", limit=200)
         shifts = fetch_table("shifts", order_by="name", limit=200)
         leave_types = fetch_table("leave_types", order_by="id", limit=100)
