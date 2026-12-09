@@ -5580,6 +5580,150 @@ def render_admin_and_staff(
             unsafe_allow_html=True,
         )
 
+        st.divider()
+        st.markdown('<div class="emp-admin-sec-center">📥 تحديث المرتبات الأساسي عبر ملف Excel</div>', unsafe_allow_html=True)
+        st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
+
+        sal_tmpl_rows = [
+            {
+                "رقم": str(e.get("employee_no") or "").strip(),
+                "الاسم": str(e.get("name_ar") or "").strip(),
+                "المرتب الأساسي": round_half_up_2(float(e.get("base_salary") or 0)),
+            }
+            for e in employees
+        ]
+        sal_tmpl_df = pd.DataFrame(sal_tmpl_rows, columns=["رقم", "الاسم", "المرتب الأساسي"])
+        sal_tmpl_buf = io.BytesIO()
+        with pd.ExcelWriter(sal_tmpl_buf, engine="openpyxl") as writer:
+            sal_tmpl_df.to_excel(writer, index=False, sheet_name="Salaries")
+
+        _, mid_dl_sal_col, _ = st.columns([1.4, 2.2, 1.4])
+        with mid_dl_sal_col:
+            st.download_button(
+                "📄 تحميل نموذج تحديث المرتبات (Excel)",
+                data=sal_tmpl_buf.getvalue(),
+                file_name="base_salaries_template.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="download_bulk_salary_template_btn",
+                use_container_width=True,
+            )
+
+        st.markdown('<div class="emp-admin-lbl-bold-center">رفع ملف المرتبات الأساسي (Excel / CSV)</div>', unsafe_allow_html=True)
+        sal_up_file = st.file_uploader(
+            "رفع ملف المرتبات الأساسي (Excel / CSV)",
+            type=["xlsx", "xls", "csv"],
+            key="bulk_salary_excel_uploader",
+            label_visibility="collapsed",
+        )
+
+        if sal_up_file is not None:
+            try:
+                if sal_up_file.name.lower().endswith(".csv"):
+                    df_sal_up = pd.read_csv(sal_up_file)
+                else:
+                    df_sal_up = pd.read_excel(sal_up_file)
+            except Exception as exc_rd:
+                st.error(f"❌ تعذر قراءة الملف المرفوع: {exc_rd}")
+                df_sal_up = None
+
+            if df_sal_up is not None and not df_sal_up.empty:
+                col_lookup = {str(c).strip(): c for c in df_sal_up.columns}
+                col_no_key = col_lookup.get("رقم") or col_lookup.get("employee_no") or col_lookup.get("الكود")
+                col_name_key = col_lookup.get("الاسم") or col_lookup.get("name_ar")
+                col_sal_key = (
+                    col_lookup.get("المرتب الأساسي")
+                    or col_lookup.get("المرتب")
+                    or col_lookup.get("base_salary")
+                    or col_lookup.get("المرتب الأساسي الجديد")
+                )
+
+                if not col_no_key or not col_sal_key:
+                    st.error("❌ يجب أن يحتوي الملف على عمودي (رقم) و(المرتب الأساسي).")
+                else:
+                    emp_by_no_sal = {
+                        str(e.get("employee_no") or "").strip(): e
+                        for e in employees
+                        if str(e.get("employee_no") or "").strip()
+                    }
+                    preview_sal_rows = []
+                    valid_sal_updates = []
+                    invalid_sal_items = []
+
+                    for _, r_s in df_sal_up.iterrows():
+                        raw_eno = str(r_s.get(col_no_key) or "").strip()
+                        if raw_eno.endswith(".0"):
+                            raw_eno = raw_eno[:-2]
+                        raw_nm = str(r_s.get(col_name_key) or "").strip() if col_name_key else ""
+                        raw_sal_val = r_s.get(col_sal_key)
+
+                        if not raw_eno and (raw_sal_val is None or str(raw_sal_val).strip() == ""):
+                            continue
+
+                        matched_emp = emp_by_no_sal.get(raw_eno)
+                        if not matched_emp:
+                            invalid_sal_items.append(f"رقم غير موجود: {raw_eno or '—'}")
+                            continue
+
+                        try:
+                            new_sal_num = round_half_up_2(float(raw_sal_val))
+                            if new_sal_num < 0:
+                                raise ValueError("negative")
+                        except Exception:
+                            invalid_sal_items.append(f"مرتب غير صالح للموظف ({matched_emp.get('name_ar')})")
+                            continue
+
+                        old_sal_num = round_half_up_2(float(matched_emp.get("base_salary") or 0))
+                        diff_num = round_half_up_2(new_sal_num - old_sal_num)
+                        preview_sal_rows.append({
+                            "الاسم": raw_nm or matched_emp.get("name_ar") or "—",
+                            "رقم": raw_eno,
+                            "المرتب الحالي": f"{old_sal_num:,.2f}",
+                            "المرتب الجديد": f"{new_sal_num:,.2f}",
+                            "الفرق": f"{diff_num:+,.2f}",
+                        })
+                        valid_sal_updates.append({
+                            "emp": matched_emp,
+                            "new_salary": float(new_sal_num),
+                        })
+
+                    if preview_sal_rows:
+                        _render_centered_html_table(
+                            preview_sal_rows,
+                            ["الاسم", "رقم", "المرتب الحالي", "المرتب الجديد", "الفرق"],
+                        )
+
+                    if invalid_sal_items:
+                        st.warning("⚠️ ملاحظات في الملف: " + " | ".join(invalid_sal_items))
+
+                    if valid_sal_updates:
+                        _, mid_apply_sal_col, _ = st.columns([1.4, 2.2, 1.4])
+                        with mid_apply_sal_col:
+                            if st.button(
+                                "💾 تطبيق وتحديث المرتبات الأساسي",
+                                type="primary",
+                                key="apply_bulk_salary_btn",
+                                use_container_width=True,
+                            ):
+                                updated_sal_cnt = 0
+                                for item_u in valid_sal_updates:
+                                    emp_target = item_u["emp"]
+                                    val_new = item_u["new_salary"]
+                                    update_record("employees", emp_target["id"], {"base_salary": val_new})
+                                    updated_sal_cnt += 1
+
+                                write_audit_log(
+                                    "employees",
+                                    "bulk_update_base_salary",
+                                    "تعديل",
+                                    f"تحديث المرتب الأساسي لعدد {updated_sal_cnt} موظف عبر ملف {sal_up_file.name}",
+                                    by_name=current_user.get("name_ar", ""),
+                                    by_user_id=user_id,
+                                )
+                                st.success(f"✅ تم تحديث المرتب الأساسي لعدد ({updated_sal_cnt}) موظف بنجاح.")
+                                st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
+
     elif active_admin_tab == "org":
         st.markdown(
             """
