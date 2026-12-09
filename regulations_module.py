@@ -6,48 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from db import fetch_table, insert_record, update_record, write_audit_log
-from kpi_module import apply_full_rtl_styles, save_org_settings_patch
-import ast as _reg_ast
+from kpi_module import apply_full_rtl_styles
 from rules_engine import get_effective_permissions, parse_date_safe
-
-import json as _reg_json
-
-_SHARED_REG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "regulations_store_shared.json")
-_TMP_REG_FILE = "/tmp/osama_lab_regulations_store.json"
-
-
-def _read_shared_reg_file() -> List[Dict[str, Any]]:
-    for p_item in (_SHARED_REG_FILE, _TMP_REG_FILE):
-        try:
-            if p_item and os.path.exists(p_item):
-                with open(p_item, "r", encoding="utf-8") as f:
-                    data = _reg_json.load(f)
-                if isinstance(data, list) and data:
-                    return [dict(x) for x in data if isinstance(x, dict)]
-        except Exception:
-            pass
-    return []
-
-
-def _write_shared_reg_file(items: List[Dict[str, Any]]) -> None:
-    sanitized: List[Dict[str, Any]] = []
-    for it in items:
-        if isinstance(it, dict):
-            row_c = dict(it)
-            eff_d = row_c.get("effective_date")
-            if isinstance(eff_d, date):
-                row_c["effective_date"] = eff_d.isoformat()
-            sanitized.append(row_c)
-    for p_item in (_SHARED_REG_FILE, _TMP_REG_FILE):
-        try:
-            with open(p_item, "w", encoding="utf-8") as f:
-                _reg_json.dump(sanitized, f, ensure_ascii=False, indent=2)
-        except Exception:
-            pass
-    try:
-        save_org_settings_patch({"saved_regulations_list": sanitized})
-    except Exception:
-        pass
 
 
 def _shape_ar_reg(text_val: Any) -> str:
@@ -345,7 +305,8 @@ def _parse_stored_rows_and_cols(rec: Dict[str, Any]) -> Tuple[List[str], List[Di
         cols = ["مسلسل", "البند", "المقدار"]
     if not rows and rec.get("content_ar"):
         try:
-            raw_parsed = _reg_ast.literal_eval(str(rec.get("content_ar")))
+            import ast
+            raw_parsed = ast.literal_eval(str(rec.get("content_ar")))
             if isinstance(raw_parsed, list):
                 rows = [dict(x) for x in raw_parsed if isinstance(x, dict)]
         except Exception:
@@ -353,58 +314,40 @@ def _parse_stored_rows_and_cols(rec: Dict[str, Any]) -> Tuple[List[str], List[Di
     return cols, rows
 
 
-def _load_saved_regulations_safe(org_settings: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-    merged_list: List[Dict[str, Any]] = []
-    seen_uids = set()
-    seen_titles = set()
-
-    def _add_candidate(raw_item: Dict[str, Any], prefix: str, idx_num: int) -> None:
-        item = dict(raw_item)
-        cols_p, rows_p = _parse_stored_rows_and_cols(item)
-        item["columns_rtl"] = cols_p
-        item["rows_data"] = rows_p
-        tit = str(item.get("title_ar") or "").strip()
-        uid = str(item.get("_reg_uid") or item.get("id") or f"{prefix}_{idx_num}_{tit}").strip()
-        item["_reg_uid"] = uid
-        if item.get("active") is None:
-            item["active"] = True
-        else:
-            item["active"] = bool(item["active"])
-
-        if uid and uid in seen_uids:
-            return
-        if tit and tit in seen_titles:
-            return
-        merged_list.append(item)
-        if uid:
-            seen_uids.add(uid)
-        if tit:
-            seen_titles.add(tit)
-
+def _load_saved_regulations_safe() -> List[Dict[str, Any]]:
+    store: List[Dict[str, Any]] = []
     if isinstance(st.session_state.get("local_regulations_store"), list):
-        for i_l, r_l in enumerate(st.session_state["local_regulations_store"]):
-            if isinstance(r_l, dict):
-                _add_candidate(r_l, "local", i_l)
-
-    for i_s, r_s in enumerate(_read_shared_reg_file()):
-        _add_candidate(r_s, "shared", i_s)
-
+        for idx_l, r_l in enumerate(st.session_state["local_regulations_store"]):
+            item_l = dict(r_l)
+            if not item_l.get("_reg_uid"):
+                item_l["_reg_uid"] = str(item_l.get("id") or f"local_{idx_l}_{item_l.get('title_ar', '')}")
+            if "active" not in item_l:
+                item_l["active"] = True
+            store.append(item_l)
     try:
         db_regs = fetch_table("regulations", order_by="created_at", desc=True, limit=500)
-        for i_d, r_d in enumerate(db_regs):
-            if isinstance(r_d, dict):
-                _add_candidate(r_d, "db", i_d)
+        seen_ids = {str(x.get("id") or "") for x in store if x.get("id")}
+        seen_titles = {str(x.get("title_ar") or "").strip() for x in store if x.get("title_ar")}
+        for idx_d, r_d in enumerate(db_regs):
+            rid_d = str(r_d.get("id") or "")
+            rtit_d = str(r_d.get("title_ar") or "").strip()
+            if (rid_d and rid_d in seen_ids) or (not rid_d and rtit_d and rtit_d in seen_titles):
+                continue
+            item_d = dict(r_d)
+            cols_d, rows_d = _parse_stored_rows_and_cols(item_d)
+            item_d["columns_rtl"] = cols_d
+            item_d["rows_data"] = rows_d
+            item_d["_reg_uid"] = rid_d or f"db_{idx_d}_{rtit_d}"
+            if "active" not in item_d or item_d["active"] is None:
+                item_d["active"] = True
+            store.append(item_d)
+            if rid_d:
+                seen_ids.add(rid_d)
+            if rtit_d:
+                seen_titles.add(rtit_d)
     except Exception:
         pass
-
-    if isinstance(org_settings, dict):
-        org_regs = org_settings.get("saved_regulations_list")
-        if isinstance(org_regs, list):
-            for i_o, r_o in enumerate(org_regs):
-                if isinstance(r_o, dict):
-                    _add_candidate(r_o, "org", i_o)
-
-    return merged_list
+    return store
 
 
 def _get_col_width_pct(col_name: str, total_cols: int) -> str:
@@ -519,7 +462,7 @@ def render_regulations_module(
     if "reg_pending_eff_dt" in st.session_state:
         st.session_state["reg_main_eff_date_inp"] = st.session_state.pop("reg_pending_eff_dt")
 
-    saved_regs = _load_saved_regulations_safe(org_settings)
+    saved_regs = _load_saved_regulations_safe()
 
     if not can_manage_reg:
         st.markdown('<div class="reg-sec-bold-center">لوائح المعمل</div>', unsafe_allow_html=True)
@@ -761,12 +704,10 @@ def render_regulations_module(
                         if item_l.get("id"):
                             new_reg_record["id"] = item_l["id"]
                         st.session_state["local_regulations_store"][idx_l] = new_reg_record
-                        _write_shared_reg_file(st.session_state["local_regulations_store"])
                         replaced_in_local = True
                         break
             if not replaced_in_local:
                 st.session_state["local_regulations_store"].insert(0, new_reg_record)
-            _write_shared_reg_file(st.session_state["local_regulations_store"])
 
             st.session_state["reg_editing_uid"] = None
 
@@ -809,7 +750,7 @@ def render_regulations_module(
     # عرض اللوائح المحفوظة أسفل الشاشة مع زري (تعديل اللائحة) و (تحميل اللائحة)
     st.divider()
     st.markdown('<div class="reg-sec-bold-center">اللوائح المحفوظة</div>', unsafe_allow_html=True)
-    all_saved_now = _load_saved_regulations_safe(org_settings)
+    all_saved_now = _load_saved_regulations_safe()
 
     if not all_saved_now:
         st.info("لم يتم حفظ أي لوائح بعد.")
@@ -867,7 +808,6 @@ def render_regulations_module(
                             rec_new_st["active"] = new_act_flag
                             updated_store_list.append(rec_new_st)
                         st.session_state["local_regulations_store"] = updated_store_list
-                        _write_shared_reg_file(updated_store_list)
                         try:
                             if reg_rec.get("id"):
                                 update_record("regulations", reg_rec["id"], {"active": new_act_flag})
