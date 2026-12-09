@@ -722,12 +722,6 @@ def main() -> None:
                     line-height: 1.5 !important;
                     margin-top: 4px !important;
                 }
-                .login-brand-sub-line {
-                    font-size: 13.5px !important;
-                    font-weight: 700 !important;
-                    color: #bae6fd !important;
-                    line-height: 1.6 !important;
-                }
                 /* إلغاء الإطار الزائد حول الفورم الأيسر وتوحيد المسافات */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stForm"] {
                     border: none !important;
@@ -777,7 +771,7 @@ def main() -> None:
                     margin: 8px auto 5px auto !important;
                     display: block !important;
                 }
-                /* تصغير عرض حقلي اسم المستخدم وكلمة السر وزيادة الارتفاع وإخفاء كلمة visibility */
+                /* تصغير عرض حقلي اسم المستخدم وكلمة السر وزيادة الارتفاع وإظهار النص بوضوح أثناء الكتابة */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] {
                     max-width: 275px !important;
                     width: 275px !important;
@@ -790,8 +784,7 @@ def main() -> None:
                     height: 44px !important;
                     border-radius: 11px !important;
                     border: 1.5px solid #cbd5e1 !important;
-                    background-color: #f8fafc !important;
-                    overflow: hidden !important;
+                    background-color: #ffffff !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] input {
                     text-align: center !important;
@@ -799,34 +792,48 @@ def main() -> None:
                     font-size: 15px !important;
                     min-height: 42px !important;
                     height: 42px !important;
-                    padding: 0 14px !important;
-                    background-color: transparent !important;
+                    padding: 0 12px !important;
+                    background-color: #ffffff !important;
+                    color: #0f172a !important;
+                    -webkit-text-fill-color: #0f172a !important;
+                    caret-color: #0b3d5c !important;
+                    opacity: 1 !important;
+                    z-index: 2 !important;
+                    position: relative !important;
                 }
-                /* إخفاء نص وأيقونة visibility المقصوصة نهائياً لمنع تشوه الحقل */
+                /* إخفاء أيقونة/نص visibility وتلميح Press Enter to submit form حتى لا يغطي أو يقطع النص */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] button,
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] [data-testid="stIconMaterial"],
-                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] svg {
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] svg,
+                [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="InputInstructions"] {
                     display: none !important;
                     width: 0 !important;
                     height: 0 !important;
                     opacity: 0 !important;
                     overflow: hidden !important;
+                    pointer-events: none !important;
                 }
-                /* توسيط خانة تذكرني وتنسيقها */
+                /* وضع خانة تذكرني مباشرة تحت حقل كلمة السر بمحاذاة متناسقة */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] {
                     max-width: 275px !important;
-                    margin: 6px auto 4px auto !important;
+                    width: 275px !important;
+                    margin: 6px auto 6px auto !important;
                     display: flex !important;
-                    justify-content: center !important;
+                    justify-content: flex-start !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] label {
-                    justify-content: center !important;
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: center !important;
+                    justify-content: flex-start !important;
                     gap: 8px !important;
+                    width: 100% !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] label p {
                     font-weight: 800 !important;
                     font-size: 13.5px !important;
                     color: #0f172a !important;
+                    margin: 0 !important;
                 }
                 /* تصغير عرض زر تسجيل الدخول وجعله متناسقاً في المنتصف */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stFormSubmitButton"] {
@@ -872,7 +879,7 @@ def main() -> None:
             return s_no_space
 
         def _collapse_extra_chars(s_val: str) -> str:
-            return _re_login.sub(r"(.)+", r"", s_val)
+            return _re_login.sub(r"(.)\1+", r"\1", s_val)
 
         _, center_wrap_col, _ = st.columns([0.4, 9.2, 0.4])
         with center_wrap_col:
@@ -884,7 +891,6 @@ def main() -> None:
                         <div class="login-right-brand-panel">
                             {brand_hero_img}
                             <div class="login-brand-title-big">{right_brand_heading}</div>
-                            <div class="login-brand-sub-line">نظام إدارة الموارد البشرية والعمليات الطبية<br/>بوابة دخول آمنة ومخصصة لفريق العمل</div>
                         </div>
                         """,
                         unsafe_allow_html=True,
