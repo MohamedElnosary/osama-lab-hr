@@ -639,27 +639,24 @@ def get_pending_items_bundle(
         eff_senior_id = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip()
         eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
 
-        if st_val == "pending_backup":
-            if backup_id and backup_id in user_ids:
+        if user_role == "general_manager":
+            if st_val in ("pending_backup", "pending_senior", "pending_manager", "pending_gm", "pending"):
                 pending_leaves.append(lr)
-            elif not backup_id and user_role == "general_manager":
+        elif st_val == "pending_backup":
+            if backup_id and backup_id in user_ids:
                 pending_leaves.append(lr)
         elif st_val == "pending_senior":
             if eff_senior_id and eff_senior_id in user_ids:
                 pending_leaves.append(lr)
-            elif not eff_senior_id and user_role == "general_manager":
-                pending_leaves.append(lr)
         elif st_val == "pending_manager":
             if eff_mgr_id and eff_mgr_id in user_ids:
                 pending_leaves.append(lr)
-            elif (not eff_mgr_id or eff_mgr_id in gm_ids) and user_role == "general_manager":
-                pending_leaves.append(lr)
         elif st_val in ("pending_gm", "pending"):
-            if user_role == "general_manager" and perms.get("approve_leaves"):
+            if eff_mgr_id and eff_mgr_id in user_ids:
                 pending_leaves.append(lr)
 
     pending_pr: List[Dict[str, Any]] = []
-    if perms.get("approve_penalties") or perms.get("approve_rewards"):
+    if user_role == "general_manager" or perms.get("approve_penalties") or perms.get("approve_rewards"):
         for pr in penalties_rewards:
             if (pr.get("status") or "").lower() != "pending":
                 continue
