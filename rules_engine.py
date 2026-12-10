@@ -519,13 +519,16 @@ def validate_leave_request(
 
     # 8) التحقق من الرصيد إذا كانت الإجازة تخصم من رصيد (اعتيادي أو عارضة)
     deduct_mode = pol["deduct_mode"]
-    if deduct_mode in ("annual", "casual") and leave_balance:
+    if deduct_mode in ("annual", "casual"):
+        bal_obj = leave_balance if isinstance(leave_balance, dict) else {}
         if deduct_mode == "casual":
-            avail = float(leave_balance.get("casual") or 0) - float(leave_balance.get("used_casual") or 0)
+            avail = float(bal_obj.get("casual") or 0) - float(bal_obj.get("used_casual") or 0)
+            bal_label_ar = "العارضة"
         else:
-            avail = float(leave_balance.get("annual") or 0) - float(leave_balance.get("used_annual") or 0)
-        if float(days_requested) > avail:
-            return False, f"الرصيد المتاح ({avail:g} يوم) أقل من المطلوب ({days_requested:g} يوم)."
+            avail = float(bal_obj.get("annual") or 0) - float(bal_obj.get("used_annual") or 0)
+            bal_label_ar = "الاعتيادي"
+        if avail <= 0 or float(days_requested) > avail:
+            return False, f"لا يوجد رصيد كافٍ من الإجازة ({bal_label_ar})؛ المتاح ({max(0.0, avail):g} يوم) والمطلوب ({float(days_requested):g} يوم)."
 
     return True, "مقبول"
 
