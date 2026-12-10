@@ -131,9 +131,59 @@ def _is_unpaid_deduction_leave_type(leave_type: Dict[str, Any]) -> bool:
     return code in ("unpaid", "deduction", "unpaid_leave") or ("بالخصم" in name)
 
 
-def get_resolved_leave_policy(leave_type: Dict[str, Any]) -> Dict[str, Any]:
+def _safe_float_or_none(val: Any) -> Optional[float]:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, (int, float)):
+        f_v = float(val)
+        return f_v if f_v > 0 else None
+    if isinstance(val, str):
+        s_v = val.strip()
+        if not s_v:
+            return None
+        try:
+            f_v = float(s_v)
+            return f_v if f_v > 0 else None
+        except ValueError:
+            return None
+    return None
+
+
+def _safe_int_val(val: Any, default_v: int = 0) -> int:
+    if val is None or isinstance(val, bool):
+        return int(default_v)
+    if isinstance(val, (int, float)):
+        return int(val)
+    if isinstance(val, str):
+        s_v = val.strip()
+        if not s_v:
+            return int(default_v)
+        try:
+            return int(float(s_v))
+        except ValueError:
+            return int(default_v)
+    return int(default_v)
+
+
+def _safe_bool_val(val: Any, default_v: bool = False) -> bool:
+    if val is None:
+        return bool(default_v)
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    if isinstance(val, str):
+        low_s = val.strip().lower()
+        if low_s in ("true", "1", "yes", "on", "نعم"):
+            return True
+        if low_s in ("false", "0", "no", "off", "لا", ""):
+            return False
+    return bool(default_v)
+
+
+def get_resolved_leave_policy(leave_type: Dict[str, Any], org_settings: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """استخراج السياسة الكاملة لنوع الإجازة سواء من الإعدادات المحفوظة أو من القواعد الافتراضية للنوع."""
-    lt = leave_type or {}
+    lt = leave_type if isinstance(leave_type, dict) else {}
     is_ann = _is_annual_leave_type(lt)
     is_reg = _is_regular_leave_type(lt)
     is_cas = _is_casual_leave_type(lt)
@@ -149,7 +199,7 @@ def get_resolved_leave_policy(leave_type: Dict[str, Any]) -> Dict[str, Any]:
         def_deduct_mode = "annual"
     elif is_cas:
         def_deduct_mode = "casual"
-    elif bool(lt.get("deducts")):
+    elif _safe_bool_val(lt.get("deducts"), False):
         bf = str(lt.get("balance_field") or "annual").strip().lower()
         def_deduct_mode = "casual" if bf == "casual" else "annual"
 
@@ -161,7 +211,7 @@ def get_resolved_leave_policy(leave_type: Dict[str, Any]) -> Dict[str, Any]:
     elif is_reg:
         def_notice_days = 1
     elif lt.get("notice_days") is not None:
-        def_notice_days = int(lt.get("notice_days") or 0)
+        def_notice_days = _safe_int_val(lt.get("notice_days"), 0)
 
     def_same_day_only = bool(is_cas)
     def_any_time = bool(is_sick or is_ded)
@@ -181,50 +231,69 @@ def get_resolved_leave_policy(leave_type: Dict[str, Any]) -> Dict[str, Any]:
     def_once_per_year: bool = bool(is_ann or is_hajj or is_umrah)
     def_continuous: bool = bool(is_ann or is_hajj or is_umrah)
 
-    raw_pol = lt.get("policy_rules") if isinstance(lt.get("policy_rules"), dict) else {}
+    raw_pol: Dict[str, Any] = {}
+    if isinstance(org_settings, dict):
+        for map_k in ("_audit_leave_policies_map", "leave_type_policies_map"):
+            _pmap = org_settings.get(map_k)
+            if isinstance(_pmap, dict):
+                for _pk in (str(lt.get("name_ar") or "").strip(), str(lt.get("code") or "").strip(), str(lt.get("id") or "").strip()):
+                    if _pk and isinstance(_pmap.get(_pk), dict):
+                        raw_pol.update(_pmap[_pk])
+
+    lt_pol = lt.get("policy_rules")
+    if isinstance(lt_pol, dict):
+        raw_pol.update(lt_pol)
+    elif isinstance(lt_pol, str) and lt_pol.strip():
+        try:
+            import json as _json_re
+            parsed_p = _json_re.loads(lt_pol)
+            if isinstance(parsed_p, dict):
+                raw_pol.update(parsed_p)
+        except Exception:
+            pass
 
     deduct_mode = str(raw_pol.get("deduct_mode") or def_deduct_mode).strip().lower()
     if deduct_mode not in ("annual", "casual", "none", "deduction"):
         deduct_mode = def_deduct_mode
 
-    notice_days_before = int(
-        raw_pol["notice_days_before"]
+    notice_days_before = (
+        _safe_int_val(raw_pol.get("notice_days_before"), def_notice_days)
         if raw_pol.get("notice_days_before") is not None
         else def_notice_days
     )
-    same_day_only = bool(
-        raw_pol["same_day_only"]
+    same_day_only = (
+        _safe_bool_val(raw_pol.get("same_day_only"), def_same_day_only)
         if raw_pol.get("same_day_only") is not None
         else def_same_day_only
     )
-    any_time_allowed = bool(
-        raw_pol["any_time_allowed"]
+    any_time_allowed = (
+        _safe_bool_val(raw_pol.get("any_time_allowed"), def_any_time)
         if raw_pol.get("any_time_allowed") is not None
         else def_any_time
     )
 
-    min_days = (
-        float(raw_pol["min_days_per_request"])
-        if raw_pol.get("min_days_per_request") not in (None, "", 0, 0.0)
-        else def_min_days
-    )
-    max_days = (
-        float(raw_pol["max_days_per_request"])
-        if raw_pol.get("max_days_per_request") not in (None, "", 0, 0.0)
-        else def_max_days
-    )
-    max_per_month = (
-        float(raw_pol["max_per_month"])
-        if raw_pol.get("max_per_month") not in (None, "", 0, 0.0)
-        else def_max_per_month
-    )
-    once_per_year = bool(
-        raw_pol["once_per_year"]
+    if "min_days_per_request" in raw_pol:
+        min_days = _safe_float_or_none(raw_pol.get("min_days_per_request"))
+    else:
+        min_days = def_min_days
+
+    if "max_days_per_request" in raw_pol:
+        max_days = _safe_float_or_none(raw_pol.get("max_days_per_request"))
+    else:
+        max_days = def_max_days
+
+    if "max_per_month" in raw_pol:
+        max_per_month = _safe_float_or_none(raw_pol.get("max_per_month"))
+    else:
+        max_per_month = def_max_per_month
+
+    once_per_year = (
+        _safe_bool_val(raw_pol.get("once_per_year"), def_once_per_year)
         if raw_pol.get("once_per_year") is not None
         else def_once_per_year
     )
-    continuous_only = bool(
-        raw_pol["continuous_only"]
+    continuous_only = (
+        _safe_bool_val(raw_pol.get("continuous_only"), def_continuous)
         if raw_pol.get("continuous_only") is not None
         else def_continuous
     )
@@ -295,7 +364,7 @@ def validate_leave_request(
     if days_requested <= 0:
         return False, "عدد أيام الإجازة يجب أن يكون أكبر من صفر."
 
-    pol = get_resolved_leave_policy(leave_type)
+    pol = get_resolved_leave_policy(leave_type, org_settings=(leave_type or {}).get('_org_settings'))
     today_d = date.today()
 
     emp_ids = {str(x) for x in [employee.get("id"), employee.get("team_user_id")] if x}
