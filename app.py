@@ -684,9 +684,9 @@ def main() -> None:
         import re as _re_login
         logo_uri = get_lab_logo_data_uri(org_settings)
         brand_logo_html = (
-            f'<img src="{logo_uri}" alt="معامل أ.د. أسامة عبد المتعال منصور" style="width:110px;height:95px;object-fit:contain;margin:0 auto 6px auto;display:block;" />'
+            f'<img src="{logo_uri}" alt="معامل أ.د. أسامة عبد المتعال منصور" style="width:94px;height:82px;object-fit:contain;margin:0 auto 4px auto;display:block;" />'
             if logo_uri
-            else '<div style="font-size:44px;text-align:center;margin-bottom:6px;">🧬🔬</div>'
+            else '<div style="font-size:40px;text-align:center;margin-bottom:4px;">🧬🔬</div>'
         )
 
         rem_file = "/tmp/osama_lab_remembered_user.txt"
@@ -705,17 +705,19 @@ def main() -> None:
                     background: linear-gradient(135deg, #e7f0f7 0%, #f3f8fc 50%, #e1edf6 100%) !important;
                 }
                 .main .block-container {
-                    padding-top: 2.0rem !important;
-                    padding-bottom: 2.0rem !important;
+                    padding-top: 1.6rem !important;
+                    padding-bottom: 1.6rem !important;
                     max-width: 1100px !important;
                 }
+                /* تصغير حجم الكارت وجعله مدمجاً وأنيقاً في منتصف الشاشة */
                 [data-testid="stVerticalBlockBorderWrapper"]:has(.login-card-top) {
                     background: #ffffff !important;
-                    border-radius: 20px !important;
+                    border-radius: 18px !important;
                     border: 1px solid #dbe4ec !important;
-                    box-shadow: 0 14px 36px rgba(15, 76, 92, 0.11) !important;
-                    padding: 26px 28px 20px 28px !important;
-                    max-width: 440px !important;
+                    box-shadow: 0 12px 32px rgba(15, 76, 92, 0.11) !important;
+                    padding: 20px 22px 16px 22px !important;
+                    max-width: 375px !important;
+                    width: 100% !important;
                     margin: 0 auto !important;
                 }
                 [data-testid="stForm"] {
@@ -727,7 +729,7 @@ def main() -> None:
                 .login-card-top {
                     text-align: center !important;
                     width: 100% !important;
-                    margin-bottom: 10px !important;
+                    margin-bottom: 6px !important;
                 }
                 .login-card-top div,
                 .login-card-top p,
@@ -735,61 +737,81 @@ def main() -> None:
                     text-align: center !important;
                 }
                 .login-org-title {
-                    font-size: 20px !important;
+                    font-size: 18px !important;
                     font-weight: 800 !important;
                     color: #0f4c5c !important;
-                    margin: 2px 0 3px 0 !important;
-                    line-height: 1.4 !important;
+                    margin: 2px 0 2px 0 !important;
+                    line-height: 1.35 !important;
                 }
                 .login-portal-sub {
-                    font-size: 14px !important;
+                    font-size: 13px !important;
                     font-weight: 700 !important;
                     color: #0f4c5c !important;
-                    margin-bottom: 14px !important;
+                    margin-bottom: 10px !important;
                 }
                 .login-main-heading {
-                    font-size: 19px !important;
+                    font-size: 17.5px !important;
                     font-weight: 800 !important;
                     color: #0f172a !important;
-                    margin: 0 0 3px 0 !important;
+                    margin: 0 0 2px 0 !important;
                 }
                 .login-welcome-sub {
-                    font-size: 12.5px !important;
+                    font-size: 12px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     margin: 0 !important;
                 }
                 .login-lbl-right {
-                    font-size: 13.5px !important;
+                    font-size: 13px !important;
                     font-weight: 800 !important;
                     color: #0f172a !important;
                     text-align: right !important;
                     width: 100% !important;
                     display: block !important;
-                    margin: 10px 0 5px 0 !important;
+                    margin: 8px 0 4px 0 !important;
                 }
-                /* تنسيق صندوق الإدخال ليكون قطعة واحدة بوضوح كامل أثناء الكتابة */
                 [data-testid="stForm"] [data-baseweb="input"] {
                     border-radius: 10px !important;
                     border: 1.5px solid #cbd5e1 !important;
                     background-color: #f8fafc !important;
-                    min-height: 44px !important;
+                    min-height: 40px !important;
                 }
                 [data-testid="stForm"] [data-baseweb="input"] input {
                     text-align: center !important;
                     font-weight: 800 !important;
-                    font-size: 14.5px !important;
+                    font-size: 14px !important;
                     color: #0f172a !important;
                     -webkit-text-fill-color: #0f172a !important;
                     background-color: transparent !important;
-                    min-height: 40px !important;
+                    min-height: 38px !important;
+                }
+                /* تحويل نص visibility / visibility_off إلى أيقونة عين قابلة للضغط بوضوح */
+                [data-testid="stForm"] [data-testid="stTextInput"] button {
+                    background: transparent !important;
+                    border: none !important;
+                    padding: 0 8px !important;
+                    cursor: pointer !important;
+                    display: inline-flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                }
+                [data-testid="stForm"] [data-testid="stTextInput"] button span,
+                [data-testid="stIconMaterial"],
+                span[data-testid="stIconMaterial"] {
+                    font-family: 'Material Symbols Rounded', 'Material Icons' !important;
+                    font-size: 20px !important;
+                    font-weight: normal !important;
+                    font-style: normal !important;
+                    direction: ltr !important;
+                    color: #0f4c5c !important;
+                    -webkit-text-fill-color: #0f4c5c !important;
                 }
                 [data-testid="stForm"] [data-testid="stCheckbox"] {
-                    margin: 6px 0 10px 0 !important;
+                    margin: 4px 0 8px 0 !important;
                 }
                 [data-testid="stForm"] [data-testid="stCheckbox"] label p {
                     font-weight: 800 !important;
-                    font-size: 13.5px !important;
+                    font-size: 13px !important;
                     color: #0f172a !important;
                 }
                 [data-testid="stForm"] [data-testid="stFormSubmitButton"] button,
@@ -799,19 +821,19 @@ def main() -> None:
                     background: linear-gradient(90deg, #0b3d5c 0%, #0e7490 100%) !important;
                     border: none !important;
                     border-radius: 10px !important;
-                    min-height: 44px !important;
-                    height: 44px !important;
-                    font-size: 15px !important;
+                    min-height: 40px !important;
+                    height: 40px !important;
+                    font-size: 14.5px !important;
                     font-weight: 800 !important;
                     color: #ffffff !important;
-                    box-shadow: 0 4px 12px rgba(11, 61, 92, 0.22) !important;
+                    box-shadow: 0 4px 10px rgba(11, 61, 92, 0.20) !important;
                 }
                 .login-footer-note {
-                    margin-top: 14px !important;
-                    padding-top: 10px !important;
+                    margin-top: 12px !important;
+                    padding-top: 8px !important;
                     border-top: 1px solid #e2e8f0 !important;
                     text-align: center !important;
-                    font-size: 12px !important;
+                    font-size: 11.5px !important;
                     font-weight: 700 !important;
                     color: #64748b !important;
                     width: 100% !important;
@@ -830,9 +852,9 @@ def main() -> None:
             return _re_login.sub(r"\s+", "", str(raw_val or "")).lower().strip()
 
         def _collapse_extra_chars(s_val: str) -> str:
-            return _re_login.sub(r"(.)+", r"", s_val)
+            return _re_login.sub(r"(.) +", r" ", s_val)
 
-        _, mid_card_col, _ = st.columns([1.0, 1.45, 1.0])
+        _, mid_card_col, _ = st.columns([1.35, 1.0, 1.35])
         with mid_card_col:
             with st.container(border=True):
                 st.markdown(
