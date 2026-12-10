@@ -658,7 +658,23 @@ def main() -> None:
         payroll_runs = fetch_table("payroll_runs", order_by="payroll_month", desc=True, limit=5000)
         kpi_evaluations = fetch_table("kpi_evaluations", order_by="created_at", desc=True, limit=2000)
         org_rows = fetch_table("org_settings", limit=5)
-        org_settings: Dict[str, Any] = org_rows[0] if org_rows else {"org_name": "معامل أ.د. أسامة عبد المتعال منصور"}
+        org_settings: Dict[str, Any] = dict(org_rows[0]) if org_rows else {"org_name": "معامل أ.د. أسامة عبد المتعال منصور"}
+        try:
+            import json as _lt_pol_json
+            _lt_pol_map: Dict[str, Any] = {}
+            _al_lt_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=400)
+            for _al_lt in reversed(_al_lt_rows):
+                if isinstance(_al_lt, dict) and str(_al_lt.get("action") or "") == "save_leave_type_policy_json":
+                    _det_lt = str(_al_lt.get("details") or "")
+                    if ":::" in _det_lt:
+                        _k_lt, _raw_j = _det_lt.split(":::", 1)
+                        _parsed_pol = _lt_pol_json.loads(_raw_j)
+                        if _k_lt.strip() and isinstance(_parsed_pol, dict):
+                            _lt_pol_map[_k_lt.strip()] = _parsed_pol
+            if _lt_pol_map:
+                org_settings["_audit_leave_policies_map"] = _lt_pol_map
+        except Exception:
+            pass
 
         if "current_user" in st.session_state and st.session_state["current_user"]:
             cur_uid = str(st.session_state["current_user"].get("id") or "")
