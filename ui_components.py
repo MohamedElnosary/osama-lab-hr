@@ -6985,12 +6985,29 @@ def render_admin_and_staff(
                                 except Exception:
                                     pass
                             try:
+                                import json as _json_lt_sv
                                 _eff_pol_org = get_effective_org_state(org_settings)
                                 _pol_map_cur = dict(_eff_pol_org.get("leave_type_policies_map") or {})
-                                _pol_k = str(picked_lt.get("code") or picked_lt.get("id") or clean_upd_lt_name).strip()
-                                _pol_map_cur[_pol_k] = pol_upd
-                                _pol_map_cur[clean_upd_lt_name] = pol_upd
-                                save_org_settings_patch({"leave_type_policies_map": _pol_map_cur})
+                                _aud_map_cur = dict(_eff_pol_org.get("_audit_leave_policies_map") or {})
+                                for _k_id in (str(picked_lt.get("id") or "").strip(), str(picked_lt.get("code") or "").strip(), clean_upd_lt_name):
+                                    if _k_id:
+                                        _pol_map_cur[_k_id] = pol_upd
+                                        _aud_map_cur[_k_id] = pol_upd
+                                        try:
+                                            write_audit_log(
+                                                "leave_types",
+                                                "save_leave_type_policy_json",
+                                                "سياسة_إجازة",
+                                                f"{_k_id}:::{_json_lt_sv.dumps(pol_upd, ensure_ascii=False)}",
+                                                by_name=current_user.get("name_ar", ""),
+                                                by_user_id=user_id,
+                                            )
+                                        except Exception:
+                                            pass
+                                save_org_settings_patch({
+                                    "leave_type_policies_map": _pol_map_cur,
+                                    "_audit_leave_policies_map": _aud_map_cur,
+                                })
                             except Exception:
                                 pass
                             write_audit_log(
