@@ -621,6 +621,13 @@ def get_pending_items_bundle(
         for k in _emp_identifiers(e):
             emp_by_any_id[k] = e
 
+    gm_ids = set()
+    for e in all_emps:
+        if str(e.get("role") or "").strip().lower() == "general_manager":
+            gm_ids.update(_emp_identifiers(e))
+    if user_role == "general_manager":
+        gm_ids.update(user_ids)
+
     pending_leaves: List[Dict[str, Any]] = []
     for lr in leave_requests:
         st_val = (lr.get("status") or "").strip().lower()
@@ -645,7 +652,7 @@ def get_pending_items_bundle(
         elif st_val == "pending_manager":
             if eff_mgr_id and eff_mgr_id in user_ids:
                 pending_leaves.append(lr)
-            elif not eff_mgr_id and user_role == "general_manager":
+            elif (not eff_mgr_id or eff_mgr_id in gm_ids) and user_role == "general_manager":
                 pending_leaves.append(lr)
         elif st_val in ("pending_gm", "pending"):
             if user_role == "general_manager" and perms.get("approve_leaves"):
@@ -698,12 +705,10 @@ def get_pending_items_bundle(
             )
 
             if st_val == "pending":
-                if has_direct_mgr_step:
-                    if user_role == "manager" and (user_ids & mgr_ids):
-                        pending_adv.append(adv)
-                else:
-                    if user_role == "general_manager":
-                        pending_adv.append(adv)
+                if user_role == "general_manager":
+                    pending_adv.append(adv)
+                elif has_direct_mgr_step and (user_ids & mgr_ids):
+                    pending_adv.append(adv)
             elif st_val == "manager_approved":
                 if user_role == "general_manager":
                     pending_adv.append(adv)
@@ -724,16 +729,14 @@ def get_pending_items_bundle(
         req_senior_id = str(req_emp_obj.get("senior_id") or "").strip()
         req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
 
-        if st_ot == "pending_senior":
-            is_my_senior = bool(req_senior_id and req_senior_id in user_ids)
-            if is_my_senior or (user_role == "general_manager" and not req_senior_id):
+        if user_role == "general_manager":
+            if st_ot in ("pending_senior", "pending_manager", "pending_gm"):
+                pending_ot.append(att)
+        elif st_ot == "pending_senior":
+            if req_senior_id and req_senior_id in user_ids:
                 pending_ot.append(att)
         elif st_ot == "pending_manager":
-            is_my_mgr = bool(req_mgr_id and req_mgr_id in user_ids)
-            if is_my_mgr or (user_role == "manager" and not req_mgr_id):
-                pending_ot.append(att)
-        elif st_ot == "pending_gm":
-            if user_role == "general_manager":
+            if req_mgr_id and req_mgr_id in user_ids:
                 pending_ot.append(att)
 
     return {
@@ -742,7 +745,6 @@ def get_pending_items_bundle(
         "advances": pending_adv,
         "overtime": pending_ot,
     }
-
 
 
 import json as _notif_json
@@ -1503,7 +1505,7 @@ def render_approvals_inbox(
                         next_status = "pending_manager" if eff_mgr_id else "pending_gm"
                     elif st_val == "pending_manager":
                         stage = "manager"
-                        next_status = "pending_gm"
+                        next_status = "approved" if user_role == "general_manager" else "pending_gm"
                     else:
                         stage = "gm"
                         next_status = "approved"
@@ -1738,7 +1740,23 @@ def render_approvals_inbox(
 
             _, ca, cr = st.columns([3.4, 1.3, 1.3])
             with ca:
-                if st_ot == "pending_senior":
+                if user_role == "general_manager" and st_ot in ("pending_senior", "pending_manager", "pending_gm"):
+                    if st.button("✅ موافقة", key=f"unif_ot_gm_one_{rec['id']}", type="primary", use_container_width=True):
+                        update_record("attendance_logs", rec["id"], {
+                            "overtime_status": "approved",
+                            "overtime_manager_by": user_id,
+                            "overtime_gm_by": user_id,
+                        })
+                        write_audit_log(
+                            "attendance_logs",
+                            "ot_gm_approved",
+                            "اعتماد",
+                            f"اعتماد مباشر (مدير مباشر ومدير عام) لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.rerun()
+                elif st_ot == "pending_senior":
                     if st.button("✅ موافقة", key=f"unif_ot_sen_{rec['id']}", type="primary", use_container_width=True):
                         next_ot_st = "pending_manager" if has_mgr else "pending_gm"
                         update_record("attendance_logs", rec["id"], {
@@ -1765,21 +1783,6 @@ def render_approvals_inbox(
                             "ot_manager_approved",
                             "اعتماد",
                             f"موافقة المدير المباشر على وقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')} -> pending_gm",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
-                elif st_ot == "pending_gm" and user_role == "general_manager":
-                    if st.button("✅ موافقة", key=f"unif_ot_gm_{rec['id']}", type="primary", use_container_width=True):
-                        update_record("attendance_logs", rec["id"], {
-                            "overtime_status": "approved",
-                            "overtime_gm_by": user_id,
-                        })
-                        write_audit_log(
-                            "attendance_logs",
-                            "ot_gm_approved",
-                            "اعتماد",
-                            f"اعتماد المدير العام النهائي لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
