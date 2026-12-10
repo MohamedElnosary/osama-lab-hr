@@ -47,6 +47,7 @@ def compute_employee_monthly_payroll(*args: Any, **kwargs: Any) -> Dict[str, Any
     return _raw_compute_employee_monthly_payroll(*args, **kwargs)
 from rules_engine import (
     calculate_prorated_leave_entitlement,
+    get_resolved_leave_policy,
     determine_initial_approval_route,
     get_effective_permissions,
     get_payroll_cycle_key_for_date,
@@ -2085,48 +2086,18 @@ def render_leaves_module(
                     if submitted:
                         _sync_leave_days_state()
                         final_days = float(st.session_state.get("calculated_leave_days", 0))
-                        t_code_low = str(chosen_type.get("code") or "").strip().lower()
-                        t_name_clean = str(chosen_type.get("name_ar") or "").strip()
-                        is_deduction_leave = (
-                            t_code_low in ("unpaid", "deduction", "salary_deduction", "without_pay", "خصم")
-                            or "بالخصم" in t_name_clean
-                            or "خصم" in t_name_clean
+                        pol_sub = get_resolved_leave_policy(chosen_type)
+                        ok, msg = validate_leave_request(
+                            employee=current_user,
+                            leave_type=chosen_type,
+                            start_date=start_dt,
+                            end_date=end_dt,
+                            days_requested=final_days,
+                            existing_requests=leave_requests,
+                            leave_balance=my_bal,
+                            has_attachment=uploaded_file is not None,
+                            reason_text=reason_val,
                         )
-                        if is_deduction_leave:
-                            if not start_dt or not end_dt or end_dt < start_dt or final_days <= 0:
-                                ok, msg = False, "تاريخ النهاية يجب أن يكون مساوياً أو بعد تاريخ البداية."
-                            else:
-                                my_emp_ids = _emp_identifiers(current_user)
-                                has_overlap = False
-                                for ex_lr in leave_requests:
-                                    ex_emp = str(ex_lr.get("employee_id") or "").strip()
-                                    ex_usr = str(ex_lr.get("employee_user_id") or "").strip()
-                                    if ex_emp not in my_emp_ids and (not ex_usr or ex_usr not in my_emp_ids):
-                                        continue
-                                    ex_st = str(ex_lr.get("status") or "").strip().lower()
-                                    if ex_st.startswith("rejected") or ex_st.startswith("cancelled"):
-                                        continue
-                                    ex_s = parse_date_safe(ex_lr.get("start_date"))
-                                    ex_e = parse_date_safe(ex_lr.get("end_date"))
-                                    if ex_s and ex_e and not (end_dt < ex_s or start_dt > ex_e):
-                                        has_overlap = True
-                                        break
-                                if has_overlap:
-                                    ok, msg = False, "يوجد تداخل مع طلب إجازة آخر لنفس الموظف في نفس الفترة."
-                                else:
-                                    ok, msg = True, "مقبول"
-                        else:
-                            ok, msg = validate_leave_request(
-                                employee=current_user,
-                                leave_type=chosen_type,
-                                start_date=start_dt,
-                                end_date=end_dt,
-                                days_requested=final_days,
-                                existing_requests=leave_requests,
-                                leave_balance=my_bal,
-                                has_attachment=uploaded_file is not None,
-                                reason_text=reason_val,
-                            )
                         if not ok:
                             st.error(f"❌ تعذر قبول الطلب: {msg}")
                         else:
@@ -2159,8 +2130,8 @@ def render_leaves_module(
                                 "days": final_days,
                                 "reason": reason_val.strip(),
                                 "attachment_url": att_url,
-                                "deducts": bool(chosen_type.get("deducts")),
-                                "balance_field": chosen_type.get("balance_field"),
+                                "deducts": bool(pol_sub["deduct_mode"] in ("annual", "casual")),
+                                "balance_field": pol_sub["deduct_mode"] if pol_sub["deduct_mode"] in ("annual", "casual") else None,
                                 "status": route["status"],
                                 "senior_id": route["senior_id"],
                                 "direct_manager_id": route["direct_manager_id"],
@@ -6630,16 +6601,138 @@ def render_admin_and_staff(
                     st.rerun()
 
         st.divider()
-        st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات وصلاحياتها</div>', unsafe_allow_html=True)
         st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
 
         deduct_mode_labels: Dict[str, str] = {
             "annual": "يُخصم من الرصيد الاعتيادي",
             "casual": "يُخصم من الرصيد العارضة",
-            "none": "بدون خصم",
-            "deduction": "بخصم",
+            "none": "بدون خصم من الرصيد",
+            "deduction": "إجازة بالخصم (تصاعدي من المرتب)",
         }
         deduct_mode_keys = list(deduct_mode_labels.keys())
+
+        deadline_mode_labels: Dict[str, str] = {
+            "days_before": "قبل تاريخ البداية بعدد أيام محددة",
+            "same_day_only": "آخر موعد في نفس اليوم نفسه فقط",
+            "any_time": "متاحة في أي وقت",
+        }
+        deadline_mode_keys = list(deadline_mode_labels.keys())
+
+        repeat_mode_labels: Dict[str, str] = {
+            "once_per_year": "مرة واحدة فقط في السنة تحت أي ظرف",
+            "multiple_per_year": "مسموح تكرارها أكثر من مرة في السنة",
+        }
+        repeat_mode_keys = list(repeat_mode_labels.keys())
+
+        days_rule_labels: Dict[str, str] = {
+            "open": "مفتوحة (بدون حد أقصى أو اتصال إجباري)",
+            "max_2_per_month": "بحد أقصى يومين في الشهر",
+            "max_6_continuous": "بحد أقصى 6 أيام متصلة (لا تُقبل زيادة عنها)",
+            "exact_10_continuous": "10 أيام متصلة على بعضها",
+            "exact_15_continuous": "15 يوماً متصلة على بعضها",
+            "custom": "تخصيص يدوي (حد أدنى / حد أقصى / متصلة)",
+        }
+        days_rule_keys = list(days_rule_labels.keys())
+
+        def _build_policy_dict_from_ui(
+            d_mode: str,
+            dl_mode: str,
+            days_before_v: int,
+            rep_mode: str,
+            d_rule: str,
+            min_d_v: float,
+            max_d_v: float,
+            cont_v: bool,
+        ) -> Dict[str, Any]:
+            p_out: Dict[str, Any] = {
+                "deduct_mode": d_mode,
+                "same_day_only": dl_mode == "same_day_only",
+                "any_time_allowed": dl_mode == "any_time",
+                "notice_days_before": int(days_before_v) if dl_mode == "days_before" else 0,
+                "once_per_year": rep_mode == "once_per_year",
+                "max_per_month": 2.0 if d_rule == "max_2_per_month" else None,
+                "min_days_per_request": None,
+                "max_days_per_request": None,
+                "continuous_only": False,
+            }
+            if d_rule == "max_6_continuous":
+                p_out["max_days_per_request"] = 6.0
+                p_out["continuous_only"] = True
+            elif d_rule == "exact_10_continuous":
+                p_out["min_days_per_request"] = 10.0
+                p_out["max_days_per_request"] = 10.0
+                p_out["continuous_only"] = True
+            elif d_rule == "exact_15_continuous":
+                p_out["min_days_per_request"] = 15.0
+                p_out["max_days_per_request"] = 15.0
+                p_out["continuous_only"] = True
+            elif d_rule == "custom":
+                p_out["min_days_per_request"] = float(min_d_v) if float(min_d_v or 0) > 0 else None
+                p_out["max_days_per_request"] = float(max_d_v) if float(max_d_v or 0) > 0 else None
+                p_out["continuous_only"] = bool(cont_v)
+            return p_out
+
+        # صلاحيات وضوابط أنواع الإجازات (إضافة نوع إجازة بصلاحياته الكاملة)
+        lt_top1, lt_top2 = st.columns(2)
+        with lt_top1:
+            st.markdown('<div class="cfg-lbl-bold-center">آخر موعد للتقديم</div>', unsafe_allow_html=True)
+            add_lt_dl_mode = st.selectbox(
+                "آخر موعد للتقديم",
+                deadline_mode_keys,
+                format_func=lambda k: deadline_mode_labels.get(k, k),
+                key="add_lt_deadline_mode_sel",
+                label_visibility="collapsed",
+            )
+        with lt_top2:
+            if add_lt_dl_mode == "days_before":
+                st.markdown('<div class="cfg-lbl-bold-center">التقديم قبل البداية بكم يوم؟</div>', unsafe_allow_html=True)
+                add_lt_days_before = st.number_input(
+                    "التقديم قبل البداية بكم يوم؟",
+                    min_value=1,
+                    max_value=60,
+                    value=1,
+                    step=1,
+                    key="add_lt_days_before_inp",
+                    label_visibility="collapsed",
+                )
+            else:
+                add_lt_days_before = 0
+
+        lt_mid1, lt_mid2 = st.columns(2)
+        with lt_mid1:
+            st.markdown('<div class="cfg-lbl-bold-center">التكرار في السنة</div>', unsafe_allow_html=True)
+            add_lt_rep_mode = st.selectbox(
+                "التكرار في السنة",
+                repeat_mode_keys,
+                format_func=lambda k: repeat_mode_labels.get(k, k),
+                key="add_lt_repeat_mode_sel",
+                label_visibility="collapsed",
+            )
+        with lt_mid2:
+            st.markdown('<div class="cfg-lbl-bold-center">ضوابط عدد الأيام والاتصال</div>', unsafe_allow_html=True)
+            add_lt_days_rule = st.selectbox(
+                "ضوابط عدد الأيام والاتصال",
+                days_rule_keys,
+                format_func=lambda k: days_rule_labels.get(k, k),
+                key="add_lt_days_rule_sel",
+                label_visibility="collapsed",
+            )
+
+        add_lt_min_d = 0.0
+        add_lt_max_d = 0.0
+        add_lt_cont_flag = False
+        if add_lt_days_rule == "custom":
+            cd1, cd2, cd3 = st.columns(3)
+            with cd1:
+                st.markdown('<div class="cfg-lbl-bold-center">حد أدنى أيام</div>', unsafe_allow_html=True)
+                add_lt_min_d = float(st.number_input("حد أدنى أيام", min_value=0.0, max_value=90.0, value=0.0, step=1.0, key="add_lt_min_d_inp", label_visibility="collapsed"))
+            with cd2:
+                st.markdown('<div class="cfg-lbl-bold-center">حد أقصى أيام</div>', unsafe_allow_html=True)
+                add_lt_max_d = float(st.number_input("حد أقصى أيام", min_value=0.0, max_value=90.0, value=0.0, step=1.0, key="add_lt_max_d_inp", label_visibility="collapsed"))
+            with cd3:
+                st.write("")
+                add_lt_cont_flag = st.checkbox("أيام متصلة على بعضها", value=False, key="add_lt_cont_chk")
 
         with st.form("add_leave_type_admin_form", clear_on_submit=True):
             lt_c1, lt_c2 = st.columns(2)
@@ -6666,6 +6759,16 @@ def render_admin_and_staff(
                 if not clean_lt_name:
                     st.error("❌ يرجى إدخال اسم الإجازة.")
                 else:
+                    pol_built = _build_policy_dict_from_ui(
+                        d_mode=new_lt_bal_field,
+                        dl_mode=add_lt_dl_mode,
+                        days_before_v=int(add_lt_days_before),
+                        rep_mode=add_lt_rep_mode,
+                        d_rule=add_lt_days_rule,
+                        min_d_v=add_lt_min_d,
+                        max_d_v=add_lt_max_d,
+                        cont_v=add_lt_cont_flag,
+                    )
                     if new_lt_bal_field == "deduction":
                         auto_code = f"deduction_{datetime.utcnow().strftime('%H%M%S')}"
                         is_ded = False
@@ -6687,6 +6790,10 @@ def render_admin_and_staff(
                             "deducts": bool(is_ded),
                             "balance_field": b_field_db,
                             "requires_attachment": bool(new_lt_att),
+                            "notice_days": int(pol_built["notice_days_before"]),
+                            "max_days_per_request": pol_built["max_days_per_request"],
+                            "max_days_per_month": pol_built["max_per_month"],
+                            "policy_rules": pol_built,
                             "active": True,
                         })
                         write_audit_log(
@@ -6702,10 +6809,10 @@ def render_admin_and_staff(
                     except Exception as exc_lt:
                         st.error(f"❌ تعذر إضافة نوع الإجازة في قاعدة البيانات: {exc_lt}")
 
-        # عرض أنواع الإجازات المضافة مع إمكانية التعديل عليها
+        # تعديل صلاحيات وضوابط أي نوع إجازة قائم أو مضاف
         all_lt_list: List[Dict[str, Any]] = list(leave_types or [])
         if all_lt_list:
-            st.markdown('<div class="cfg-lbl-bold-center">تعديل أنواع الإجازات المضافة</div>', unsafe_allow_html=True)
+            st.markdown('<div class="cfg-lbl-bold-center">تعديل صلاحيات وضوابط أنواع الإجازات</div>', unsafe_allow_html=True)
             lt_edit_map = {
                 f"{lt.get('name_ar') or '—'}": lt
                 for lt in all_lt_list
@@ -6719,17 +6826,29 @@ def render_admin_and_staff(
                     label_visibility="collapsed",
                 )
                 picked_lt = lt_edit_map[sel_lt_edit_lbl]
+                res_pol = get_resolved_leave_policy(picked_lt)
+                cur_mode_k = res_pol["deduct_mode"]
 
-                cur_code_low = str(picked_lt.get("code") or "").strip().lower()
-                cur_bf_low = str(picked_lt.get("balance_field") or "").strip().lower()
-                if cur_code_low.startswith("deduction") or cur_code_low in ("unpaid", "salary_deduction", "without_pay", "خصم") or "بالخصم" in str(picked_lt.get("name_ar") or ""):
-                    cur_mode_k = "deduction"
-                elif cur_bf_low == "annual":
-                    cur_mode_k = "annual"
-                elif cur_bf_low == "casual":
-                    cur_mode_k = "casual"
+                cur_dl_k = "any_time" if res_pol["any_time_allowed"] else ("same_day_only" if res_pol["same_day_only"] else "days_before")
+                cur_rep_k = "once_per_year" if res_pol["once_per_year"] else "multiple_per_year"
+
+                min_d_cur = res_pol["min_days_per_request"]
+                max_d_cur = res_pol["max_days_per_request"]
+                max_m_cur = res_pol["max_per_month"]
+                cont_cur = bool(res_pol["continuous_only"])
+
+                if max_m_cur is not None and abs(float(max_m_cur) - 2.0) < 1e-6 and max_d_cur is None:
+                    cur_dr_k = "max_2_per_month"
+                elif max_d_cur is not None and abs(float(max_d_cur) - 6.0) < 1e-6 and min_d_cur is None and cont_cur:
+                    cur_dr_k = "max_6_continuous"
+                elif min_d_cur is not None and max_d_cur is not None and abs(float(min_d_cur) - 10.0) < 1e-6 and abs(float(max_d_cur) - 10.0) < 1e-6 and cont_cur:
+                    cur_dr_k = "exact_10_continuous"
+                elif min_d_cur is not None and max_d_cur is not None and abs(float(min_d_cur) - 15.0) < 1e-6 and abs(float(max_d_cur) - 15.0) < 1e-6 and cont_cur:
+                    cur_dr_k = "exact_15_continuous"
+                elif min_d_cur is not None or max_d_cur is not None or cont_cur:
+                    cur_dr_k = "custom"
                 else:
-                    cur_mode_k = "none"
+                    cur_dr_k = "open"
 
                 with st.form(f"edit_leave_type_form_{picked_lt.get('id')}"):
                     elt_c1, elt_c2 = st.columns(2)
@@ -6746,6 +6865,60 @@ def render_admin_and_staff(
                             label_visibility="collapsed",
                         )
 
+                    ep1, ep2, ep3 = st.columns(3)
+                    with ep1:
+                        st.markdown('<div class="cfg-lbl-bold-center">آخر موعد للتقديم</div>', unsafe_allow_html=True)
+                        upd_dl_mode = st.selectbox(
+                            "آخر موعد للتقديم",
+                            deadline_mode_keys,
+                            index=deadline_mode_keys.index(cur_dl_k),
+                            format_func=lambda k: deadline_mode_labels.get(k, k),
+                            label_visibility="collapsed",
+                        )
+                    with ep2:
+                        st.markdown('<div class="cfg-lbl-bold-center">التقديم قبلها بكم يوم</div>', unsafe_allow_html=True)
+                        upd_days_before = int(st.number_input(
+                            "التقديم قبلها بكم يوم",
+                            min_value=0,
+                            max_value=60,
+                            value=int(res_pol["notice_days_before"] or 0),
+                            step=1,
+                            label_visibility="collapsed",
+                        ))
+                    with ep3:
+                        st.markdown('<div class="cfg-lbl-bold-center">التكرار في السنة</div>', unsafe_allow_html=True)
+                        upd_rep_mode = st.selectbox(
+                            "التكرار في السنة",
+                            repeat_mode_keys,
+                            index=repeat_mode_keys.index(cur_rep_k),
+                            format_func=lambda k: repeat_mode_labels.get(k, k),
+                            label_visibility="collapsed",
+                        )
+
+                    ep4, ep5, ep6 = st.columns(3)
+                    with ep4:
+                        st.markdown('<div class="cfg-lbl-bold-center">ضوابط عدد الأيام</div>', unsafe_allow_html=True)
+                        upd_days_rule = st.selectbox(
+                            "ضوابط عدد الأيام",
+                            days_rule_keys,
+                            index=days_rule_keys.index(cur_dr_k),
+                            format_func=lambda k: days_rule_labels.get(k, k),
+                            label_visibility="collapsed",
+                        )
+                    with ep5:
+                        st.markdown('<div class="cfg-lbl-bold-center">حد أقصى أيام (للتخصيص)</div>', unsafe_allow_html=True)
+                        upd_max_d = float(st.number_input(
+                            "حد أقصى أيام (للتخصيص)",
+                            min_value=0.0,
+                            max_value=90.0,
+                            value=float(max_d_cur or 0.0),
+                            step=1.0,
+                            label_visibility="collapsed",
+                        ))
+                    with ep6:
+                        st.write("")
+                        upd_cont_flag = st.checkbox("متصلة على بعضها", value=cont_cur)
+
                     elt_opt1, elt_opt2 = st.columns(2)
                     with elt_opt1:
                         upd_lt_att = st.checkbox("تتطلب إرفاق مستند / تقرير", value=bool(picked_lt.get("requires_attachment", False)))
@@ -6761,37 +6934,45 @@ def render_admin_and_staff(
                         if not clean_upd_lt_name:
                             st.error("❌ يرجى إدخال اسم الإجازة.")
                         else:
+                            pol_upd = _build_policy_dict_from_ui(
+                                d_mode=upd_lt_mode,
+                                dl_mode=upd_dl_mode,
+                                days_before_v=upd_days_before,
+                                rep_mode=upd_rep_mode,
+                                d_rule=upd_days_rule,
+                                min_d_v=float(min_d_cur or 0.0),
+                                max_d_v=upd_max_d,
+                                cont_v=upd_cont_flag,
+                            )
                             upd_payload_lt: Dict[str, Any] = {
                                 "name_ar": clean_upd_lt_name,
                                 "requires_attachment": bool(upd_lt_att),
                                 "active": bool(upd_lt_active),
+                                "notice_days": int(pol_upd["notice_days_before"]),
+                                "max_days_per_request": pol_upd["max_days_per_request"],
+                                "max_days_per_month": pol_upd["max_per_month"],
+                                "policy_rules": pol_upd,
                             }
                             if upd_lt_mode == "deduction":
                                 upd_payload_lt["deducts"] = False
                                 upd_payload_lt["balance_field"] = None
-                                if not cur_code_low.startswith("deduction"):
-                                    upd_payload_lt["code"] = f"deduction_{picked_lt.get('id')}"
                             elif upd_lt_mode in ("annual", "casual"):
                                 upd_payload_lt["deducts"] = True
                                 upd_payload_lt["balance_field"] = upd_lt_mode
-                                if cur_code_low.startswith("deduction"):
-                                    upd_payload_lt["code"] = f"{upd_lt_mode}_{picked_lt.get('id')}"
                             else:
                                 upd_payload_lt["deducts"] = False
                                 upd_payload_lt["balance_field"] = None
-                                if cur_code_low.startswith("deduction"):
-                                    upd_payload_lt["code"] = f"custom_{picked_lt.get('id')}"
 
                             update_record("leave_types", picked_lt["id"], upd_payload_lt)
                             write_audit_log(
                                 "leave_types",
                                 "update_leave_type",
                                 "تعديل",
-                                f"تعديل نوع الإجازة: {clean_upd_lt_name}",
+                                f"تعديل نوع الإجازة وصلاحياتها: {clean_upd_lt_name}",
                                 by_name=current_user.get("name_ar", ""),
                                 by_user_id=user_id,
                             )
-                            st.success("✅ تم حفظ تعديل نوع الإجازة بنجاح.")
+                            st.success("✅ تم حفظ تعديل نوع الإجازة وصلاحياتها بنجاح.")
                             st.rerun()
 
         st.markdown("</div>", unsafe_allow_html=True)
