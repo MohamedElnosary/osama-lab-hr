@@ -25,7 +25,6 @@ def parse_date_safe(val: Any) -> Optional[date]:
 def get_payroll_cycle_key_for_date(dt: date) -> str:
     """
     تحديد مفتاح الشهر الإداري (YYYY-MM) لتاريخ معين علماً بأن الدورة تمتد من 21 الشهر السابق إلى 20 الشهر الحالي.
-    مثال: 2026-11-25 يتبع دورة 2026-12، بينما 2026-12-15 يتبع دورة 2026-12.
     """
     if dt.day >= 21:
         yr = dt.year + 1 if dt.month == 12 else dt.year
@@ -87,18 +86,160 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
     return base
 
 
-def _is_regular_leave_type(leave_type: Dict[str, Any]) -> bool:
+def _is_annual_leave_type(leave_type: Dict[str, Any]) -> bool:
     code = str(leave_type.get("code") or "").strip().lower()
     name = str(leave_type.get("name_ar") or "").strip()
-    return code in ("regular", "annual", "regular_leave", "annual_leave") or (
-        ("اعتياد" in name) or ("سنو" in name)
-    )
+    return code in ("annual", "annual_leave") or ("سنو" in name)
+
+
+def _is_regular_leave_type(leave_type: Dict[str, Any]) -> bool:
+    if _is_annual_leave_type(leave_type):
+        return False
+    code = str(leave_type.get("code") or "").strip().lower()
+    name = str(leave_type.get("name_ar") or "").strip()
+    return code in ("regular", "regular_leave") or ("اعتياد" in name)
+
+
+def _is_casual_leave_type(leave_type: Dict[str, Any]) -> bool:
+    code = str(leave_type.get("code") or "").strip().lower()
+    name = str(leave_type.get("name_ar") or "").strip()
+    bf = str(leave_type.get("balance_field") or "").strip().lower()
+    return code == "casual" or bf == "casual" or ("عارض" in name)
+
+
+def _is_sick_leave_type(leave_type: Dict[str, Any]) -> bool:
+    code = str(leave_type.get("code") or "").strip().lower()
+    name = str(leave_type.get("name_ar") or "").strip()
+    return code in ("sick", "sick_leave") or ("مرض" in name)
+
+
+def _is_hajj_leave_type(leave_type: Dict[str, Any]) -> bool:
+    code = str(leave_type.get("code") or "").strip().lower()
+    name = str(leave_type.get("name_ar") or "").strip()
+    return code in ("hajj", "hajj_leave") or ("حج" in name)
+
+
+def _is_umrah_leave_type(leave_type: Dict[str, Any]) -> bool:
+    code = str(leave_type.get("code") or "").strip().lower()
+    name = str(leave_type.get("name_ar") or "").strip()
+    return code in ("umrah", "umrah_leave") or ("عمر" in name)
 
 
 def _is_unpaid_deduction_leave_type(leave_type: Dict[str, Any]) -> bool:
     code = str(leave_type.get("code") or "").strip().lower()
     name = str(leave_type.get("name_ar") or "").strip()
     return code in ("unpaid", "deduction", "unpaid_leave") or ("بالخصم" in name)
+
+
+def get_resolved_leave_policy(leave_type: Dict[str, Any]) -> Dict[str, Any]:
+    """استخراج السياسة الكاملة لنوع الإجازة سواء من الإعدادات المحفوظة أو من القواعد الافتراضية للنوع."""
+    lt = leave_type or {}
+    is_ann = _is_annual_leave_type(lt)
+    is_reg = _is_regular_leave_type(lt)
+    is_cas = _is_casual_leave_type(lt)
+    is_sick = _is_sick_leave_type(lt)
+    is_hajj = _is_hajj_leave_type(lt)
+    is_umrah = _is_umrah_leave_type(lt)
+    is_ded = _is_unpaid_deduction_leave_type(lt)
+
+    def_deduct_mode = "none"
+    if is_ded:
+        def_deduct_mode = "deduction"
+    elif is_ann or is_reg:
+        def_deduct_mode = "annual"
+    elif is_cas:
+        def_deduct_mode = "casual"
+    elif bool(lt.get("deducts")):
+        bf = str(lt.get("balance_field") or "annual").strip().lower()
+        def_deduct_mode = "casual" if bf == "casual" else "annual"
+
+    def_notice_days = 0
+    if is_hajj:
+        def_notice_days = 15
+    elif is_ann:
+        def_notice_days = 7
+    elif is_reg:
+        def_notice_days = 1
+    elif lt.get("notice_days") is not None:
+        def_notice_days = int(lt.get("notice_days") or 0)
+
+    def_same_day_only = bool(is_cas)
+    def_any_time = bool(is_sick or is_ded)
+
+    def_min_days: Optional[float] = None
+    def_max_days: Optional[float] = None
+    if is_hajj:
+        def_min_days = 15.0
+        def_max_days = 15.0
+    elif is_umrah:
+        def_min_days = 10.0
+        def_max_days = 10.0
+    elif is_ann:
+        def_max_days = 6.0
+
+    def_max_per_month: Optional[float] = 2.0 if is_reg else None
+    def_once_per_year: bool = bool(is_ann or is_hajj or is_umrah)
+    def_continuous: bool = bool(is_ann or is_hajj or is_umrah)
+
+    raw_pol = lt.get("policy_rules") if isinstance(lt.get("policy_rules"), dict) else {}
+
+    deduct_mode = str(raw_pol.get("deduct_mode") or def_deduct_mode).strip().lower()
+    if deduct_mode not in ("annual", "casual", "none", "deduction"):
+        deduct_mode = def_deduct_mode
+
+    notice_days_before = int(
+        raw_pol["notice_days_before"]
+        if raw_pol.get("notice_days_before") is not None
+        else def_notice_days
+    )
+    same_day_only = bool(
+        raw_pol["same_day_only"]
+        if raw_pol.get("same_day_only") is not None
+        else def_same_day_only
+    )
+    any_time_allowed = bool(
+        raw_pol["any_time_allowed"]
+        if raw_pol.get("any_time_allowed") is not None
+        else def_any_time
+    )
+
+    min_days = (
+        float(raw_pol["min_days_per_request"])
+        if raw_pol.get("min_days_per_request") not in (None, "", 0, 0.0)
+        else def_min_days
+    )
+    max_days = (
+        float(raw_pol["max_days_per_request"])
+        if raw_pol.get("max_days_per_request") not in (None, "", 0, 0.0)
+        else def_max_days
+    )
+    max_per_month = (
+        float(raw_pol["max_per_month"])
+        if raw_pol.get("max_per_month") not in (None, "", 0, 0.0)
+        else def_max_per_month
+    )
+    once_per_year = bool(
+        raw_pol["once_per_year"]
+        if raw_pol.get("once_per_year") is not None
+        else def_once_per_year
+    )
+    continuous_only = bool(
+        raw_pol["continuous_only"]
+        if raw_pol.get("continuous_only") is not None
+        else def_continuous
+    )
+
+    return {
+        "deduct_mode": deduct_mode,
+        "notice_days_before": max(0, notice_days_before),
+        "same_day_only": same_day_only,
+        "any_time_allowed": any_time_allowed,
+        "min_days_per_request": min_days,
+        "max_days_per_request": max_days,
+        "max_per_month": max_per_month,
+        "once_per_year": once_per_year,
+        "continuous_only": continuous_only,
+    }
 
 
 def calculate_unpaid_leave_progressive_days(prior_approved_days_in_month: float, new_days: float) -> float:
@@ -149,10 +290,13 @@ def validate_leave_request(
     has_attachment: bool = False,
     reason_text: str = "",
 ) -> Tuple[bool, str]:
-    if end_date < start_date:
+    if not start_date or not end_date or end_date < start_date:
         return False, "تاريخ النهاية يجب أن يكون مساوياً أو بعد تاريخ البداية."
     if days_requested <= 0:
         return False, "عدد أيام الإجازة يجب أن يكون أكبر من صفر."
+
+    pol = get_resolved_leave_policy(leave_type)
+    today_d = date.today()
 
     emp_ids = {str(x) for x in [employee.get("id"), employee.get("team_user_id")] if x}
     emp_reqs = [
@@ -191,19 +335,81 @@ def validate_leave_request(
     if overlapping_days:
         return False, f"غير مسموح بعمل أكثر من إجازة في نفس اليوم؛ يوجد إجازة مسجلة بالفعل في: {', '.join(overlapping_days)}."
 
-    # 2) قاعدة الإجازة الاعتيادي: بحد أقصى يومين فقط في الشهر الإداري (من 21 إلى 20)
-    if _is_regular_leave_type(leave_type):
-        existing_regular_by_cycle: Dict[str, float] = {}
+    # 2) التحقق من اتصال الأيام (للإجازات التي تشترط أن تكون متصلة على بعضها)
+    calendar_span_days = float((end_date - start_date).days + 1)
+    if pol["continuous_only"] and abs(float(days_requested) - calendar_span_days) > 1e-6:
+        return False, "يجب أن تكون هذه الإجازة متصلة على بعضها بدون تقطيع."
+
+    # 3) شرط العارضة: آخر موعد لتقديمها هو في نفس اليوم نفسه (ولا تُقبل بعد انتهاء اليوم أو في أيام أخرى)
+    if pol["same_day_only"]:
+        if start_date != today_d or end_date != today_d:
+            return False, "آخر موعد لتقديم الإجازة العارضة هو في نفس اليوم نفسه ولا تُقبل في أيام أخرى."
+
+    # 4) شرط المدة المسبقة للتقديم (بالأيام) لغير الإجازات المتاحة في أي وقت أو نفس اليوم
+    if not pol["any_time_allowed"] and not pol["same_day_only"]:
+        req_before_days = int(pol["notice_days_before"] or 0)
+        if req_before_days > 0:
+            min_start_allowed = today_d + timedelta(days=req_before_days)
+            if start_date < min_start_allowed:
+                if req_before_days == 1:
+                    return False, "يجب تقديم الإجازة الاعتيادي قبل تاريخ البداية بـ 24 ساعة على الأقل."
+                if req_before_days == 7:
+                    return False, "يجب تقديم الإجازة السنوية قبل تاريخ البداية بأسبوع (7 أيام) على الأقل."
+                return False, f"يجب تقديم هذه الإجازة قبل تاريخ البداية بـ {req_before_days} يوم على الأقل."
+
+    # 5) شرط مرة واحدة فقط في السنة تحت أي ظرف (مثل السنوية والحج والعمرة)
+    if pol["once_per_year"]:
+        target_yr = start_date.year
+        t_code_cur = str(leave_type.get("code") or "").strip().lower()
+        t_name_cur = str(leave_type.get("name_ar") or "").strip()
+        already_used_in_year = False
+        for r in emp_reqs:
+            st_val = str(r.get("status") or "").strip().lower()
+            if st_val.startswith("rejected") or st_val.startswith("cancelled"):
+                continue
+            r_start = parse_date_safe(r.get("start_date"))
+            if not r_start or r_start.year != target_yr:
+                continue
+            r_code = str(r.get("type_code") or "").strip().lower()
+            r_name = str(r.get("type_name") or "").strip()
+            same_kind = (
+                (bool(t_code_cur) and r_code == t_code_cur)
+                or (bool(t_name_cur) and r_name == t_name_cur)
+                or (_is_annual_leave_type(leave_type) and ("سنو" in r_name or r_code in ("annual", "annual_leave")))
+                or (_is_hajj_leave_type(leave_type) and ("حج" in r_name or r_code in ("hajj", "hajj_leave")))
+                or (_is_umrah_leave_type(leave_type) and ("عمر" in r_name or r_code in ("umrah", "umrah_leave")))
+            )
+            if same_kind:
+                already_used_in_year = True
+                break
+        if already_used_in_year:
+            return False, f"لا يمكن تقديم ({t_name_cur or 'هذه الإجازة'}) أكثر من مرة واحدة في السنة تحت أي ظرف."
+
+    # 6) الحد الأقصى والأدنى لأيام الطلب الواحد
+    if pol["min_days_per_request"] is not None and float(days_requested) < float(pol["min_days_per_request"]):
+        return False, f"يجب أن تكون هذه الإجازة {float(pol['min_days_per_request']):g} أيام متصلة على الأقل."
+
+    if pol["max_days_per_request"] is not None and float(days_requested) > float(pol["max_days_per_request"]):
+        return False, f"الحد الأقصى المسموح لهذه الإجازة هو {float(pol['max_days_per_request']):g} أيام ولا تُقبل زيادة عنها."
+
+    # 7) الحد الأقصى في الشهر الإداري (مثل الاعتيادي: بحد أقصى يومين في الشهر)
+    if pol["max_per_month"] is not None:
+        max_m_val = float(pol["max_per_month"])
+        existing_by_cycle: Dict[str, float] = {}
         for r in emp_reqs:
             st_val = str(r.get("status") or "").strip().lower()
             if st_val.startswith("rejected") or st_val.startswith("cancelled"):
                 continue
             r_code = str(r.get("type_code") or "").strip().lower()
             r_name = str(r.get("type_name") or "").strip()
-            is_reg = r_code in ("regular", "annual", "regular_leave", "annual_leave") or (
-                ("اعتياد" in r_name) or ("سنو" in r_name)
+            t_code_c = str(leave_type.get("code") or "").strip().lower()
+            t_name_c = str(leave_type.get("name_ar") or "").strip()
+            same_m_type = (
+                (bool(t_code_c) and r_code == t_code_c)
+                or (bool(t_name_c) and r_name == t_name_c)
+                or (_is_regular_leave_type(leave_type) and _is_regular_leave_type(r))
             )
-            if not is_reg:
+            if not same_m_type:
                 continue
 
             r_start = parse_date_safe(r.get("start_date"))
@@ -212,36 +418,22 @@ def validate_leave_request(
                 c_day = r_start
                 while c_day <= r_end:
                     ck = get_payroll_cycle_key_for_date(c_day)
-                    existing_regular_by_cycle[ck] = existing_regular_by_cycle.get(ck, 0.0) + 1.0
+                    existing_by_cycle[ck] = existing_by_cycle.get(ck, 0.0) + 1.0
                     c_day += timedelta(days=1)
             elif r_start:
                 ck = get_payroll_cycle_key_for_date(r_start)
-                existing_regular_by_cycle[ck] = existing_regular_by_cycle.get(ck, 0.0) + float(r.get("days") or 0.0)
+                existing_by_cycle[ck] = existing_by_cycle.get(ck, 0.0) + float(r.get("days") or 0.0)
 
-        new_regular_by_cycle: Dict[str, float] = {}
+        new_by_cycle: Dict[str, float] = {}
         for d_item in req_days_list:
             ck = get_payroll_cycle_key_for_date(d_item)
-            new_regular_by_cycle[ck] = new_regular_by_cycle.get(ck, 0.0) + 1.0
+            new_by_cycle[ck] = new_by_cycle.get(ck, 0.0) + 1.0
 
-        for ck, added_cnt in new_regular_by_cycle.items():
-            if (existing_regular_by_cycle.get(ck, 0.0) + added_cnt) > 2.0:
-                return False, "أنت مسموح لك يومين بس في الشهر."
-
-    today_d = date.today()
-    t_code_chk = str(leave_type.get("code") or "").strip().lower()
-    t_name_chk = str(leave_type.get("name_ar") or "").strip()
-    is_casual_chk = ("عارض" in t_name_chk) or (t_code_chk == "casual") or (str(leave_type.get("balance_field") or "").strip().lower() == "casual")
-    is_regular_chk = _is_regular_leave_type(leave_type)
-
-    # شرط الإجازة الاعتيادي: يجب طلبها قبلها بـ 24 ساعة على الأقل (أي لا تقبل في نفس اليوم أو بأثر رجعي)
-    if is_regular_chk:
-        if start_date <= today_d:
-            return False, "الإجازة الاعتيادي يجب تقديمها قبل تاريخ البداية بـ 24 ساعة على الأقل ولا تُقبل في نفس اليوم."
-
-    # شرط الإجازة العارضة: تُقبل فقط في نفس اليوم (ولا تُقبل قبل اليوم أو بعده)
-    if is_casual_chk:
-        if start_date != today_d or end_date != today_d:
-            return False, "الإجازة العارضة تُقبل في نفس اليوم فقط ولا تُقبل في أيام سابقة أو تالية."
+        for ck, added_cnt in new_by_cycle.items():
+            if (existing_by_cycle.get(ck, 0.0) + added_cnt) > max_m_val:
+                if _is_regular_leave_type(leave_type) and abs(max_m_val - 2.0) < 1e-6:
+                    return False, "أنت مسموح لك يومين بس في الشهر."
+                return False, f"تجاوزت الحد الأقصى المسموح في الشهر ({max_m_val:g} يوم)."
 
     hire_dt = parse_date_safe(employee.get("hire_date"))
     min_tenure = int(leave_type.get("min_tenure_days") or 30)
@@ -256,41 +448,10 @@ def validate_leave_request(
     if leave_type.get("requires_reason") and not (reason_text or "").strip():
         return False, "يرجى كتابة سبب الإجازة."
 
-    notice_days = int(leave_type.get("notice_days") or 0)
-    notice_hours = int(leave_type.get("notice_hours") or 0)
-    now_dt = datetime.now()
-    req_start_dt = datetime.combine(start_date, time(9, 0))
-    if notice_days > 0:
-        min_allowed_date = today_d + timedelta(days=notice_days)
-        if start_date < min_allowed_date:
-            return False, f"يجب تقديم الطلب قبل تاريخ البداية بـ {notice_days} يوم على الأقل."
-    elif notice_hours > 0:
-        hours_diff = (req_start_dt - now_dt).total_seconds() / 3600.0
-        if hours_diff < notice_hours:
-            return False, f"يجب تقديم الطلب قبل الموعد بـ {notice_hours} ساعة على الأقل."
-
-    max_per_req = leave_type.get("max_days_per_request")
-    if max_per_req is not None and float(days_requested) > float(max_per_req):
-        return False, f"الحد الأقصى المسموح في الطلب الواحد هو {max_per_req} يوم."
-
-    max_per_month = leave_type.get("max_days_per_month")
-    if max_per_month is not None and not _is_regular_leave_type(leave_type):
-        req_cycle = get_payroll_cycle_key_for_date(start_date)
-        month_used = sum(
-            float(r.get("days") or 0)
-            for r in emp_reqs
-            if str(r.get("type_code") or "") == str(leave_type.get("code") or "")
-            and parse_date_safe(r.get("start_date")) is not None
-            and get_payroll_cycle_key_for_date(parse_date_safe(r.get("start_date"))) == req_cycle
-            and not str(r.get("status") or "").lower().startswith("rejected")
-            and not str(r.get("status") or "").lower().startswith("cancelled")
-        )
-        if month_used + float(days_requested) > float(max_per_month):
-            return False, f"تجاوزت الحد الأقصى الشهري ({max_per_month} يوم) لهذا النوع من الإجازة."
-
-    if leave_type.get("deducts") and leave_balance:
-        bf = (leave_type.get("balance_field") or "annual").lower()
-        if bf == "casual":
+    # 8) التحقق من الرصيد إذا كانت الإجازة تخصم من رصيد (اعتيادي أو عارضة)
+    deduct_mode = pol["deduct_mode"]
+    if deduct_mode in ("annual", "casual") and leave_balance:
+        if deduct_mode == "casual":
             avail = float(leave_balance.get("casual") or 0) - float(leave_balance.get("used_casual") or 0)
         else:
             avail = float(leave_balance.get("annual") or 0) - float(leave_balance.get("used_annual") or 0)
