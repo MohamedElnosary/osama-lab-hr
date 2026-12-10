@@ -2086,10 +2086,11 @@ def render_leaves_module(
                     if submitted:
                         _sync_leave_days_state()
                         final_days = float(st.session_state.get("calculated_leave_days", 0))
-                        pol_sub = get_resolved_leave_policy(chosen_type)
+                        _chosen_type_with_org = {**chosen_type, "_org_settings": get_effective_org_state(org_settings)}
+                        pol_sub = get_resolved_leave_policy(_chosen_type_with_org, org_settings=get_effective_org_state(org_settings))
                         ok, msg = validate_leave_request(
                             employee=current_user,
-                            leave_type=chosen_type,
+                            leave_type=_chosen_type_with_org,
                             start_date=start_dt,
                             end_date=end_dt,
                             days_requested=final_days,
@@ -6826,7 +6827,7 @@ def render_admin_and_staff(
                     label_visibility="collapsed",
                 )
                 picked_lt = lt_edit_map[sel_lt_edit_lbl]
-                res_pol = get_resolved_leave_policy(picked_lt)
+                res_pol = get_resolved_leave_policy(picked_lt, org_settings=get_effective_org_state(org_settings))
                 cur_mode_k = res_pol["deduct_mode"]
 
                 cur_dl_k = "any_time" if res_pol["any_time_allowed"] else ("same_day_only" if res_pol["same_day_only"] else "days_before")
@@ -6963,7 +6964,22 @@ def render_admin_and_staff(
                                 upd_payload_lt["deducts"] = False
                                 upd_payload_lt["balance_field"] = None
 
-                            update_record("leave_types", picked_lt["id"], upd_payload_lt)
+                            try:
+                                update_record("leave_types", picked_lt["id"], upd_payload_lt)
+                            except Exception:
+                                try:
+                                    upsert_record("leave_types", {"id": picked_lt["id"], **upd_payload_lt}, on_conflict="id")
+                                except Exception:
+                                    pass
+                            try:
+                                _eff_pol_org = get_effective_org_state(org_settings)
+                                _pol_map_cur = dict(_eff_pol_org.get("leave_type_policies_map") or {})
+                                _pol_k = str(picked_lt.get("code") or picked_lt.get("id") or clean_upd_lt_name).strip()
+                                _pol_map_cur[_pol_k] = pol_upd
+                                _pol_map_cur[clean_upd_lt_name] = pol_upd
+                                save_org_settings_patch({"leave_type_policies_map": _pol_map_cur})
+                            except Exception:
+                                pass
                             write_audit_log(
                                 "leave_types",
                                 "update_leave_type",
