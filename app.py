@@ -710,7 +710,6 @@ def main() -> None:
                     padding-bottom: 2rem !important;
                     max-width: 980px !important;
                 }
-                /* توحيد ارتفاع وتنسيق البطاقتين اليمنى واليسرى داخل الحاوية */
                 [data-testid="stVerticalBlockBorderWrapper"]:has(.login-right-brand-panel) {
                     background: #ffffff !important;
                     border-radius: 18px !important;
@@ -725,13 +724,13 @@ def main() -> None:
                 [data-testid="stHorizontalBlock"]:has(.login-right-brand-panel) > div[data-testid="stColumn"] {
                     display: flex !important;
                     flex-direction: column !important;
-                    justify-content: stretch !important;
+                    justify-content: center !important;
                 }
                 .login-right-brand-panel {
                     background: linear-gradient(155deg, #0b3d5c 0%, #0f4c5c 52%, #136f82 100%) !important;
                     padding: 36px 24px !important;
                     height: 100% !important;
-                    min-height: 445px !important;
+                    min-height: 455px !important;
                     display: flex !important;
                     flex-direction: column !important;
                     align-items: center !important;
@@ -753,7 +752,6 @@ def main() -> None:
                     line-height: 1.5 !important;
                     margin-top: 4px !important;
                 }
-                /* إلغاء الإطار الزائد حول الفورم الأيسر وتوحيد المسافات */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stForm"] {
                     border: none !important;
                     padding: 0 !important;
@@ -761,7 +759,7 @@ def main() -> None:
                     box-shadow: none !important;
                 }
                 .login-left-panel-box {
-                    padding: 14px 16px 6px 16px !important;
+                    padding: 10px 14px 4px 14px !important;
                     max-width: 340px !important;
                     width: 100% !important;
                     margin: 0 auto !important;
@@ -798,41 +796,48 @@ def main() -> None:
                     color: #0f172a !important;
                     text-align: center !important;
                     width: 100% !important;
-                    max-width: 275px !important;
-                    margin: 8px auto 5px auto !important;
+                    max-width: 280px !important;
+                    margin: 10px auto 5px auto !important;
                     display: block !important;
                 }
-                /* تصغير عرض حقلي اسم المستخدم وكلمة السر وزيادة الارتفاع وإظهار النص بوضوح أثناء الكتابة */
+                /* توحيد صندوقي اسم المستخدم وكلمة السر كقطعة واحدة متناسقة */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] {
-                    max-width: 275px !important;
-                    width: 275px !important;
-                    margin: 0 auto 6px auto !important;
+                    max-width: 280px !important;
+                    width: 280px !important;
+                    margin: 0 auto 8px auto !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] > div,
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] [data-baseweb="input"],
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-baseweb="base-input"] {
                     min-height: 44px !important;
                     height: 44px !important;
+                    width: 100% !important;
                     border-radius: 11px !important;
                     border: 1.5px solid #cbd5e1 !important;
-                    background-color: #ffffff !important;
+                    background-color: #f8fafc !important;
+                    box-shadow: none !important;
+                    overflow: hidden !important;
+                    display: flex !important;
+                    align-items: center !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] input {
+                    width: 100% !important;
+                    flex: 1 1 auto !important;
+                    min-width: 0 !important;
                     text-align: center !important;
                     font-weight: 800 !important;
                     font-size: 15px !important;
                     min-height: 42px !important;
                     height: 42px !important;
                     padding: 0 12px !important;
-                    background-color: #ffffff !important;
+                    background: transparent !important;
+                    background-color: transparent !important;
+                    border: none !important;
                     color: #0f172a !important;
                     -webkit-text-fill-color: #0f172a !important;
                     caret-color: #0b3d5c !important;
                     opacity: 1 !important;
-                    z-index: 2 !important;
-                    position: relative !important;
                 }
-                /* إخفاء أيقونة/نص visibility وتلميح Press Enter to submit form حتى لا يغطي أو يقطع النص */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] button,
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] [data-testid="stIconMaterial"],
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stTextInput"] svg,
@@ -844,11 +849,12 @@ def main() -> None:
                     overflow: hidden !important;
                     pointer-events: none !important;
                 }
-                /* وضع خانة تذكرني مباشرة تحت حقل كلمة السر بمحاذاة متناسقة */
+                /* تذكرني أسفل حقل كلمة السر مباشرة بمحاذاة متناسقة */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] {
-                    max-width: 275px !important;
-                    width: 275px !important;
-                    margin: 6px auto 6px auto !important;
+                    max-width: 280px !important;
+                    width: 280px !important;
+                    margin: 4px auto 10px auto !important;
+                    padding: 0 2px !important;
                     display: flex !important;
                     justify-content: flex-start !important;
                 }
@@ -859,6 +865,7 @@ def main() -> None:
                     justify-content: flex-start !important;
                     gap: 8px !important;
                     width: 100% !important;
+                    margin: 0 !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stCheckbox"] label p {
                     font-weight: 800 !important;
@@ -866,11 +873,10 @@ def main() -> None:
                     color: #0f172a !important;
                     margin: 0 !important;
                 }
-                /* تصغير عرض زر تسجيل الدخول وجعله متناسقاً في المنتصف */
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stFormSubmitButton"] {
-                    max-width: 195px !important;
-                    width: 195px !important;
-                    margin: 8px auto 0 auto !important;
+                    max-width: 205px !important;
+                    width: 205px !important;
+                    margin: 6px auto 0 auto !important;
                 }
                 [data-testid="stColumn"]:has(.login-left-panel-box) [data-testid="stFormSubmitButton"] button,
                 [data-testid="stForm"] [data-testid="stBaseButton-primary"] > button,
@@ -886,7 +892,7 @@ def main() -> None:
                     box-shadow: 0 4px 12px rgba(11, 61, 92, 0.22) !important;
                 }
                 .login-security-footer {
-                    margin-top: 14px !important;
+                    margin-top: 16px !important;
                     padding-top: 10px !important;
                     border-top: 1px solid #e2e8f0 !important;
                     text-align: center !important;
