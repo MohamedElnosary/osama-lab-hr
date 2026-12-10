@@ -6826,8 +6826,21 @@ def render_admin_and_staff(
                     key="edit_leave_type_picker",
                     label_visibility="collapsed",
                 )
-                picked_lt = lt_edit_map[sel_lt_edit_lbl]
-                res_pol = get_resolved_leave_policy(picked_lt, org_settings=get_effective_org_state(org_settings))
+                picked_lt = lt_edit_map[sel_lt_edit_lbl] if isinstance(lt_edit_map.get(sel_lt_edit_lbl), dict) else {}
+                try:
+                    res_pol = get_resolved_leave_policy(picked_lt, org_settings=get_effective_org_state(org_settings))
+                except Exception:
+                    res_pol = {
+                        "deduct_mode": "none",
+                        "notice_days_before": 0,
+                        "same_day_only": False,
+                        "any_time_allowed": False,
+                        "min_days_per_request": None,
+                        "max_days_per_request": None,
+                        "max_per_month": None,
+                        "once_per_year": False,
+                        "continuous_only": False,
+                    }
                 cur_mode_k = res_pol["deduct_mode"]
 
                 cur_dl_k = "any_time" if res_pol["any_time_allowed"] else ("same_day_only" if res_pol["same_day_only"] else "days_before")
