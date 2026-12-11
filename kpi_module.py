@@ -711,7 +711,7 @@ def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
 
     for idx_t, t_name in enumerate(KPI_CONFIG_TABS):
         with cfg_tabs[idx_t]:
-            if t_name in ("استقبال", "استقبال وسحب عينات", "كول سنتر", "كيميائيين"):
+            if t_name in ("استقبال", "استقبال وسحب عينات", "كول سنتر", "كيميائيين", "خدمات", "سائق"):
                 _render_q_editor_block(
                     section_title=f"أسئلة تقييم ({t_name}) لنفسه",
                     q_list=list(self_q_all.get(t_name) or []),
