@@ -3836,16 +3836,6 @@ def render_attendance_and_payroll(
                 cin_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
                 cout_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
 
-                if status_col == "جمعة" or status_col.startswith("إجازة رسمية"):
-                    bg_c = "#fee2e2"
-                    fg_c = "#991b1b"
-                elif status_col.startswith("إجازة"):
-                    bg_c = "#fef9c3"
-                    fg_c = "#854d0e"
-                else:
-                    bg_c = "#ffffff"
-                    fg_c = "#0f172a"
-
                 man_rows_payload.append({
                     "date_disp": d_disp,
                     "status": status_col,
@@ -3856,229 +3846,139 @@ def render_attendance_and_payroll(
                     "eout": int(bd["early_out"]),
                     "ot": int(bd["overtime_out"]),
                     "blocked": d_disp in blocked_reason_by_disp,
-                    "bg": bg_c,
-                    "fg": fg_c,
                 })
 
             st.markdown(
                 """
                 <style>
-                    .man-grid-hdr {
-                        background: #dbeafe;
-                        color: #0f172a;
-                        font-weight: 800;
-                        font-size: 13.5px;
-                        padding: 9px 4px;
-                        border: 1px solid #cbd5e1;
-                        border-radius: 6px;
-                        text-align: center;
-                        white-space: nowrap;
+                    [class*="st-key-man_ed_wrap_"] [data-testid="stDataEditor"] {
+                        direction: rtl !important;
+                        border: 1.5px solid #cbd5e1 !important;
+                        border-radius: 10px !important;
+                        overflow: hidden !important;
+                        box-shadow: 0 2px 8px rgba(15, 76, 92, 0.06) !important;
                     }
-                    .man-grid-cell {
-                        padding: 7px 4px;
-                        border-bottom: 1px solid #e2e8f0;
-                        font-size: 13.5px;
-                        font-weight: 800;
-                        text-align: center;
-                        white-space: nowrap;
-                    }
-                    .man-grid-time-wrap [data-testid="stTextInput"] {
-                        margin-bottom: 0 !important;
-                    }
-                    .man-grid-time-wrap input {
-                        padding: 0.22rem 0.35rem !important;
-                        min-height: 32px !important;
-                        height: 32px !important;
-                        font-size: 13.5px !important;
+                    [class*="st-key-man_ed_wrap_"] [data-testid="stDataEditor"] [role="columnheader"] {
+                        background-color: #dbeafe !important;
+                        color: #0f172a !important;
                         font-weight: 800 !important;
+                        font-size: 13.5px !important;
                         text-align: center !important;
+                        justify-content: center !important;
+                    }
+                    [class*="st-key-man_ed_wrap_"] [data-testid="stDataEditor"] [role="gridcell"] {
+                        font-weight: 800 !important;
+                        font-size: 13.5px !important;
+                        text-align: center !important;
+                        justify-content: center !important;
                     }
                 </style>
                 """,
                 unsafe_allow_html=True,
             )
 
-            man_hdr_cols = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
-            man_hdr_titles = [
-                "التاريخ",
-                "الحالة / الإجازة",
-                "دخول",
-                "انصراف",
-                "تأخير دخول",
-                "إضافي دخول",
-                "انصراف مبكر",
-                "إضافي الحضور والانصراف",
-            ]
-            for mhc, mhtitle in zip(man_hdr_cols, man_hdr_titles):
-                mhc.markdown(f"<div class='man-grid-hdr'>{mhtitle}</div>", unsafe_allow_html=True)
+            ed_state_key = f"man_ed_df_{man_emp_id}_{man_ym}"
+            if ed_state_key not in st.session_state:
+                seed_rows_ed = [
+                    {
+                        "التاريخ": r_p["date_disp"],
+                        "الحالة / الإجازة": r_p["status"],
+                        "دخول": r_p["cin"],
+                        "انصراف": r_p["cout"],
+                        "تأخير دخول": r_p["late"],
+                        "إضافي دخول": r_p["ein"],
+                        "انصراف مبكر": r_p["eout"],
+                        "إضافي الحضور والانصراف": r_p["ot"],
+                    }
+                    for r_p in man_rows_payload
+                ]
+                st.session_state[ed_state_key] = pd.DataFrame(seed_rows_ed)
 
-            edited_inputs_by_disp: Dict[str, Tuple[str, str]] = {}
-            for idx_mr, r_p in enumerate(man_rows_payload):
-                d_disp_k = r_p["date_disp"]
-                row_style_str = f"background-color:{r_p['bg']}; color:{r_p['fg']};"
-                r_cols_ui = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
-
-                r_cols_ui[0].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{d_disp_k}</div>", unsafe_allow_html=True)
-                r_cols_ui[1].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['status']}</div>", unsafe_allow_html=True)
-
-                cin_widget_key = f"man_cin_{man_emp_id}_{man_ym}_{idx_mr}"
-                cout_widget_key = f"man_cout_{man_emp_id}_{man_ym}_{idx_mr}"
-
-                if r_p["blocked"]:
-                    r_cols_ui[2].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
-                    r_cols_ui[3].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
-                    edited_inputs_by_disp[d_disp_k] = ("", "")
-                    cur_late_disp = r_p["late"]
-                    cur_ein_disp = r_p["ein"]
-                    cur_eout_disp = r_p["eout"]
-                    cur_ot_disp = r_p["ot"]
-                else:
-                    with r_cols_ui[2]:
-                        st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
-                        v_cin = st.text_input(
-                            f"دخول {d_disp_k}",
-                            value=r_p["cin"],
-                            placeholder="09:00",
-                            key=cin_widget_key,
-                            label_visibility="collapsed",
-                        )
-                        st.markdown("</div>", unsafe_allow_html=True)
-                    with r_cols_ui[3]:
-                        st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
-                        v_cout = st.text_input(
-                            f"انصراف {d_disp_k}",
-                            value=r_p["cout"],
-                            placeholder="17:00",
-                            key=cout_widget_key,
-                            label_visibility="collapsed",
-                        )
-                        st.markdown("</div>", unsafe_allow_html=True)
-                    c_txt_now = str(v_cin or "").strip()
-                    o_txt_now = str(v_cout or "").strip()
-                    edited_inputs_by_disp[d_disp_k] = (c_txt_now, o_txt_now)
-
-                    c_norm_prev = _normalize_time_text(c_txt_now) if c_txt_now else None
-                    o_norm_prev = _normalize_time_text(o_txt_now) if o_txt_now else None
-                    if c_norm_prev or o_norm_prev:
-                        bd_prev = _compute_attendance_breakdown(
-                            {"check_in": c_norm_prev, "check_out": o_norm_prev, "scheduled_start": s_start, "scheduled_end": s_end},
+            def _recalc_man_df(df_in: pd.DataFrame) -> pd.DataFrame:
+                df_out = df_in.copy()
+                for i_r in range(len(df_out)):
+                    d_disp_r = str(df_out.at[i_r, "التاريخ"] or "").strip()
+                    if d_disp_r in blocked_reason_by_disp:
+                        df_out.at[i_r, "تأخير دخول"] = 0
+                        df_out.at[i_r, "إضافي دخول"] = 0
+                        df_out.at[i_r, "انصراف مبكر"] = 0
+                        df_out.at[i_r, "إضافي الحضور والانصراف"] = 0
+                        continue
+                    c_raw_r = str(df_out.at[i_r, "دخول"] if pd.notna(df_out.at[i_r, "دخول"]) else "").strip()
+                    o_raw_r = str(df_out.at[i_r, "انصراف"] if pd.notna(df_out.at[i_r, "انصراف"]) else "").strip()
+                    c_norm_r = _normalize_time_text(c_raw_r) if c_raw_r else None
+                    o_norm_r = _normalize_time_text(o_raw_r) if o_raw_r else None
+                    if c_norm_r or o_norm_r:
+                        bd_r = _compute_attendance_breakdown(
+                            {"check_in": c_norm_r, "check_out": o_norm_r, "scheduled_start": s_start, "scheduled_end": s_end},
                             man_emp,
                             grace_late,
                             grace_early,
                         )
-                        cur_late_disp = int(bd_prev["late_in"])
-                        cur_ein_disp = int(bd_prev["early_in"])
-                        cur_eout_disp = int(bd_prev["early_out"])
-                        cur_ot_disp = int(bd_prev["overtime_out"])
+                        df_out.at[i_r, "تأخير دخول"] = int(bd_r["late_in"])
+                        df_out.at[i_r, "إضافي دخول"] = int(bd_r["early_in"])
+                        df_out.at[i_r, "انصراف مبكر"] = int(bd_r["early_out"])
+                        df_out.at[i_r, "إضافي الحضور والانصراف"] = int(bd_r["overtime_out"])
                     else:
-                        cur_late_disp = 0
-                        cur_ein_disp = 0
-                        cur_eout_disp = 0
-                        cur_ot_disp = 0
+                        df_out.at[i_r, "تأخير دخول"] = 0
+                        df_out.at[i_r, "إضافي دخول"] = 0
+                        df_out.at[i_r, "انصراف مبكر"] = 0
+                        df_out.at[i_r, "إضافي الحضور والانصراف"] = 0
+                return df_out
 
-                r_cols_ui[4].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_late_disp}</div>", unsafe_allow_html=True)
-                r_cols_ui[5].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ein_disp}</div>", unsafe_allow_html=True)
-                r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_eout_disp}</div>", unsafe_allow_html=True)
-                r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ot_disp}</div>", unsafe_allow_html=True)
+            def _style_man_rows(row_s: pd.Series) -> List[str]:
+                st_txt = str(row_s.get("الحالة / الإجازة") or "").strip()
+                if st_txt == "جمعة" or st_txt.startswith("إجازة رسمية"):
+                    return ["background-color: #fee2e2; color: #991b1b; font-weight: 800;"] * len(row_s)
+                if st_txt.startswith("إجازة"):
+                    return ["background-color: #fef9c3; color: #854d0e; font-weight: 800;"] * len(row_s)
+                return ["background-color: #ffffff; color: #0f172a; font-weight: 800;"] * len(row_s)
 
-            st.markdown('<div class="att-lbl-bold-center">إدخال / لصق مواعيد لعدة أيام بالتاريخ (منسّق ومضبوط)</div>', unsafe_allow_html=True)
-            avail_man_dates = [r_p["date_disp"] for r_p in man_rows_payload if not r_p["blocked"]]
-            if avail_man_dates:
-                bp_c1, bp_c2, bp_c3, bp_c4 = st.columns([1.5, 1.2, 1.2, 1.2])
-                with bp_c1:
-                    st.markdown('<div class="att-lbl-bold-center">من تاريخ</div>', unsafe_allow_html=True)
-                    bp_from_d = st.selectbox("من تاريخ", avail_man_dates, index=0, key=f"bp_from_{man_emp_id}_{man_ym}", label_visibility="collapsed")
-                with bp_c2:
-                    st.markdown('<div class="att-lbl-bold-center">إلى تاريخ</div>', unsafe_allow_html=True)
-                    bp_to_d = st.selectbox("إلى تاريخ", avail_man_dates, index=len(avail_man_dates) - 1, key=f"bp_to_{man_emp_id}_{man_ym}", label_visibility="collapsed")
-                with bp_c3:
-                    st.markdown('<div class="att-lbl-bold-center">دخول افتراضي</div>', unsafe_allow_html=True)
-                    bp_cin_def = st.text_input("دخول افتراضي", value="09:00", key=f"bp_cin_{man_emp_id}_{man_ym}", label_visibility="collapsed")
-                with bp_c4:
-                    st.markdown('<div class="att-lbl-bold-center">انصراف افتراضي</div>', unsafe_allow_html=True)
-                    bp_cout_def = st.text_input("انصراف افتراضي", value="17:00", key=f"bp_cout_{man_emp_id}_{man_ym}", label_visibility="collapsed")
+            st.caption("💡 يمكنك الكتابة أو عمل Copy / Paste مباشرة داخل خلايا (دخول) و(انصراف) لعدة صفوف، والضغط على Enter للمعاينة الفورية قبل الحفظ.")
+            cur_df_calc = _recalc_man_df(st.session_state[ed_state_key])
+            styled_man_df = cur_df_calc.style.apply(_style_man_rows, axis=1)
 
-                _, mid_apply_rng_col, _ = st.columns([1.5, 2.0, 1.5])
-                with mid_apply_rng_col:
-                    if st.button("⚡ تطبيق على النطاق المختار في الجدول", key=f"bp_apply_btn_{man_emp_id}_{man_ym}", use_container_width=True):
-                        dt_a = disp_to_date_obj.get(bp_from_d)
-                        dt_b = disp_to_date_obj.get(bp_to_d)
-                        if dt_a and dt_b and dt_b >= dt_a:
-                            for idx_mr2, r_p2 in enumerate(man_rows_payload):
-                                if r_p2["blocked"]:
-                                    continue
-                                d_obj2 = disp_to_date_obj.get(r_p2["date_disp"])
-                                if d_obj2 and dt_a <= d_obj2 <= dt_b:
-                                    st.session_state[f"man_cin_{man_emp_id}_{man_ym}_{idx_mr2}"] = str(bp_cin_def or "").strip()[:5]
-                                    st.session_state[f"man_cout_{man_emp_id}_{man_ym}_{idx_mr2}"] = str(bp_cout_def or "").strip()[:5]
-                            st.rerun()
+            with st.container(key=f"man_ed_wrap_{man_emp_id}_{man_ym}"):
+                edited_man_df = st.data_editor(
+                    styled_man_df,
+                    column_config={
+                        "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
+                        "الحالة / الإجازة": st.column_config.TextColumn("الحالة / الإجازة", disabled=True, width="medium"),
+                        "دخول": st.column_config.TextColumn("دخول", width="small"),
+                        "انصراف": st.column_config.TextColumn("انصراف", width="small"),
+                        "تأخير دخول": st.column_config.NumberColumn("تأخير دخول", disabled=True, width="small"),
+                        "إضافي دخول": st.column_config.NumberColumn("إضافي دخول", disabled=True, width="small"),
+                        "انصراف مبكر": st.column_config.NumberColumn("انصراف مبكر", disabled=True, width="small"),
+                        "إضافي الحضور والانصراف": st.column_config.NumberColumn("إضافي الحضور والانصراف", disabled=True, width="medium"),
+                    },
+                    num_rows="fixed",
+                    hide_index=True,
+                    use_container_width=True,
+                    height=min(1150, 42 + len(cur_df_calc) * 35),
+                    key=f"man_data_editor_{man_emp_id}_{man_ym}",
+                )
 
-            bulk_paste_box = st.text_area(
-                "لصق مواعيد منسّقة (تاريخ، دخول، انصراف)",
-                placeholder="مثال (سطر لكل يوم): 15/12/2026 09:00 17:00 أو 09:00 17:00 بالترتيب",
-                height=68,
-                key=f"man_paste_area_{man_emp_id}_{man_ym}",
-                label_visibility="collapsed",
-            )
+            if edited_man_df is not None:
+                recalced_after = _recalc_man_df(edited_man_df)
+                if not recalced_after.equals(st.session_state[ed_state_key]):
+                    st.session_state[ed_state_key] = recalced_after
+                    st.rerun()
 
+            st.write("")
             _, mid_save_man_col, _ = st.columns([1.5, 2.0, 1.5])
             with mid_save_man_col:
                 save_man_clicked = st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn", use_container_width=True)
 
             if save_man_clicked:
-                rows_to_process = []
-                for r_p in man_rows_payload:
-                    d_k = r_p["date_disp"]
-                    c_val, o_val = edited_inputs_by_disp.get(d_k, (r_p["cin"], r_p["cout"]))
-                    rows_to_process.append({
-                        "date_disp": d_k,
-                        "cin": c_val,
-                        "cout": o_val,
-                        "blocked": r_p["blocked"],
-                        "status": r_p["status"],
-                    })
-
-                if str(bulk_paste_box or "").strip():
-                    pasted_lines = [ln.strip() for ln in str(bulk_paste_box).splitlines() if ln.strip()]
-                    by_disp_lookup = {item_r["date_disp"]: item_r for item_r in rows_to_process}
-                    seq_items = [item_r for item_r in rows_to_process if not item_r["blocked"]]
-                    seq_idx = 0
-                    for ln_p in pasted_lines:
-                        parts = [
-                            seg.strip()
-                            for seg in ln_p.replace(",", "	").replace(";", "	").replace(" / ", "	").split("	")
-                            if seg.strip()
-                        ]
-                        if not parts:
-                            continue
-                        if len(parts) >= 3 and ("/" in parts[0] or "-" in parts[0]):
-                            dt_m = parse_date_safe(parts[0])
-                            if not dt_m and "/" in parts[0]:
-                                try:
-                                    dt_m = datetime.strptime(parts[0], "%d/%m/%Y").date()
-                                except ValueError:
-                                    dt_m = None
-                            disp_target = dt_m.strftime("%d/%m/%Y") if dt_m else parts[0]
-                            if disp_target in by_disp_lookup and not by_disp_lookup[disp_target]["blocked"]:
-                                by_disp_lookup[disp_target]["cin"] = parts[1][:5]
-                                by_disp_lookup[disp_target]["cout"] = parts[2][:5]
-                        else:
-                            if seq_idx >= len(seq_items):
-                                break
-                            if len(parts) >= 1:
-                                seq_items[seq_idx]["cin"] = parts[0][:5]
-                            if len(parts) >= 2:
-                                seq_items[seq_idx]["cout"] = parts[1][:5]
-                            seq_idx += 1
-
+                df_to_save = st.session_state[ed_state_key]
                 blocked_hits: List[str] = []
                 invalid_hits: List[str] = []
                 valid_to_save: List[Dict[str, Any]] = []
 
-                for row_item in rows_to_process:
-                    d_disp = str(row_item.get("date_disp") or "").strip()
-                    raw_cin = str(row_item.get("cin") or "").strip()
-                    raw_cout = str(row_item.get("cout") or "").strip()
+                for idx_s in range(len(df_to_save)):
+                    d_disp = str(df_to_save.at[idx_s, "التاريخ"] or "").strip()
+                    raw_cin = str(df_to_save.at[idx_s, "دخول"] if pd.notna(df_to_save.at[idx_s, "دخول"]) else "").strip()
+                    raw_cout = str(df_to_save.at[idx_s, "انصراف"] if pd.notna(df_to_save.at[idx_s, "انصراف"]) else "").strip()
                     if not raw_cin and not raw_cout:
                         continue
 
@@ -4145,6 +4045,7 @@ def render_attendance_and_payroll(
                         )
 
                     if valid_to_save:
+                        st.session_state.pop(ed_state_key, None)
                         write_audit_log(
                             "attendance_logs",
                             "manual_attendance",
