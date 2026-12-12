@@ -3899,28 +3899,19 @@ def render_attendance_and_payroll(
                         border-radius: 10px !important;
                         overflow: hidden !important;
                     }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"],
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] > div,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] span {
+                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] {
                         background-color: #dbeafe !important;
                         color: #0f172a !important;
                         font-weight: 800 !important;
-                        font-size: 14.5px !important;
+                        font-size: 13.5px !important;
                         text-align: center !important;
                         justify-content: center !important;
-                        align-items: center !important;
-                        width: 100% !important;
                     }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"],
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] > div,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] span,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] input {
+                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] {
                         font-weight: 800 !important;
-                        font-size: 14px !important;
+                        font-size: 13.5px !important;
                         text-align: center !important;
                         justify-content: center !important;
-                        align-items: center !important;
-                        width: 100% !important;
                     }
                 </style>
                 """,
@@ -4040,43 +4031,25 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
+                def _style_range_rows(row_sr: pd.Series) -> List[str]:
+                    st_t = str(row_sr.get("الحالة") or "").strip()
+                    if st_t == "جمعة" or st_t.startswith("إجازة رسمية"):
+                        return ["background-color: #fee2e2; color: #991b1b; font-weight: 800;"] * len(row_sr)
+                    if st_t.startswith("إجازة"):
+                        return ["background-color: #fef9c3; color: #854d0e; font-weight: 800;"] * len(row_sr)
+                    return ["background-color: #ffffff; color: #0f172a; font-weight: 800;"] * len(row_sr)
+
                 st.caption("💡 الصق مواعيدك داخل (دخول) و(انصراف) في الخلايا أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
                 cur_rng_df = st.session_state[range_df_store_key]
                 if not cur_rng_df.empty:
-                    # عرض جدول معاينة منسق RTL بالألوان وتوسيط واضح للتواريخ والحالة
-                    _rng_th = "".join(f"<th>{c}</th>" for c in ["التاريخ", "الحالة", "دخول", "انصراف"])
-                    _rng_trs = []
-                    for _, _rr in cur_rng_df.iterrows():
-                        _st_v = str(_rr.get("الحالة") or "").strip()
-                        if _st_v == "جمعة" or _st_v.startswith("إجازة رسمية"):
-                            _bg = "#fee2e2"; _fg = "#991b1b"
-                        elif _st_v.startswith("إجازة"):
-                            _bg = "#fef9c3"; _fg = "#854d0e"
-                        else:
-                            _bg = "#ffffff"; _fg = "#0f172a"
-                        _tds = "".join(
-                            f"<td style='background:{_bg};color:{_fg};font-weight:800;text-align:center !important;'>{_rr.get(col) or '—'}</td>"
-                            for col in ["التاريخ", "الحالة", "دخول", "انصراف"]
-                        )
-                        _rng_trs.append(f"<tr>{_tds}</tr>")
-                    st.markdown(
-                        "<style>"
-                        ".rng-prev-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;margin-bottom:8px;border-radius:8px;overflow:hidden;}"
-                        ".rng-prev-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:9px 8px;border:1px solid #cbd5e1;text-align:center !important;}"
-                        ".rng-prev-tbl td{padding:8px 8px;border:1px solid #e2e8f0;font-size:14px;font-weight:800;text-align:center !important;}"
-                        "</style>"
-                        f"<table class='rng-prev-tbl'><thead><tr>{_rng_th}</tr></thead><tbody>{''.join(_rng_trs)}</tbody></table>",
-                        unsafe_allow_html=True,
-                    )
                     with st.container(key=f"range_paste_ed_{range_key_sig}"):
                         edited_rng_df = st.data_editor(
-                            cur_rng_df,
-                            column_order=["التاريخ", "الحالة", "دخول", "انصراف"],
+                            cur_rng_df.style.apply(_style_range_rows, axis=1),
                             column_config={
                                 "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
                                 "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
-                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
-                                "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
+                                "دخول": st.column_config.TextColumn("دخول", width="small"),
+                                "انصراف": st.column_config.TextColumn("انصراف", width="small"),
                             },
                             num_rows="fixed",
                             hide_index=True,
@@ -4112,40 +4085,18 @@ def render_attendance_and_payroll(
                 <script>
                 (function() {
                     const doc = window.parent.document;
-                    if (!doc.__osamaCtrlEnterBound) {
-                        doc.__osamaCtrlEnterBound = true;
-                        doc.addEventListener('keydown', function(e) {
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                                const btns = Array.from(doc.querySelectorAll('button'));
-                                const targetBtn = btns.find(b => b.innerText && b.innerText.includes('رفع إلى الجدول للمراجعة'));
-                                if (targetBtn) {
-                                    e.preventDefault();
-                                    targetBtn.click();
-                                }
+                    if (doc.__osamaCtrlEnterBound) return;
+                    doc.__osamaCtrlEnterBound = true;
+                    doc.addEventListener('keydown', function(e) {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            const btns = Array.from(doc.querySelectorAll('button'));
+                            const targetBtn = btns.find(b => b.innerText && b.innerText.includes('رفع إلى الجدول للمراجعة'));
+                            if (targetBtn) {
+                                e.preventDefault();
+                                targetBtn.click();
                             }
-                        }, true);
-                    }
-                    function centerRangeDataEditor() {
-                        const editors = doc.querySelectorAll('[class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"]');
-                        editors.forEach(ed => {
-                            ed.style.direction = 'rtl';
-                            const headers = ed.querySelectorAll('[role="columnheader"], [role="columnheader"] *');
-                            headers.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
-                                el.style.fontWeight = '800';
-                            });
-                            const cells = ed.querySelectorAll('[role="gridcell"], [role="gridcell"] *');
-                            cells.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
-                                el.style.fontWeight = '800';
-                            });
-                        });
-                    }
-                    centerRangeDataEditor();
-                    setTimeout(centerRangeDataEditor, 150);
-                    setTimeout(centerRangeDataEditor, 500);
+                        }
+                    }, true);
                 })();
                 </script>
                 """,
