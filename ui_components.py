@@ -4040,25 +4040,37 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
-                def _style_range_rows(row_sr: pd.Series) -> List[str]:
-                    st_t = str(row_sr.get("الحالة") or "").strip()
-                    if st_t == "جمعة" or st_t.startswith("إجازة رسمية"):
-                        return ["background-color: #fee2e2; color: #991b1b; font-weight: 800; text-align: center;"] * len(row_sr)
-                    if st_t.startswith("إجازة"):
-                        return ["background-color: #fef9c3; color: #854d0e; font-weight: 800; text-align: center;"] * len(row_sr)
-                    return ["background-color: #ffffff; color: #0f172a; font-weight: 800; text-align: center;"] * len(row_sr)
-
                 st.caption("💡 الصق مواعيدك داخل (دخول) و(انصراف) في الخلايا أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
                 cur_rng_df = st.session_state[range_df_store_key]
                 if not cur_rng_df.empty:
-                    styled_rng = (
-                        cur_rng_df.style
-                        .apply(_style_range_rows, axis=1)
-                        .set_properties(**{"text-align": "center", "font-weight": "800"})
+                    # عرض جدول معاينة منسق RTL بالألوان وتوسيط واضح للتواريخ والحالة
+                    _rng_th = "".join(f"<th>{c}</th>" for c in ["التاريخ", "الحالة", "دخول", "انصراف"])
+                    _rng_trs = []
+                    for _, _rr in cur_rng_df.iterrows():
+                        _st_v = str(_rr.get("الحالة") or "").strip()
+                        if _st_v == "جمعة" or _st_v.startswith("إجازة رسمية"):
+                            _bg = "#fee2e2"; _fg = "#991b1b"
+                        elif _st_v.startswith("إجازة"):
+                            _bg = "#fef9c3"; _fg = "#854d0e"
+                        else:
+                            _bg = "#ffffff"; _fg = "#0f172a"
+                        _tds = "".join(
+                            f"<td style='background:{_bg};color:{_fg};font-weight:800;text-align:center !important;'>{_rr.get(col) or '—'}</td>"
+                            for col in ["التاريخ", "الحالة", "دخول", "انصراف"]
+                        )
+                        _rng_trs.append(f"<tr>{_tds}</tr>")
+                    st.markdown(
+                        "<style>"
+                        ".rng-prev-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;margin-bottom:8px;border-radius:8px;overflow:hidden;}"
+                        ".rng-prev-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:9px 8px;border:1px solid #cbd5e1;text-align:center !important;}"
+                        ".rng-prev-tbl td{padding:8px 8px;border:1px solid #e2e8f0;font-size:14px;font-weight:800;text-align:center !important;}"
+                        "</style>"
+                        f"<table class='rng-prev-tbl'><thead><tr>{_rng_th}</tr></thead><tbody>{''.join(_rng_trs)}</tbody></table>",
+                        unsafe_allow_html=True,
                     )
                     with st.container(key=f"range_paste_ed_{range_key_sig}"):
                         edited_rng_df = st.data_editor(
-                            styled_rng,
+                            cur_rng_df,
                             column_order=["التاريخ", "الحالة", "دخول", "انصراف"],
                             column_config={
                                 "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
