@@ -3835,6 +3835,7 @@ def render_attendance_and_payroll(
 
                 cin_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
                 cout_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
+                note_clean = str(existing_rec.get("notes") or existing_rec.get("note") or "").strip()
 
                 if status_col == "جمعة" or status_col.startswith("إجازة رسمية"):
                     bg_c = "#fee2e2"
@@ -3855,6 +3856,7 @@ def render_attendance_and_payroll(
                     "ein": int(bd["early_in"]),
                     "eout": int(bd["early_out"]),
                     "ot": int(bd["overtime_out"]),
+                    "notes": note_clean,
                     "blocked": d_disp in blocked_reason_by_disp,
                     "bg": bg_c,
                     "fg": fg_c,
@@ -3867,19 +3869,24 @@ def render_attendance_and_payroll(
                         background: #dbeafe;
                         color: #0f172a;
                         font-weight: 800;
-                        font-size: 13.5px;
+                        font-size: 13px;
                         padding: 9px 4px;
                         border: 1px solid #cbd5e1;
                         border-radius: 6px;
-                        text-align: center;
+                        text-align: center !important;
+                        justify-content: center !important;
                         white-space: nowrap;
                     }
                     .man-grid-cell {
                         padding: 7px 4px;
                         border-bottom: 1px solid #e2e8f0;
-                        font-size: 13.5px;
+                        font-size: 13px;
                         font-weight: 800;
-                        text-align: center;
+                        text-align: center !important;
+                        justify-content: center !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        min-height: 32px;
                         white-space: nowrap;
                     }
                     .man-grid-time-wrap [data-testid="stTextInput"] {
@@ -3889,55 +3896,18 @@ def render_attendance_and_payroll(
                         padding: 0.22rem 0.35rem !important;
                         min-height: 32px !important;
                         height: 32px !important;
-                        font-size: 13.5px !important;
+                        font-size: 13px !important;
                         font-weight: 800 !important;
                         text-align: center !important;
-                    }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] {
-                        direction: rtl !important;
-                        border: 1.5px solid #cbd5e1 !important;
-                        border-radius: 10px !important;
-                        overflow: hidden !important;
-                    }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"],
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] > div,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] span,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="columnheader"] p {
-                        background-color: #dbeafe !important;
-                        color: #0f172a !important;
-                        -webkit-text-fill-color: #0f172a !important;
-                        font-weight: 800 !important;
-                        font-size: 14.5px !important;
-                        text-align: center !important;
-                        justify-content: center !important;
-                        align-items: center !important;
-                        width: 100% !important;
-                        opacity: 1 !important;
-                    }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"],
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] > div,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] span,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] [role="gridcell"] p,
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] input {
-                        color: #0f172a !important;
-                        -webkit-text-fill-color: #0f172a !important;
-                        font-weight: 800 !important;
-                        font-size: 14px !important;
-                        text-align: center !important;
-                        justify-content: center !important;
-                        align-items: center !important;
-                        width: 100% !important;
-                        opacity: 1 !important;
-                    }
-                    [class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"] canvas {
-                        direction: rtl !important;
                     }
                 </style>
                 """,
                 unsafe_allow_html=True,
             )
 
-            man_hdr_cols = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
+            # In RTL layout, index 0 is rightmost and index 8 is leftmost (next to إضافي الحضور والانصراف)
+            man_col_weights = [1.2, 1.4, 1.15, 1.15, 0.85, 0.85, 0.85, 1.25, 1.7]
+            man_hdr_cols = st.columns(man_col_weights)
             man_hdr_titles = [
                 "التاريخ",
                 "الحالة / الإجازة",
@@ -3947,6 +3917,7 @@ def render_attendance_and_payroll(
                 "إضافي دخول",
                 "انصراف مبكر",
                 "إضافي الحضور والانصراف",
+                "ملاحظات",
             ]
             for mhc, mhtitle in zip(man_hdr_cols, man_hdr_titles):
                 mhc.markdown(f"<div class='man-grid-hdr'>{mhtitle}</div>", unsafe_allow_html=True)
@@ -3955,26 +3926,28 @@ def render_attendance_and_payroll(
                 for _wk, _wv in st.session_state.pop("pending_man_att_push").items():
                     st.session_state[_wk] = _wv
 
-            edited_inputs_by_disp: Dict[str, Tuple[str, str]] = {}
+            edited_inputs_by_disp: Dict[str, Tuple[str, str, str]] = {}
             for idx_mr, r_p in enumerate(man_rows_payload):
                 d_disp_k = r_p["date_disp"]
-                row_style_str = f"background-color:{r_p['bg']}; color:{r_p['fg']};"
-                r_cols_ui = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
+                row_style_str = f"background-color:{r_p['bg']}; color:{r_p['fg']}; text-align:center !important;"
+                r_cols_ui = st.columns(man_col_weights)
 
                 r_cols_ui[0].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{d_disp_k}</div>", unsafe_allow_html=True)
                 r_cols_ui[1].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['status']}</div>", unsafe_allow_html=True)
 
                 cin_widget_key = f"man_cin_{man_emp_id}_{man_ym}_{idx_mr}"
                 cout_widget_key = f"man_cout_{man_emp_id}_{man_ym}_{idx_mr}"
+                note_widget_key = f"man_note_{man_emp_id}_{man_ym}_{idx_mr}"
 
                 if r_p["blocked"]:
                     r_cols_ui[2].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
                     r_cols_ui[3].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
-                    edited_inputs_by_disp[d_disp_k] = ("", "")
                     cur_late_disp = r_p["late"]
                     cur_ein_disp = r_p["ein"]
                     cur_eout_disp = r_p["eout"]
                     cur_ot_disp = r_p["ot"]
+                    c_txt_now = ""
+                    o_txt_now = ""
                 else:
                     with r_cols_ui[2]:
                         st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
@@ -3998,7 +3971,6 @@ def render_attendance_and_payroll(
                         st.markdown("</div>", unsafe_allow_html=True)
                     c_txt_now = str(v_cin or "").strip()
                     o_txt_now = str(v_cout or "").strip()
-                    edited_inputs_by_disp[d_disp_k] = (c_txt_now, o_txt_now)
 
                     c_norm_prev = _normalize_time_text(c_txt_now) if c_txt_now else None
                     o_norm_prev = _normalize_time_text(o_txt_now) if o_txt_now else None
@@ -4024,14 +3996,29 @@ def render_attendance_and_payroll(
                 r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_eout_disp}</div>", unsafe_allow_html=True)
                 r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ot_disp}</div>", unsafe_allow_html=True)
 
+                with r_cols_ui[8]:
+                    st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
+                    v_note = st.text_input(
+                        f"ملاحظات {d_disp_k}",
+                        value=r_p["notes"],
+                        placeholder="ملاحظات...",
+                        key=note_widget_key,
+                        label_visibility="collapsed",
+                    )
+                    st.markdown("</div>", unsafe_allow_html=True)
+                n_txt_now = str(v_note or "").strip()
+                edited_inputs_by_disp[d_disp_k] = (c_txt_now, o_txt_now, n_txt_now)
+
             components.html(
                 """
                 <script>
                 (function() {
                     const doc = window.parent.document;
-                    function applyRedHighlights() {
+                    function applyRedHighlightsAndCenter() {
                         const manCells = doc.querySelectorAll('.man-grid-cell');
                         manCells.forEach(mc => {
+                            mc.style.setProperty('text-align', 'center', 'important');
+                            mc.style.setProperty('justify-content', 'center', 'important');
                             const txt = (mc.innerText || '').trim();
                             if (txt === 'جمعة' || txt.startsWith('إجازة')) {
                                 mc.style.setProperty('background-color', '#fecaca', 'important');
@@ -4039,9 +4026,9 @@ def render_attendance_and_payroll(
                             }
                         });
                     }
-                    applyRedHighlights();
-                    setTimeout(applyRedHighlights, 120);
-                    setTimeout(applyRedHighlights, 400);
+                    applyRedHighlightsAndCenter();
+                    setTimeout(applyRedHighlightsAndCenter, 120);
+                    setTimeout(applyRedHighlightsAndCenter, 400);
                 })();
                 </script>
                 """,
@@ -4057,11 +4044,12 @@ def render_attendance_and_payroll(
                 rows_to_process = []
                 for r_p in man_rows_payload:
                     d_k = r_p["date_disp"]
-                    c_val, o_val = edited_inputs_by_disp.get(d_k, (r_p["cin"], r_p["cout"]))
+                    c_val, o_val, n_val = edited_inputs_by_disp.get(d_k, (r_p["cin"], r_p["cout"], r_p["notes"]))
                     rows_to_process.append({
                         "date_disp": d_k,
                         "cin": c_val,
                         "cout": o_val,
+                        "notes": n_val,
                         "blocked": r_p["blocked"],
                         "status": r_p["status"],
                     })
@@ -4074,10 +4062,11 @@ def render_attendance_and_payroll(
                     d_disp = str(row_item.get("date_disp") or "").strip()
                     raw_cin = str(row_item.get("cin") or "").strip()
                     raw_cout = str(row_item.get("cout") or "").strip()
-                    if not raw_cin and not raw_cout:
+                    raw_note = str(row_item.get("notes") or "").strip()
+                    if not raw_cin and not raw_cout and not raw_note:
                         continue
 
-                    if d_disp in blocked_reason_by_disp:
+                    if d_disp in blocked_reason_by_disp and (raw_cin or raw_cout):
                         blocked_hits.append(f"{d_disp} ({blocked_reason_by_disp[d_disp]})")
                         continue
 
@@ -4119,6 +4108,7 @@ def render_attendance_and_payroll(
                         "early_leave_minutes": eval_res["early_leave_minutes"],
                         "overtime_minutes": eval_res["overtime_minutes"],
                         "overtime_status": eval_res["overtime_status"],
+                        "notes": raw_note,
                     })
 
                 if blocked_hits:
