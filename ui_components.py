@@ -3772,8 +3772,6 @@ def render_attendance_and_payroll(
                         st.rerun()
 
         else:
-            import json as _json_man
-
             mc1, mc2 = st.columns(2)
             with mc1:
                 st.markdown('<div class="att-lbl-bold-center">الشهر</div>', unsafe_allow_html=True)
@@ -3793,7 +3791,6 @@ def render_attendance_and_payroll(
             s_start = str(man_emp.get("work_start_time") or "09:00:00")
             s_end = str(man_emp.get("work_end_time") or "17:00:00")
 
-            grid_seed = []
             blocked_reason_by_disp: Dict[str, str] = {}
             disp_to_date_obj: Dict[str, date] = {}
             man_rows_payload = []
@@ -3849,17 +3846,6 @@ def render_attendance_and_payroll(
                     bg_c = "#ffffff"
                     fg_c = "#0f172a"
 
-                grid_seed.append({
-                    "إضافي الحضور والانصراف": bd["overtime_out"],
-                    "انصراف مبكر": bd["early_out"],
-                    "إضافي دخول": bd["early_in"],
-                    "تأخير دخول": bd["late_in"],
-                    "انصراف": cout_clean,
-                    "دخول": cin_clean,
-                    "الحالة / الإجازة": status_col,
-                    "التاريخ": d_disp,
-                })
-
                 man_rows_payload.append({
                     "date_disp": d_disp,
                     "status": status_col,
@@ -3874,7 +3860,46 @@ def render_attendance_and_payroll(
                     "fg": fg_c,
                 })
 
-            man_cols_rtl = [
+            st.markdown(
+                """
+                <style>
+                    .man-grid-hdr {
+                        background: #dbeafe;
+                        color: #0f172a;
+                        font-weight: 800;
+                        font-size: 13.5px;
+                        padding: 9px 4px;
+                        border: 1px solid #cbd5e1;
+                        border-radius: 6px;
+                        text-align: center;
+                        white-space: nowrap;
+                    }
+                    .man-grid-cell {
+                        padding: 7px 4px;
+                        border-bottom: 1px solid #e2e8f0;
+                        font-size: 13.5px;
+                        font-weight: 800;
+                        text-align: center;
+                        white-space: nowrap;
+                    }
+                    .man-grid-time-wrap [data-testid="stTextInput"] {
+                        margin-bottom: 0 !important;
+                    }
+                    .man-grid-time-wrap input {
+                        padding: 0.22rem 0.35rem !important;
+                        min-height: 32px !important;
+                        height: 32px !important;
+                        font-size: 13.5px !important;
+                        font-weight: 800 !important;
+                        text-align: center !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            man_hdr_cols = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
+            man_hdr_titles = [
                 "التاريخ",
                 "الحالة / الإجازة",
                 "دخول",
@@ -3884,47 +3909,52 @@ def render_attendance_and_payroll(
                 "انصراف مبكر",
                 "إضافي الحضور والانصراف",
             ]
-            man_th_html = "".join(
-                f"<th style='background:#dbeafe; color:#0f172a; font-weight:800; font-size:14px; padding:10px 8px; border:1px solid #cbd5e1; text-align:center; white-space:nowrap;'>{c}</th>"
-                for c in man_cols_rtl
-            )
-            man_tr_html_list: List[str] = []
-            for r_p in man_rows_payload:
-                row_bg_style = f"background-color:{r_p['bg']}; color:{r_p['fg']}; font-weight:800;"
-                dis_attr = " disabled" if r_p["blocked"] else ""
-                cin_box = (
-                    f"<input type='text' value='{r_p['cin']}' placeholder='09:00'{dis_attr} "
-                    f"style='width:86px; padding:4px 6px; border:1.5px solid #94a3b8; border-radius:6px; "
-                    f"font-family:Cairo,sans-serif; font-size:14px; font-weight:800; text-align:center; "
-                    f"color:{'#94a3b8' if r_p['blocked'] else '#0f172a'}; background:{'#f1f5f9' if r_p['blocked'] else '#ffffff'};' />"
-                )
-                cout_box = (
-                    f"<input type='text' value='{r_p['cout']}' placeholder='17:00'{dis_attr} "
-                    f"style='width:86px; padding:4px 6px; border:1.5px solid #94a3b8; border-radius:6px; "
-                    f"font-family:Cairo,sans-serif; font-size:14px; font-weight:800; text-align:center; "
-                    f"color:{'#94a3b8' if r_p['blocked'] else '#0f172a'}; background:{'#f1f5f9' if r_p['blocked'] else '#ffffff'};' />"
-                )
-                tds = [
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['date_disp']}</td>",
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['status']}</td>",
-                    f"<td style='{row_bg_style} padding:6px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{cin_box}</td>",
-                    f"<td style='{row_bg_style} padding:6px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{cout_box}</td>",
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['late']}</td>",
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['ein']}</td>",
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['eout']}</td>",
-                    f"<td style='{row_bg_style} padding:8px 8px; border:1px solid #e2e8f0; text-align:center; font-size:14px; white-space:nowrap;'>{r_p['ot']}</td>",
-                ]
-                man_tr_html_list.append(f"<tr>{''.join(tds)}</tr>")
+            for mhc, mhtitle in zip(man_hdr_cols, man_hdr_titles):
+                mhc.markdown(f"<div class='man-grid-hdr'>{mhtitle}</div>", unsafe_allow_html=True)
 
-            st.markdown(
-                f"<div style='width:100%; overflow-x:auto; direction:rtl; margin:8px 0 12px 0;'>"
-                f"<table style='width:100%; border-collapse:collapse; direction:rtl; font-family:Cairo,sans-serif; background:#ffffff; border-radius:8px; overflow:hidden;'>"
-                f"<thead><tr>{man_th_html}</tr></thead>"
-                f"<tbody>{''.join(man_tr_html_list)}</tbody>"
-                f"</table>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
+            edited_inputs_by_disp: Dict[str, Tuple[str, str]] = {}
+            for idx_mr, r_p in enumerate(man_rows_payload):
+                d_disp_k = r_p["date_disp"]
+                row_style_str = f"background-color:{r_p['bg']}; color:{r_p['fg']};"
+                r_cols_ui = st.columns([1.3, 1.5, 1.2, 1.2, 0.9, 0.9, 0.9, 1.2])
+
+                r_cols_ui[0].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{d_disp_k}</div>", unsafe_allow_html=True)
+                r_cols_ui[1].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['status']}</div>", unsafe_allow_html=True)
+
+                cin_widget_key = f"man_cin_{man_emp_id}_{man_ym}_{idx_mr}"
+                cout_widget_key = f"man_cout_{man_emp_id}_{man_ym}_{idx_mr}"
+
+                if r_p["blocked"]:
+                    r_cols_ui[2].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
+                    r_cols_ui[3].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
+                    edited_inputs_by_disp[d_disp_k] = ("", "")
+                else:
+                    with r_cols_ui[2]:
+                        st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
+                        v_cin = st.text_input(
+                            f"دخول {d_disp_k}",
+                            value=r_p["cin"],
+                            placeholder="09:00",
+                            key=cin_widget_key,
+                            label_visibility="collapsed",
+                        )
+                        st.markdown("</div>", unsafe_allow_html=True)
+                    with r_cols_ui[3]:
+                        st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
+                        v_cout = st.text_input(
+                            f"انصراف {d_disp_k}",
+                            value=r_p["cout"],
+                            placeholder="17:00",
+                            key=cout_widget_key,
+                            label_visibility="collapsed",
+                        )
+                        st.markdown("</div>", unsafe_allow_html=True)
+                    edited_inputs_by_disp[d_disp_k] = (str(v_cin or "").strip(), str(v_cout or "").strip())
+
+                r_cols_ui[4].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['late']}</div>", unsafe_allow_html=True)
+                r_cols_ui[5].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['ein']}</div>", unsafe_allow_html=True)
+                r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['eout']}</div>", unsafe_allow_html=True)
+                r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['ot']}</div>", unsafe_allow_html=True)
 
             st.markdown('<div class="att-lbl-bold-center">لصق مواعيد عدة أيام (Copy / Paste)</div>', unsafe_allow_html=True)
             bulk_paste_box = st.text_area(
@@ -3940,16 +3970,17 @@ def render_attendance_and_payroll(
                 save_man_clicked = st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn", use_container_width=True)
 
             if save_man_clicked:
-                rows_to_process = [
-                    {
-                        "date_disp": r_p["date_disp"],
-                        "cin": r_p["cin"],
-                        "cout": r_p["cout"],
+                rows_to_process = []
+                for r_p in man_rows_payload:
+                    d_k = r_p["date_disp"]
+                    c_val, o_val = edited_inputs_by_disp.get(d_k, (r_p["cin"], r_p["cout"]))
+                    rows_to_process.append({
+                        "date_disp": d_k,
+                        "cin": c_val,
+                        "cout": o_val,
                         "blocked": r_p["blocked"],
                         "status": r_p["status"],
-                    }
-                    for r_p in man_rows_payload
-                ]
+                    })
 
                 if str(bulk_paste_box or "").strip():
                     pasted_lines = [ln.strip() for ln in str(bulk_paste_box).splitlines() if ln.strip()]
@@ -4027,8 +4058,8 @@ def render_attendance_and_payroll(
 
                 if blocked_hits:
                     st.error(
-                        f"🚫 ممنوع تسجيل بصمة في الأيام التالية وتم إيقاف الحفظ بالكامل ولم يسمع شيء في الشيتات:\n"
-                        f"{' | '.join(blocked_hits)}\n"
+                        f"🚫 ممنوع تسجيل بصمة في الأيام التالية وتم إيقاف الحفظ بالكامل ولم يسمع شيء في الشيتات: "
+                        f"{' | '.join(blocked_hits)} — "
                         f"يرجى مسح القيم المدخلة/الملصوقة في هذه الأيام ثم الضغط على حفظ بصمات الشهر اليدوية."
                     )
                 elif invalid_hits:
