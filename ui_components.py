@@ -3928,6 +3928,10 @@ def render_attendance_and_payroll(
                     r_cols_ui[2].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
                     r_cols_ui[3].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>—</div>", unsafe_allow_html=True)
                     edited_inputs_by_disp[d_disp_k] = ("", "")
+                    cur_late_disp = r_p["late"]
+                    cur_ein_disp = r_p["ein"]
+                    cur_eout_disp = r_p["eout"]
+                    cur_ot_disp = r_p["ot"]
                 else:
                     with r_cols_ui[2]:
                         st.markdown('<div class="man-grid-time-wrap">', unsafe_allow_html=True)
@@ -3949,18 +3953,70 @@ def render_attendance_and_payroll(
                             label_visibility="collapsed",
                         )
                         st.markdown("</div>", unsafe_allow_html=True)
-                    edited_inputs_by_disp[d_disp_k] = (str(v_cin or "").strip(), str(v_cout or "").strip())
+                    c_txt_now = str(v_cin or "").strip()
+                    o_txt_now = str(v_cout or "").strip()
+                    edited_inputs_by_disp[d_disp_k] = (c_txt_now, o_txt_now)
 
-                r_cols_ui[4].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['late']}</div>", unsafe_allow_html=True)
-                r_cols_ui[5].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['ein']}</div>", unsafe_allow_html=True)
-                r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['eout']}</div>", unsafe_allow_html=True)
-                r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{r_p['ot']}</div>", unsafe_allow_html=True)
+                    c_norm_prev = _normalize_time_text(c_txt_now) if c_txt_now else None
+                    o_norm_prev = _normalize_time_text(o_txt_now) if o_txt_now else None
+                    if c_norm_prev or o_norm_prev:
+                        bd_prev = _compute_attendance_breakdown(
+                            {"check_in": c_norm_prev, "check_out": o_norm_prev, "scheduled_start": s_start, "scheduled_end": s_end},
+                            man_emp,
+                            grace_late,
+                            grace_early,
+                        )
+                        cur_late_disp = int(bd_prev["late_in"])
+                        cur_ein_disp = int(bd_prev["early_in"])
+                        cur_eout_disp = int(bd_prev["early_out"])
+                        cur_ot_disp = int(bd_prev["overtime_out"])
+                    else:
+                        cur_late_disp = 0
+                        cur_ein_disp = 0
+                        cur_eout_disp = 0
+                        cur_ot_disp = 0
 
-            st.markdown('<div class="att-lbl-bold-center">لصق مواعيد عدة أيام (Copy / Paste)</div>', unsafe_allow_html=True)
+                r_cols_ui[4].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_late_disp}</div>", unsafe_allow_html=True)
+                r_cols_ui[5].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ein_disp}</div>", unsafe_allow_html=True)
+                r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_eout_disp}</div>", unsafe_allow_html=True)
+                r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ot_disp}</div>", unsafe_allow_html=True)
+
+            st.markdown('<div class="att-lbl-bold-center">إدخال / لصق مواعيد لعدة أيام بالتاريخ (منسّق ومضبوط)</div>', unsafe_allow_html=True)
+            avail_man_dates = [r_p["date_disp"] for r_p in man_rows_payload if not r_p["blocked"]]
+            if avail_man_dates:
+                bp_c1, bp_c2, bp_c3, bp_c4 = st.columns([1.5, 1.2, 1.2, 1.2])
+                with bp_c1:
+                    st.markdown('<div class="att-lbl-bold-center">من تاريخ</div>', unsafe_allow_html=True)
+                    bp_from_d = st.selectbox("من تاريخ", avail_man_dates, index=0, key=f"bp_from_{man_emp_id}_{man_ym}", label_visibility="collapsed")
+                with bp_c2:
+                    st.markdown('<div class="att-lbl-bold-center">إلى تاريخ</div>', unsafe_allow_html=True)
+                    bp_to_d = st.selectbox("إلى تاريخ", avail_man_dates, index=len(avail_man_dates) - 1, key=f"bp_to_{man_emp_id}_{man_ym}", label_visibility="collapsed")
+                with bp_c3:
+                    st.markdown('<div class="att-lbl-bold-center">دخول افتراضي</div>', unsafe_allow_html=True)
+                    bp_cin_def = st.text_input("دخول افتراضي", value="09:00", key=f"bp_cin_{man_emp_id}_{man_ym}", label_visibility="collapsed")
+                with bp_c4:
+                    st.markdown('<div class="att-lbl-bold-center">انصراف افتراضي</div>', unsafe_allow_html=True)
+                    bp_cout_def = st.text_input("انصراف افتراضي", value="17:00", key=f"bp_cout_{man_emp_id}_{man_ym}", label_visibility="collapsed")
+
+                _, mid_apply_rng_col, _ = st.columns([1.5, 2.0, 1.5])
+                with mid_apply_rng_col:
+                    if st.button("⚡ تطبيق على النطاق المختار في الجدول", key=f"bp_apply_btn_{man_emp_id}_{man_ym}", use_container_width=True):
+                        dt_a = disp_to_date_obj.get(bp_from_d)
+                        dt_b = disp_to_date_obj.get(bp_to_d)
+                        if dt_a and dt_b and dt_b >= dt_a:
+                            for idx_mr2, r_p2 in enumerate(man_rows_payload):
+                                if r_p2["blocked"]:
+                                    continue
+                                d_obj2 = disp_to_date_obj.get(r_p2["date_disp"])
+                                if d_obj2 and dt_a <= d_obj2 <= dt_b:
+                                    st.session_state[f"man_cin_{man_emp_id}_{man_ym}_{idx_mr2}"] = str(bp_cin_def or "").strip()[:5]
+                                    st.session_state[f"man_cout_{man_emp_id}_{man_ym}_{idx_mr2}"] = str(bp_cout_def or "").strip()[:5]
+                            st.rerun()
+
             bulk_paste_box = st.text_area(
-                "لصق مواعيد عدة أيام (Copy / Paste)",
-                placeholder="مثال (سطر لكل يوم): 09:00\t17:00 أو 09:00,17:00",
-                height=72,
+                "لصق مواعيد منسّقة (تاريخ، دخول، انصراف)",
+                placeholder="مثال (سطر لكل يوم): 15/12/2026 09:00 17:00 أو 09:00 17:00 بالترتيب",
+                height=68,
                 key=f"man_paste_area_{man_emp_id}_{man_ym}",
                 label_visibility="collapsed",
             )
@@ -3984,22 +4040,36 @@ def render_attendance_and_payroll(
 
                 if str(bulk_paste_box or "").strip():
                     pasted_lines = [ln.strip() for ln in str(bulk_paste_box).splitlines() if ln.strip()]
-                    p_idx = 0
-                    for r_item in rows_to_process:
-                        if p_idx >= len(pasted_lines):
-                            break
-                        if r_item["blocked"]:
-                            continue
+                    by_disp_lookup = {item_r["date_disp"]: item_r for item_r in rows_to_process}
+                    seq_items = [item_r for item_r in rows_to_process if not item_r["blocked"]]
+                    seq_idx = 0
+                    for ln_p in pasted_lines:
                         parts = [
                             seg.strip()
-                            for seg in pasted_lines[p_idx].replace(",", "\t").replace(";", "\t").split("\t")
+                            for seg in ln_p.replace(",", "	").replace(";", "	").replace(" / ", "	").split("	")
                             if seg.strip()
                         ]
-                        if len(parts) >= 1:
-                            r_item["cin"] = parts[0][:5]
-                        if len(parts) >= 2:
-                            r_item["cout"] = parts[1][:5]
-                        p_idx += 1
+                        if not parts:
+                            continue
+                        if len(parts) >= 3 and ("/" in parts[0] or "-" in parts[0]):
+                            dt_m = parse_date_safe(parts[0])
+                            if not dt_m and "/" in parts[0]:
+                                try:
+                                    dt_m = datetime.strptime(parts[0], "%d/%m/%Y").date()
+                                except ValueError:
+                                    dt_m = None
+                            disp_target = dt_m.strftime("%d/%m/%Y") if dt_m else parts[0]
+                            if disp_target in by_disp_lookup and not by_disp_lookup[disp_target]["blocked"]:
+                                by_disp_lookup[disp_target]["cin"] = parts[1][:5]
+                                by_disp_lookup[disp_target]["cout"] = parts[2][:5]
+                        else:
+                            if seq_idx >= len(seq_items):
+                                break
+                            if len(parts) >= 1:
+                                seq_items[seq_idx]["cin"] = parts[0][:5]
+                            if len(parts) >= 2:
+                                seq_items[seq_idx]["cout"] = parts[1][:5]
+                            seq_idx += 1
 
                 blocked_hits: List[str] = []
                 invalid_hits: List[str] = []
