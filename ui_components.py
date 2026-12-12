@@ -4054,177 +4054,79 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
-                st.caption("💡 الصق مواعيدك داخل (دخول) و(انصراف) في الخلايا أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
+                st.caption("💡 أدخل أو الصق مواعيدك داخل (دخول) و(انصراف) في الحقول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
                 cur_rng_df = st.session_state[range_df_store_key]
                 if not cur_rng_df.empty:
                     with st.container(key=f"range_paste_ed_{range_key_sig}"):
-                        display_rng_df = cur_rng_df.copy()
-                        for _c_col in ["التاريخ", "الحالة", "دخول", "انصراف"]:
-                            if _c_col in display_rng_df.columns:
-                                display_rng_df[_c_col] = display_rng_df[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
-
-                        # Render clean RTL grid with centered التاريخ and visible الدخول/الانصراف inputs + direct Excel paste support
-                        _grid_cols = ["التاريخ", "الحالة", "دخول", "انصراف"]
-                        _gh_html = "".join(f"<th>{c}</th>" for c in _grid_cols)
-                        _gb_tr = []
-                        _idx_by_disp = {r_x["date_disp"]: i_x for i_x, r_x in enumerate(man_rows_payload)}
-
                         st.markdown(
                             "<style>"
-                            ".paste-sheet-wrap{width:100%;overflow-x:auto;direction:rtl;margin:6px 0 10px 0;}"
-                            ".paste-sheet-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:10px;overflow:hidden;border:1.5px solid #cbd5e1;}"
-                            ".paste-sheet-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:10px 8px;border:1px solid #cbd5e1;text-align:center !important;}"
-                            ".paste-sheet-tbl td{padding:7px 8px;border:1px solid #e2e8f0;font-size:14px;font-weight:800;color:#0f172a;text-align:center !important;vertical-align:middle;}"
-                            ".paste-time-inp{width:100%;max-width:120px;height:32px;border:1.5px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#0f172a;font-family:'Cairo',sans-serif;font-size:14px;font-weight:800;text-align:center !important;outline:none;padding:2px 6px;}"
-                            ".paste-time-inp:focus{border-color:#0f4c5c;background:#ffffff;}"
+                            ".rng-hdr-box{background:#dbeafe;color:#0f172a;font-weight:800;font-size:15px;padding:10px 6px;border:1px solid #cbd5e1;border-radius:7px;text-align:center !important;width:100% !important;}"
+                            ".rng-cell-box{padding:8px 6px;border-bottom:1px solid #e2e8f0;font-size:14.5px;font-weight:800;text-align:center !important;width:100% !important;}"
+                            ".rng-inp-wrap [data-testid='stTextInput']{margin-bottom:0 !important;}"
+                            ".rng-inp-wrap input{text-align:center !important;font-weight:800 !important;font-size:14.5px !important;padding:4px 6px !important;min-height:34px !important;height:34px !important;}"
                             "</style>",
                             unsafe_allow_html=True,
                         )
+                        rh_cols = st.columns([1.4, 1.4, 1.3, 1.3])
+                        for rh_c, rh_t in zip(rh_cols, ["التاريخ", "الحالة", "دخول", "انصراف"]):
+                            rh_c.markdown(f"<div class='rng-hdr-box'>{rh_t}</div>", unsafe_allow_html=True)
 
-                        # Sync values via hidden text inputs inside a compact row so Streamlit reads & saves them reliably
-                        _row_pairs_html = []
-                        for _ri in range(len(display_rng_df)):
-                            _d_txt = str(display_rng_df.at[_ri, "التاريخ"] or "").strip()
-                            _s_txt = str(display_rng_df.at[_ri, "الحالة"] or "").strip()
-                            _c_txt = str(display_rng_df.at[_ri, "دخول"] or "").strip()
-                            _o_txt = str(display_rng_df.at[_ri, "انصراف"] or "").strip()
+                        _idx_by_disp = {r_x["date_disp"]: i_x for i_x, r_x in enumerate(man_rows_payload)}
+                        synced_rng_rows = []
+                        for _ri in range(len(cur_rng_df)):
+                            _d_txt = str(cur_rng_df.at[_ri, "التاريخ"] or "").strip()
+                            _s_txt = str(cur_rng_df.at[_ri, "الحالة"] or "").strip()
+                            _c_seed = str(cur_rng_df.at[_ri, "دخول"] if "دخول" in cur_rng_df.columns and pd.notna(cur_rng_df.at[_ri, "دخول"]) else "").strip()
+                            _o_seed = str(cur_rng_df.at[_ri, "انصراف"] if "انصراف" in cur_rng_df.columns and pd.notna(cur_rng_df.at[_ri, "انصراف"]) else "").strip()
 
                             _t_idx = _idx_by_disp.get(_d_txt)
                             _is_blk = bool(_t_idx is not None and man_rows_payload[_t_idx]["blocked"])
                             if _s_txt == "جمعة" or _s_txt.startswith("إجازة رسمية"):
-                                _r_bg = "#fee2e2"; _r_fg = "#991b1b"
+                                _st_style = "background:#fee2e2;color:#991b1b;"
                             elif _s_txt.startswith("إجازة"):
-                                _r_bg = "#fef9c3"; _r_fg = "#854d0e"
+                                _st_style = "background:#fef9c3;color:#854d0e;"
                             else:
-                                _r_bg = "#ffffff"; _r_fg = "#0f172a"
+                                _st_style = "background:#ffffff;color:#0f172a;"
+
+                            rc_ui = st.columns([1.4, 1.4, 1.3, 1.3])
+                            rc_ui[0].markdown(f"<div class='rng-cell-box' style='{_st_style}'>{_d_txt}</div>", unsafe_allow_html=True)
+                            rc_ui[1].markdown(f"<div class='rng-cell-box' style='{_st_style}'>{_s_txt or '—'}</div>", unsafe_allow_html=True)
 
                             if _is_blk:
-                                _cin_cell = "<span style='color:#94a3b8;'>—</span>"
-                                _cout_cell = "<span style='color:#94a3b8;'>—</span>"
+                                rc_ui[2].markdown(f"<div class='rng-cell-box' style='{_st_style}'>—</div>", unsafe_allow_html=True)
+                                rc_ui[3].markdown(f"<div class='rng-cell-box' style='{_st_style}'>—</div>", unsafe_allow_html=True)
+                                c_out_val = ""
+                                o_out_val = ""
                             else:
-                                _cin_cell = f"<input type='text' class='paste-time-inp p-cin-box' data-row='{_ri}' value='{_c_txt}' placeholder='09:00' />"
-                                _cout_cell = f"<input type='text' class='paste-time-inp p-cout-box' data-row='{_ri}' value='{_o_txt}' placeholder='17:00' />"
+                                with rc_ui[2]:
+                                    st.markdown("<div class='rng-inp-wrap'>", unsafe_allow_html=True)
+                                    c_out_val = st.text_input(
+                                        f"rng_cin_{_ri}",
+                                        value=_c_seed,
+                                        placeholder="09:00",
+                                        key=f"rng_cin_{range_key_sig}_{_ri}",
+                                        label_visibility="collapsed",
+                                    )
+                                    st.markdown("</div>", unsafe_allow_html=True)
+                                with rc_ui[3]:
+                                    st.markdown("<div class='rng-inp-wrap'>", unsafe_allow_html=True)
+                                    o_out_val = st.text_input(
+                                        f"rng_cout_{_ri}",
+                                        value=_o_seed,
+                                        placeholder="17:00",
+                                        key=f"rng_cout_{range_key_sig}_{_ri}",
+                                        label_visibility="collapsed",
+                                    )
+                                    st.markdown("</div>", unsafe_allow_html=True)
 
-                            _row_pairs_html.append(
-                                f"<tr style='background:{_r_bg};color:{_r_fg};'>"
-                                f"<td style='text-align:center !important;'>{_d_txt}</td>"
-                                f"<td style='text-align:center !important;'>{_s_txt or '—'}</td>"
-                                f"<td style='text-align:center !important;'>{_cin_cell}</td>"
-                                f"<td style='text-align:center !important;'>{_cout_cell}</td>"
-                                f"</tr>"
-                            )
+                            synced_rng_rows.append({
+                                "التاريخ": _d_txt,
+                                "الحالة": _s_txt,
+                                "دخول": str(c_out_val or "").strip(),
+                                "انصراف": str(o_out_val or "").strip(),
+                            })
 
-                        st.markdown(
-                            f"<div class='paste-sheet-wrap'><table class='paste-sheet-tbl' id='paste_sheet_tbl_{range_key_sig}'>"
-                            f"<thead><tr>{_gh_html}</tr></thead>"
-                            f"<tbody>{''.join(_row_pairs_html)}</tbody>"
-                            f"</table></div>",
-                            unsafe_allow_html=True,
-                        )
-
-                        # Keep edited_rng_df synchronized from session_state
-                        edited_rng_df = display_rng_df.copy()
-
-                        components.html(
-                            f"""
-                            <script>
-                            (function() {{
-                                const doc = window.parent.document;
-                                const tbl = doc.getElementById('paste_sheet_tbl_{range_key_sig}');
-                                if (!tbl || tbl.__pasteBound) return;
-                                tbl.__pasteBound = true;
-
-                                function triggerSaveRangeToState(rowsArr) {{
-                                    // Find hidden text area or button bridge if present
-                                    const ta = doc.querySelector('textarea[aria-label="range_paste_json_bridge_{range_key_sig}"]');
-                                    if (ta) {{
-                                        const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLTextAreaElement.prototype, 'value').set;
-                                        nativeSetter.call(ta, JSON.stringify(rowsArr));
-                                        ta.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                                        ta.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                                    }}
-                                }}
-
-                                function collectCurrentRows() {{
-                                    const trs = Array.from(tbl.querySelectorAll('tbody tr'));
-                                    return trs.map(tr => {{
-                                        const tds = tr.querySelectorAll('td');
-                                        const dVal = (tds[0] ? tds[0].innerText : '').trim();
-                                        const sVal = (tds[1] ? tds[1].innerText : '').trim();
-                                        const cInp = tr.querySelector('.p-cin-box');
-                                        const oInp = tr.querySelector('.p-cout-box');
-                                        return {{
-                                            'التاريخ': dVal,
-                                            'الحالة': sVal === '—' ? '' : sVal,
-                                            'دخول': cInp ? cInp.value.trim() : '',
-                                            'انصراف': oInp ? oInp.value.trim() : ''
-                                        }};
-                                    }});
-                                }}
-
-                                tbl.addEventListener('paste', function(e) {{
-                                    const active = doc.activeElement;
-                                    if (!active || (!active.classList.contains('p-cin-box') && !active.classList.contains('p-cout-box'))) return;
-                                    const text = (e.clipboardData || window.clipboardData).getData('text');
-                                    if (!text) return;
-                                    const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-                                    if (!lines.length) return;
-                                    e.preventDefault();
-
-                                    const startRow = parseInt(active.getAttribute('data-row') || '0', 10);
-                                    const isCinStart = active.classList.contains('p-cin-box');
-                                    const trs = Array.from(tbl.querySelectorAll('tbody tr'));
-
-                                    lines.forEach((line, idxOff) => {{
-                                        const targetTr = trs[startRow + idxOff];
-                                        if (!targetTr) return;
-                                        const parts = line.split(/\t|,|;/).map(p => p.trim());
-                                        const cInp = targetTr.querySelector('.p-cin-box');
-                                        const oInp = targetTr.querySelector('.p-cout-box');
-                                        if (parts.length >= 2) {{
-                                            if (cInp) cInp.value = parts[0].slice(0, 5);
-                                            if (oInp) oInp.value = parts[1].slice(0, 5);
-                                        }} else {{
-                                            if (isCinStart && cInp) cInp.value = parts[0].slice(0, 5);
-                                            else if (!isCinStart && oInp) oInp.value = parts[0].slice(0, 5);
-                                        }}
-                                    }});
-                                    triggerSaveRangeToState(collectCurrentRows());
-                                }}, true);
-
-                                tbl.addEventListener('change', function() {{
-                                    triggerSaveRangeToState(collectCurrentRows());
-                                }}, true);
-                            }})();
-                            </script>
-                            """,
-                            height=0,
-                        )
-
-                        _bridge_key = f"range_paste_json_bridge_{range_key_sig}"
-                        st.markdown(
-                            f"<style>[class*='st-key-{_bridge_key}']{{position:fixed !important;left:-9999px !important;top:-9999px !important;width:1px !important;height:1px !important;overflow:hidden !important;}}</style>",
-                            unsafe_allow_html=True,
-                        )
-                        with st.container(key=_bridge_key):
-                            _raw_bridge_json = st.text_area(
-                                _bridge_key,
-                                value=display_rng_df.to_json(orient="records", force_ascii=False),
-                                key=f"ta_{_bridge_key}",
-                            )
-                        try:
-                            import json as _p_json
-                            _parsed_bridge = _p_json.loads(_raw_bridge_json or "[]")
-                            if isinstance(_parsed_bridge, list) and _parsed_bridge:
-                                _rebuilt_df = pd.DataFrame(_parsed_bridge)
-                                for _rc in ["التاريخ", "الحالة", "دخول", "انصراف"]:
-                                    if _rc not in _rebuilt_df.columns:
-                                        _rebuilt_df[_rc] = ""
-                                edited_rng_df = _rebuilt_df[["التاريخ", "الحالة", "دخول", "انصراف"]]
-                                st.session_state[range_df_store_key] = edited_rng_df
-                        except Exception:
-                            pass
-                    if edited_rng_df is not None:
+                        edited_rng_df = pd.DataFrame(synced_rng_rows)
                         st.session_state[range_df_store_key] = edited_rng_df
 
                     _, mid_push_up_col, _ = st.columns([1.5, 2.0, 1.5])
