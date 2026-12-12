@@ -4047,6 +4047,7 @@ def render_attendance_and_payroll(
                                 "الحالة": r_p_rng["status"],
                                 "دخول": "",
                                 "انصراف": "",
+                                "ملاحظات": "",
                             })
 
                 range_key_sig = f"{man_emp_id}_{man_ym}_{bp_from_d}_{bp_to_d}"
@@ -4054,17 +4055,22 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
-                st.caption("💡 انسخ والصق مواعيد (دخول) و(انصراف) مباشرة من الإكسيل داخل الجدول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
+                # تلوين واضح لأيام الجمعة والإجازات في جدول الشهور اليدوي العلوي (أحمر فاتح وواضح)
+                friday_or_holiday_row_idxs = [
+                    idx_r for idx_r, r_item in enumerate(man_rows_payload)
+                    if r_item["blocked"] or r_item["status"] == "جمعة" or str(r_item["status"]).startswith("إجازة")
+                ]
+
+                st.caption("💡 انسخ والصق مواعيد (دخول) و(انصراف) واكتب (ملاحظات) مباشرة داخل الجدول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
                 cur_rng_df = st.session_state[range_df_store_key]
                 if not cur_rng_df.empty:
                     with st.container(key=f"range_paste_ed_{range_key_sig}"):
                         seed_rng = cur_rng_df.copy()
-                        for _c_col in ["التاريخ", "الحالة", "دخول", "انصراف"]:
+                        for _c_col in ["التاريخ", "الحالة", "دخول", "انصراف", "ملاحظات"]:
                             if _c_col not in seed_rng.columns:
                                 seed_rng[_c_col] = ""
                             seed_rng[_c_col] = seed_rng[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
-                        # Order columns so التاريخ is at the far right and انصراف is on the left
-                        visual_cols_order = ["التاريخ", "الحالة", "دخول", "انصراف"]
+                        visual_cols_order = ["التاريخ", "الحالة", "دخول", "انصراف", "ملاحظات"]
                         seed_rng = seed_rng[list(reversed(visual_cols_order))]
 
                         st.markdown(
@@ -4090,6 +4096,7 @@ def render_attendance_and_payroll(
                         edited_rng_df = st.data_editor(
                             seed_rng,
                             column_config={
+                                "ملاحظات": st.column_config.TextColumn("ملاحظات", width="medium"),
                                 "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
                                 "دخول": st.column_config.TextColumn("دخول", width="medium"),
                                 "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
@@ -4101,7 +4108,7 @@ def render_attendance_and_payroll(
                             key=f"de_range_paste_{range_key_sig}",
                         )
                         if edited_rng_df is not None:
-                            st.session_state[range_df_store_key] = edited_rng_df[["التاريخ", "الحالة", "دخول", "انصراف"]]
+                            st.session_state[range_df_store_key] = edited_rng_df[["التاريخ", "الحالة", "دخول", "انصراف", "ملاحظات"]]
 
                     _, mid_push_up_col, _ = st.columns([1.5, 2.0, 1.5])
                     with mid_push_up_col:
@@ -4126,45 +4133,72 @@ def render_attendance_and_payroll(
                             st.rerun()
 
             components.html(
-                """
+                f"""
                 <script>
-                (function() {
+                (function() {{
                     const doc = window.parent.document;
-                    if (!doc.__osamaCtrlEnterBound) {
+                    if (!doc.__osamaCtrlEnterBound) {{
                         doc.__osamaCtrlEnterBound = true;
-                        doc.addEventListener('keydown', function(e) {
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                        doc.addEventListener('keydown', function(e) {{
+                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {{
                                 const btns = Array.from(doc.querySelectorAll('button'));
                                 const targetBtn = btns.find(b => b.innerText && b.innerText.includes('رفع إلى الجدول للمراجعة'));
-                                if (targetBtn) {
+                                if (targetBtn) {{
                                     e.preventDefault();
                                     targetBtn.click();
-                                }
-                            }
-                        }, true);
-                    }
-                    function centerRangeDataEditor() {
+                                }}
+                            }}
+                        }}, true);
+                    }}
+                    const redRowIndices = {friday_or_holiday_row_idxs};
+                    function styleRangeDataEditorAndRows() {{
                         const editors = doc.querySelectorAll('[class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"]');
-                        editors.forEach(ed => {
-                            ed.style.direction = 'rtl';
+                        editors.forEach(ed => {{
+                            ed.style.direction = 'ltr';
                             const headers = ed.querySelectorAll('[role="columnheader"], [role="columnheader"] *');
-                            headers.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
+                            headers.forEach(el => {{
+                                el.style.textAlign = 'right';
+                                el.style.justifyContent = 'flex-end';
                                 el.style.fontWeight = '800';
-                            });
+                            }});
                             const cells = ed.querySelectorAll('[role="gridcell"], [role="gridcell"] *');
-                            cells.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
+                            cells.forEach(el => {{
+                                el.style.textAlign = 'right';
+                                el.style.justifyContent = 'flex-end';
                                 el.style.fontWeight = '800';
-                            });
-                        });
-                    }
-                    centerRangeDataEditor();
-                    setTimeout(centerRangeDataEditor, 150);
-                    setTimeout(centerRangeDataEditor, 500);
-                })();
+                            }});
+                            // Highlight Friday and holiday rows in red inside gridcells
+                            const rowMap = new Map();
+                            ed.querySelectorAll('[role="gridcell"]').forEach(gc => {{
+                                const topPx = Math.round(gc.getBoundingClientRect().top);
+                                if (!rowMap.has(topPx)) rowMap.set(topPx, []);
+                                rowMap.get(topPx).push(gc);
+                            }});
+                            const sortedTops = Array.from(rowMap.keys()).sort((a, b) => a - b);
+                            sortedTops.forEach((tKey, rPos) => {{
+                                if (redRowIndices.includes(rPos)) {{
+                                    rowMap.get(tKey).forEach(gc => {{
+                                        gc.style.backgroundColor = '#fecaca';
+                                        gc.style.color = '#991b1b';
+                                    }});
+                                }}
+                            }});
+                        }});
+
+                        // Also reinforce red highlight on Friday/holiday rows in the manual attendance grid
+                        const manCells = doc.querySelectorAll('.man-grid-cell');
+                        manCells.forEach(mc => {{
+                            const txt = (mc.innerText || '').trim();
+                            if (txt === 'جمعة' || txt.startsWith('إجازة')) {{
+                                mc.style.backgroundColor = '#fecaca';
+                                mc.style.color = '#991b1b';
+                            }}
+                        }});
+                    }}
+                    styleRangeDataEditorAndRows();
+                    setTimeout(styleRangeDataEditorAndRows, 150);
+                    setTimeout(styleRangeDataEditorAndRows, 500);
+                }})();
                 </script>
                 """,
                 height=0,
