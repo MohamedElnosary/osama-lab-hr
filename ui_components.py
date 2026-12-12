@@ -4024,146 +4024,24 @@ def render_attendance_and_payroll(
                 r_cols_ui[6].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_eout_disp}</div>", unsafe_allow_html=True)
                 r_cols_ui[7].markdown(f"<div class='man-grid-cell' style='{row_style_str}'>{cur_ot_disp}</div>", unsafe_allow_html=True)
 
-            st.markdown('<div class="att-lbl-bold-center">لصق مواعيد عدة أيام (من تاريخ إلى تاريخ)</div>', unsafe_allow_html=True)
-            all_cycle_disps = [r_p["date_disp"] for r_p in man_rows_payload]
-            if all_cycle_disps:
-                bp_c1, bp_c2 = st.columns(2)
-                with bp_c1:
-                    st.markdown('<div class="att-lbl-bold-center">من تاريخ</div>', unsafe_allow_html=True)
-                    bp_from_d = st.selectbox("من تاريخ", all_cycle_disps, index=0, key=f"bp_from_{man_emp_id}_{man_ym}", label_visibility="collapsed")
-                with bp_c2:
-                    st.markdown('<div class="att-lbl-bold-center">إلى تاريخ</div>', unsafe_allow_html=True)
-                    bp_to_d = st.selectbox("إلى تاريخ", all_cycle_disps, index=len(all_cycle_disps) - 1, key=f"bp_to_{man_emp_id}_{man_ym}", label_visibility="collapsed")
-
-                dt_a = disp_to_date_obj.get(bp_from_d)
-                dt_b = disp_to_date_obj.get(bp_to_d)
-                range_rows_seed = []
-                if dt_a and dt_b and dt_b >= dt_a:
-                    for r_p_rng in man_rows_payload:
-                        d_o_rng = disp_to_date_obj.get(r_p_rng["date_disp"])
-                        if d_o_rng and dt_a <= d_o_rng <= dt_b:
-                            range_rows_seed.append({
-                                "التاريخ": r_p_rng["date_disp"],
-                                "الحالة": r_p_rng["status"],
-                                "دخول": "",
-                                "انصراف": "",
-                            })
-
-                range_key_sig = f"{man_emp_id}_{man_ym}_{bp_from_d}_{bp_to_d}"
-                range_df_store_key = f"range_paste_df_{range_key_sig}"
-                if range_df_store_key not in st.session_state:
-                    st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
-
-                st.caption("💡 انسخ والصق مواعيد (دخول) و(انصراف) مباشرة من الإكسيل داخل الجدول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
-                cur_rng_df = st.session_state[range_df_store_key]
-                if not cur_rng_df.empty:
-                    with st.container(key=f"range_paste_ed_{range_key_sig}"):
-                        seed_rng = cur_rng_df.copy()
-                        for _c_col in ["التاريخ", "الحالة", "دخول", "انصراف"]:
-                            if _c_col not in seed_rng.columns:
-                                seed_rng[_c_col] = ""
-                            seed_rng[_c_col] = seed_rng[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
-                        # Order columns so التاريخ is at the far right and انصراف is on the left
-                        visual_cols_order = ["التاريخ", "الحالة", "دخول", "انصراف"]
-                        seed_rng = seed_rng[list(reversed(visual_cols_order))]
-
-                        st.markdown(
-                            "<style>"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{direction:ltr !important;border:1.5px solid #cbd5e1 !important;border-radius:10px !important;overflow:hidden !important;}"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'],"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] > div,"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] span,"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] p{"
-                            "background-color:#dbeafe !important;color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:15px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'],"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] > div,"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] span,"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] p,"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] input{"
-                            "color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:14.5px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
-                            "</style>",
-                            unsafe_allow_html=True,
-                        )
-
-                        edited_rng_df = st.data_editor(
-                            seed_rng,
-                            column_config={
-                                "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
-                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
-                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
-                                "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
-                            },
-                            num_rows="fixed",
-                            use_container_width=True,
-                            hide_index=True,
-                            key=f"de_range_paste_{range_key_sig}",
-                        )
-                        if edited_rng_df is not None:
-                            st.session_state[range_df_store_key] = edited_rng_df[["التاريخ", "الحالة", "دخول", "انصراف"]]
-
-                    _, mid_push_up_col, _ = st.columns([1.5, 2.0, 1.5])
-                    with mid_push_up_col:
-                        if st.button("⬆️ رفع إلى الجدول للمراجعة (Ctrl+Enter)", key=f"push_range_up_btn_{range_key_sig}", use_container_width=True):
-                            df_push = st.session_state[range_df_store_key]
-                            disp_to_idx = {r_p_x["date_disp"]: idx_x for idx_x, r_p_x in enumerate(man_rows_payload)}
-                            pending_map: Dict[str, str] = {}
-                            for i_p in range(len(df_push)):
-                                d_p_str = str(df_push.at[i_p, "التاريخ"] or "").strip()
-                                if d_p_str not in disp_to_idx:
-                                    continue
-                                idx_target = disp_to_idx[d_p_str]
-                                if man_rows_payload[idx_target]["blocked"]:
-                                    continue
-                                c_p_val = str(df_push.at[i_p, "دخول"] if pd.notna(df_push.at[i_p, "دخول"]) else "").strip()
-                                o_p_val = str(df_push.at[i_p, "انصراف"] if pd.notna(df_push.at[i_p, "انصراف"]) else "").strip()
-                                if c_p_val:
-                                    pending_map[f"man_cin_{man_emp_id}_{man_ym}_{idx_target}"] = c_p_val[:5]
-                                if o_p_val:
-                                    pending_map[f"man_cout_{man_emp_id}_{man_ym}_{idx_target}"] = o_p_val[:5]
-                            st.session_state["pending_man_att_push"] = pending_map
-                            st.rerun()
-
             components.html(
                 """
                 <script>
                 (function() {
                     const doc = window.parent.document;
-                    if (!doc.__osamaCtrlEnterBound) {
-                        doc.__osamaCtrlEnterBound = true;
-                        doc.addEventListener('keydown', function(e) {
-                            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                                const btns = Array.from(doc.querySelectorAll('button'));
-                                const targetBtn = btns.find(b => b.innerText && b.innerText.includes('رفع إلى الجدول للمراجعة'));
-                                if (targetBtn) {
-                                    e.preventDefault();
-                                    targetBtn.click();
-                                }
+                    function applyRedHighlights() {
+                        const manCells = doc.querySelectorAll('.man-grid-cell');
+                        manCells.forEach(mc => {
+                            const txt = (mc.innerText || '').trim();
+                            if (txt === 'جمعة' || txt.startsWith('إجازة')) {
+                                mc.style.setProperty('background-color', '#fecaca', 'important');
+                                mc.style.setProperty('color', '#991b1b', 'important');
                             }
-                        }, true);
-                    }
-                    function centerRangeDataEditor() {
-                        const editors = doc.querySelectorAll('[class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"]');
-                        editors.forEach(ed => {
-                            ed.style.direction = 'rtl';
-                            const headers = ed.querySelectorAll('[role="columnheader"], [role="columnheader"] *');
-                            headers.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
-                                el.style.fontWeight = '800';
-                            });
-                            const cells = ed.querySelectorAll('[role="gridcell"], [role="gridcell"] *');
-                            cells.forEach(el => {
-                                el.style.textAlign = 'center';
-                                el.style.justifyContent = 'center';
-                                el.style.fontWeight = '800';
-                            });
                         });
                     }
-                    centerRangeDataEditor();
-                    setTimeout(centerRangeDataEditor, 150);
-                    setTimeout(centerRangeDataEditor, 500);
+                    applyRedHighlights();
+                    setTimeout(applyRedHighlights, 120);
+                    setTimeout(applyRedHighlights, 400);
                 })();
                 </script>
                 """,
