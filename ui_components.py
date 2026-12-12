@@ -3394,39 +3394,33 @@ def render_attendance_and_payroll(
         can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", user_role in ("hr", "chairman"))
 
     import json as _att_json_m
-    _man_notes_cache_file = "/tmp/osama_lab_man_att_notes.json"
-    _persisted_man_notes: Dict[str, Dict[str, Any]] = {}
+    _man_review_draft_file = "/tmp/osama_lab_man_att_review_draft.json"
+    _review_draft_map: Dict[str, Dict[str, Any]] = {}
     try:
-        if os.path.exists(_man_notes_cache_file):
-            with open(_man_notes_cache_file, "r", encoding="utf-8") as _fn_r:
+        if os.path.exists(_man_review_draft_file):
+            with open(_man_review_draft_file, "r", encoding="utf-8") as _fn_r:
                 _loaded_n = _att_json_m.load(_fn_r)
                 if isinstance(_loaded_n, dict):
-                    _persisted_man_notes = _loaded_n
+                    _review_draft_map = _loaded_n
     except Exception:
-        _persisted_man_notes = {}
-    if isinstance(st.session_state.get("man_att_live_cache"), dict):
-        for _ck_s, _cv_s in st.session_state["man_att_live_cache"].items():
-            if isinstance(_cv_s, dict):
-                _persisted_man_notes[_ck_s] = {**(_persisted_man_notes.get(_ck_s) or {}), **_cv_s}
+        _review_draft_map = {}
 
+    if not isinstance(st.session_state.get("man_att_review_draft"), dict):
+        st.session_state["man_att_review_draft"] = dict(_review_draft_map)
+    else:
+        for _ck_s, _cv_s in _review_draft_map.items():
+            if isinstance(_cv_s, dict) and _ck_s not in st.session_state["man_att_review_draft"]:
+                st.session_state["man_att_review_draft"][_ck_s] = dict(_cv_s)
+
+    _live_review_map: Dict[str, Dict[str, Any]] = st.session_state["man_att_review_draft"]
+
+    # Official attendance_logs map (only contains records that were finalized via "حفظ بصمات الشهر اليدوية")
     att_by_emp_date: Dict[tuple, Dict[str, Any]] = {}
     for rec in attendance_logs:
         eid_k = str(rec.get("employee_id") or "")
         dt_k = str(rec.get("work_date") or "")[:10]
         if eid_k and dt_k:
-            _m_key = f"{eid_k}_{dt_k}"
-            _extra_m = _persisted_man_notes.get(_m_key) or {}
-            merged_rec = {**rec}
-            if not str(merged_rec.get("notes") or "").strip() and str(_extra_m.get("notes") or "").strip():
-                merged_rec["notes"] = str(_extra_m.get("notes") or "").strip()
-            att_by_emp_date[(eid_k, dt_k)] = merged_rec
-
-    for _m_key, _extra_m in _persisted_man_notes.items():
-        if not isinstance(_extra_m, dict) or "_" not in _m_key:
-            continue
-        _eid_p, _dt_p = _m_key.split("_", 1)
-        if _eid_p and _dt_p and (_eid_p, _dt_p) not in att_by_emp_date:
-            att_by_emp_date[(_eid_p, _dt_p)] = dict(_extra_m)
+            att_by_emp_date[(eid_k, dt_k)] = dict(rec)
 
     tab_defs: List[Tuple[str, str]] = []
     if show_att_sheet:
@@ -3838,19 +3832,37 @@ def render_attendance_and_payroll(
                 elif lv_label:
                     blocked_reason_by_disp[d_disp] = lv_label
 
+                _draft_key = f"{man_emp_id}_{d_iso}"
+                _draft_rec = _live_review_map.get(_draft_key)
+
                 existing_rec: Dict[str, Any] = {}
                 for cid in man_emp_all_ids:
                     if (cid, d_iso) in att_by_emp_date:
                         existing_rec = att_by_emp_date[(cid, d_iso)]
                         break
 
-                has_rec = bool(existing_rec.get("check_in") or existing_rec.get("check_out"))
-                bd = _compute_attendance_breakdown(existing_rec, man_emp, grace_late, grace_early) if has_rec else {
-                    "late_in": 0,
-                    "early_in": 0,
-                    "early_out": 0,
-                    "overtime_out": 0,
-                }
+                if isinstance(_draft_rec, dict):
+                    has_rec = bool(_draft_rec.get("check_in") or _draft_rec.get("check_out"))
+                    bd = _compute_attendance_breakdown(_draft_rec, man_emp, grace_late, grace_early) if has_rec else {
+                        "late_in": 0,
+                        "early_in": 0,
+                        "early_out": 0,
+                        "overtime_out": 0,
+                    }
+                    cin_clean = "" if d_disp in blocked_reason_by_disp else str(_draft_rec.get("check_in") or "")[:5]
+                    cout_clean = "" if d_disp in blocked_reason_by_disp else str(_draft_rec.get("check_out") or "")[:5]
+                    note_clean = str(_draft_rec.get("notes") or "").strip()
+                else:
+                    has_rec = bool(existing_rec.get("check_in") or existing_rec.get("check_out"))
+                    bd = _compute_attendance_breakdown(existing_rec, man_emp, grace_late, grace_early) if has_rec else {
+                        "late_in": 0,
+                        "early_in": 0,
+                        "early_out": 0,
+                        "overtime_out": 0,
+                    }
+                    cin_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
+                    cout_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
+                    note_clean = str(existing_rec.get("notes") or existing_rec.get("note") or "").strip()
 
                 if is_fri:
                     status_col = "جمعة"
@@ -3860,10 +3872,6 @@ def render_attendance_and_payroll(
                     status_col = lv_label
                 else:
                     status_col = "—"
-
-                cin_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_in") or "")[:5]
-                cout_clean = "" if d_disp in blocked_reason_by_disp else str(existing_rec.get("check_out") or "")[:5]
-                note_clean = str(existing_rec.get("notes") or existing_rec.get("note") or "").strip()
 
                 if status_col == "جمعة" or status_col.startswith("إجازة رسمية"):
                     bg_c = "#fee2e2"
@@ -3984,9 +3992,8 @@ def render_attendance_and_payroll(
                             _c_now = _cur_v if _field == "cin" else str(st.session_state.get(f"man_cin_{man_emp_id}_{man_ym}_{_idx}") or "").strip()
                             _o_now = _cur_v if _field == "cout" else str(st.session_state.get(f"man_cout_{man_emp_id}_{man_ym}_{_idx}") or "").strip()
                             _n_now = _cur_v if _field == "notes" else str(st.session_state.get(f"man_note_{man_emp_id}_{man_ym}_{_idx}") or "").strip()
-                            _cache_d = dict(st.session_state.get("man_att_live_cache") or {})
+                            _draft_store = st.session_state.setdefault("man_att_review_draft", {})
                             _key_full = f"{man_emp_id}_{_d_iso}"
-                            _prev_d = dict(_cache_d.get(_key_full) or {})
                             _c_norm = _normalize_time_text(_c_now) if _c_now else None
                             _o_norm = _normalize_time_text(_o_now) if _o_now else None
                             _ev_now = evaluate_attendance_record(
@@ -4000,12 +4007,11 @@ def render_attendance_and_payroll(
                                 employee=man_emp,
                                 overtime_requires_approval=ot_requires_approval,
                             )
-                            _entry_now = {
-                                **_prev_d,
+                            _entry_draft = {
                                 "employee_id": man_emp["id"],
                                 "work_date": _d_iso,
-                                "check_in": _c_norm or (_c_now if _c_now else None),
-                                "check_out": _o_norm or (_o_now if _o_now else None),
+                                "check_in": _c_norm or _c_now,
+                                "check_out": _o_norm or _o_now,
                                 "scheduled_start": s_start,
                                 "scheduled_end": s_end,
                                 "late_minutes": _ev_now["late_minutes"],
@@ -4014,39 +4020,17 @@ def render_attendance_and_payroll(
                                 "overtime_status": _ev_now["overtime_status"],
                                 "notes": _n_now,
                             }
-                            _cache_d[_key_full] = _entry_now
-                            st.session_state["man_att_live_cache"] = _cache_d
+                            _draft_store[_key_full] = _entry_draft
                             try:
                                 _f_all = {}
-                                if os.path.exists(_man_notes_cache_file):
-                                    with open(_man_notes_cache_file, "r", encoding="utf-8") as _fr_e:
+                                if os.path.exists(_man_review_draft_file):
+                                    with open(_man_review_draft_file, "r", encoding="utf-8") as _fr_e:
                                         _f_all = _att_json_m.load(_fr_e) or {}
-                                _f_all[_key_full] = _entry_now
-                                with open(_man_notes_cache_file, "w", encoding="utf-8") as _fw_e:
+                                _f_all[_key_full] = _entry_draft
+                                with open(_man_review_draft_file, "w", encoding="utf-8") as _fw_e:
                                     _att_json_m.dump(_f_all, _fw_e, ensure_ascii=False)
                             except Exception:
                                 pass
-                            if ((_field == "cin" and (not _c_now or _c_norm)) or (_field == "cout" and (not _o_now or _o_norm)) or (_field == "notes")) and not (_d_disp in blocked_reason_by_disp and (_c_now or _o_now)):
-                                try:
-                                    upsert_record(
-                                        "attendance_logs",
-                                        {
-                                            "employee_id": man_emp["id"],
-                                            "work_date": _d_iso,
-                                            "check_in": _c_norm,
-                                            "check_out": _o_norm,
-                                            "scheduled_start": s_start,
-                                            "scheduled_end": s_end,
-                                            "late_minutes": _ev_now["late_minutes"],
-                                            "early_leave_minutes": _ev_now["early_leave_minutes"],
-                                            "overtime_minutes": _ev_now["overtime_minutes"],
-                                            "overtime_status": _ev_now["overtime_status"],
-                                            "notes": _n_now,
-                                        },
-                                        on_conflict="employee_id,work_date",
-                                    )
-                                except Exception:
-                                    pass
 
                         v_cin = st.text_input(
                             f"دخول {d_disp_k}",
@@ -4225,27 +4209,26 @@ def render_attendance_and_payroll(
                         f"⚠️ صيغة وقت غير صحيحة وتم إيقاف الحفظ في التواريخ: {', '.join(invalid_hits)} — يرجى الكتابة بصيغة HH:MM مثل 09:00 و 17:00."
                     )
                 else:
-                    _cache_sv = dict(st.session_state.get("man_att_live_cache") or {})
-                    _f_sv = {}
+                    _draft_store_after = st.session_state.setdefault("man_att_review_draft", {})
+                    _f_after = {}
                     try:
-                        if os.path.exists(_man_notes_cache_file):
-                            with open(_man_notes_cache_file, "r", encoding="utf-8") as _fr_s:
-                                _f_sv = _att_json_m.load(_fr_s) or {}
+                        if os.path.exists(_man_review_draft_file):
+                            with open(_man_review_draft_file, "r", encoding="utf-8") as _fr_s:
+                                _f_after = _att_json_m.load(_fr_s) or {}
                     except Exception:
-                        _f_sv = {}
+                        _f_after = {}
                     for rec_payload in valid_to_save:
                         _k_sv = f"{rec_payload['employee_id']}_{rec_payload['work_date']}"
-                        _cache_sv[_k_sv] = dict(rec_payload)
-                        _f_sv[_k_sv] = dict(rec_payload)
                         upsert_record(
                             "attendance_logs",
                             rec_payload,
                             on_conflict="employee_id,work_date",
                         )
-                    st.session_state["man_att_live_cache"] = _cache_sv
+                        _draft_store_after.pop(_k_sv, None)
+                        _f_after.pop(_k_sv, None)
                     try:
-                        with open(_man_notes_cache_file, "w", encoding="utf-8") as _fw_s:
-                            _att_json_m.dump(_f_sv, _fw_s, ensure_ascii=False)
+                        with open(_man_review_draft_file, "w", encoding="utf-8") as _fw_s:
+                            _att_json_m.dump(_f_after, _fw_s, ensure_ascii=False)
                     except Exception:
                         pass
 
