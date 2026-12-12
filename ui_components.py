@@ -4063,24 +4063,26 @@ def render_attendance_and_payroll(
                             if _c_col not in seed_rng.columns:
                                 seed_rng[_c_col] = ""
                             seed_rng[_c_col] = seed_rng[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
-                        seed_rng = seed_rng[["التاريخ", "الحالة", "دخول", "انصراف"]]
+                        # Order columns so التاريخ is at the far right and انصراف is on the left
+                        visual_cols_order = ["التاريخ", "الحالة", "دخول", "انصراف"]
+                        seed_rng = seed_rng[list(reversed(visual_cols_order))]
 
                         st.markdown(
                             "<style>"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{direction:rtl !important;border:1.5px solid #cbd5e1 !important;border-radius:10px !important;overflow:hidden !important;}"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{direction:ltr !important;border:1.5px solid #cbd5e1 !important;border-radius:10px !important;overflow:hidden !important;}"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'],"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] > div,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] span,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] p{"
                             "background-color:#dbeafe !important;color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:15px !important;text-align:center !important;justify-content:center !important;opacity:1 !important;}"
+                            "font-weight:800 !important;font-size:15px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'],"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] > div,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] span,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] p,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] input{"
                             "color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:14.5px !important;text-align:center !important;justify-content:center !important;opacity:1 !important;}"
+                            "font-weight:800 !important;font-size:14.5px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
                             "</style>",
                             unsafe_allow_html=True,
                         )
@@ -4088,10 +4090,10 @@ def render_attendance_and_payroll(
                         edited_rng_df = st.data_editor(
                             seed_rng,
                             column_config={
-                                "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
-                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
-                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
                                 "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
+                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
+                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
+                                "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
                             },
                             num_rows="fixed",
                             use_container_width=True,
@@ -4099,7 +4101,7 @@ def render_attendance_and_payroll(
                             key=f"de_range_paste_{range_key_sig}",
                         )
                         if edited_rng_df is not None:
-                            st.session_state[range_df_store_key] = edited_rng_df
+                            st.session_state[range_df_store_key] = edited_rng_df[["التاريخ", "الحالة", "دخول", "انصراف"]]
 
                     _, mid_push_up_col, _ = st.columns([1.5, 2.0, 1.5])
                     with mid_push_up_col:
