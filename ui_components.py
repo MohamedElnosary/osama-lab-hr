@@ -4054,80 +4054,52 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
-                st.caption("💡 أدخل أو الصق مواعيدك داخل (دخول) و(انصراف) في الحقول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
+                st.caption("💡 انسخ والصق مواعيد (دخول) و(انصراف) مباشرة من الإكسيل داخل الجدول أدناه، ثم اضغط على زر (⬆️ رفع إلى الجدول للمراجعة) قبل الحفظ.")
                 cur_rng_df = st.session_state[range_df_store_key]
                 if not cur_rng_df.empty:
                     with st.container(key=f"range_paste_ed_{range_key_sig}"):
+                        seed_rng = cur_rng_df.copy()
+                        for _c_col in ["التاريخ", "الحالة", "دخول", "انصراف"]:
+                            if _c_col not in seed_rng.columns:
+                                seed_rng[_c_col] = ""
+                            seed_rng[_c_col] = seed_rng[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
+                        seed_rng = seed_rng[["التاريخ", "الحالة", "دخول", "انصراف"]]
+
                         st.markdown(
                             "<style>"
-                            ".rng-hdr-box{background:#dbeafe;color:#0f172a;font-weight:800;font-size:15px;padding:10px 6px;border:1px solid #cbd5e1;border-radius:7px;text-align:center !important;width:100% !important;}"
-                            ".rng-cell-box{padding:8px 6px;border-bottom:1px solid #e2e8f0;font-size:14.5px;font-weight:800;text-align:center !important;width:100% !important;}"
-                            ".rng-inp-wrap [data-testid='stTextInput']{margin-bottom:0 !important;}"
-                            ".rng-inp-wrap input{text-align:center !important;font-weight:800 !important;font-size:14.5px !important;padding:4px 6px !important;min-height:34px !important;height:34px !important;}"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{direction:rtl !important;border:1.5px solid #cbd5e1 !important;border-radius:10px !important;overflow:hidden !important;}"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'],"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] > div,"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] span,"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] p{"
+                            "background-color:#dbeafe !important;color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
+                            "font-weight:800 !important;font-size:15px !important;text-align:center !important;justify-content:center !important;opacity:1 !important;}"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'],"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] > div,"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] span,"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] p,"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] input{"
+                            "color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
+                            "font-weight:800 !important;font-size:14.5px !important;text-align:center !important;justify-content:center !important;opacity:1 !important;}"
                             "</style>",
                             unsafe_allow_html=True,
                         )
-                        rh_cols = st.columns([1.4, 1.4, 1.3, 1.3])
-                        for rh_c, rh_t in zip(rh_cols, ["التاريخ", "الحالة", "دخول", "انصراف"]):
-                            rh_c.markdown(f"<div class='rng-hdr-box'>{rh_t}</div>", unsafe_allow_html=True)
 
-                        _idx_by_disp = {r_x["date_disp"]: i_x for i_x, r_x in enumerate(man_rows_payload)}
-                        synced_rng_rows = []
-                        for _ri in range(len(cur_rng_df)):
-                            _d_txt = str(cur_rng_df.at[_ri, "التاريخ"] or "").strip()
-                            _s_txt = str(cur_rng_df.at[_ri, "الحالة"] or "").strip()
-                            _c_seed = str(cur_rng_df.at[_ri, "دخول"] if "دخول" in cur_rng_df.columns and pd.notna(cur_rng_df.at[_ri, "دخول"]) else "").strip()
-                            _o_seed = str(cur_rng_df.at[_ri, "انصراف"] if "انصراف" in cur_rng_df.columns and pd.notna(cur_rng_df.at[_ri, "انصراف"]) else "").strip()
-
-                            _t_idx = _idx_by_disp.get(_d_txt)
-                            _is_blk = bool(_t_idx is not None and man_rows_payload[_t_idx]["blocked"])
-                            if _s_txt == "جمعة" or _s_txt.startswith("إجازة رسمية"):
-                                _st_style = "background:#fee2e2;color:#991b1b;"
-                            elif _s_txt.startswith("إجازة"):
-                                _st_style = "background:#fef9c3;color:#854d0e;"
-                            else:
-                                _st_style = "background:#ffffff;color:#0f172a;"
-
-                            rc_ui = st.columns([1.4, 1.4, 1.3, 1.3])
-                            rc_ui[0].markdown(f"<div class='rng-cell-box' style='{_st_style}'>{_d_txt}</div>", unsafe_allow_html=True)
-                            rc_ui[1].markdown(f"<div class='rng-cell-box' style='{_st_style}'>{_s_txt or '—'}</div>", unsafe_allow_html=True)
-
-                            if _is_blk:
-                                rc_ui[2].markdown(f"<div class='rng-cell-box' style='{_st_style}'>—</div>", unsafe_allow_html=True)
-                                rc_ui[3].markdown(f"<div class='rng-cell-box' style='{_st_style}'>—</div>", unsafe_allow_html=True)
-                                c_out_val = ""
-                                o_out_val = ""
-                            else:
-                                with rc_ui[2]:
-                                    st.markdown("<div class='rng-inp-wrap'>", unsafe_allow_html=True)
-                                    c_out_val = st.text_input(
-                                        f"rng_cin_{_ri}",
-                                        value=_c_seed,
-                                        placeholder="09:00",
-                                        key=f"rng_cin_{range_key_sig}_{_ri}",
-                                        label_visibility="collapsed",
-                                    )
-                                    st.markdown("</div>", unsafe_allow_html=True)
-                                with rc_ui[3]:
-                                    st.markdown("<div class='rng-inp-wrap'>", unsafe_allow_html=True)
-                                    o_out_val = st.text_input(
-                                        f"rng_cout_{_ri}",
-                                        value=_o_seed,
-                                        placeholder="17:00",
-                                        key=f"rng_cout_{range_key_sig}_{_ri}",
-                                        label_visibility="collapsed",
-                                    )
-                                    st.markdown("</div>", unsafe_allow_html=True)
-
-                            synced_rng_rows.append({
-                                "التاريخ": _d_txt,
-                                "الحالة": _s_txt,
-                                "دخول": str(c_out_val or "").strip(),
-                                "انصراف": str(o_out_val or "").strip(),
-                            })
-
-                        edited_rng_df = pd.DataFrame(synced_rng_rows)
-                        st.session_state[range_df_store_key] = edited_rng_df
+                        edited_rng_df = st.data_editor(
+                            seed_rng,
+                            column_config={
+                                "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
+                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
+                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
+                                "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
+                            },
+                            num_rows="fixed",
+                            use_container_width=True,
+                            hide_index=True,
+                            key=f"de_range_paste_{range_key_sig}",
+                        )
+                        if edited_rng_df is not None:
+                            st.session_state[range_df_store_key] = edited_rng_df
 
                     _, mid_push_up_col, _ = st.columns([1.5, 2.0, 1.5])
                     with mid_push_up_col:
