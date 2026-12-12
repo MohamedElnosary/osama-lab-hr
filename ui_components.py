@@ -4055,7 +4055,6 @@ def render_attendance_and_payroll(
                 if range_df_store_key not in st.session_state:
                     st.session_state[range_df_store_key] = pd.DataFrame(range_rows_seed)
 
-                # تلوين واضح لأيام الجمعة والإجازات في جدول الشهور اليدوي العلوي (أحمر فاتح وواضح)
                 friday_or_holiday_row_idxs = [
                     idx_r for idx_r, r_item in enumerate(man_rows_payload)
                     if r_item["blocked"] or r_item["status"] == "جمعة" or str(r_item["status"]).startswith("إجازة")
@@ -4070,25 +4069,45 @@ def render_attendance_and_payroll(
                             if _c_col not in seed_rng.columns:
                                 seed_rng[_c_col] = ""
                             seed_rng[_c_col] = seed_rng[_c_col].fillna("").astype(str).apply(lambda _v: _v.strip())
-                        visual_cols_order = ["التاريخ", "الحالة", "دخول", "انصراف", "ملاحظات"]
-                        seed_rng = seed_rng[list(reversed(visual_cols_order))]
+                        seed_rng = seed_rng[["التاريخ", "الحالة", "دخول", "انصراف", "ملاحظات"]]
+
+                        # Visual red highlight banner/indicator for Friday & holiday days in the selected range
+                        flagged_days_in_range = [
+                            f"{str(seed_rng.at[_ri, 'التاريخ'])} ({str(seed_rng.at[_ri, 'الحالة'])})"
+                            for _ri in range(len(seed_rng))
+                            if str(seed_rng.at[_ri, "الحالة"]).strip() == "جمعة"
+                            or str(seed_rng.at[_ri, "الحالة"]).strip().startswith("إجازة")
+                        ]
+                        if flagged_days_in_range:
+                            st.markdown(
+                                "<div style='background:#fecaca;border:1.5px solid #ef4444;color:#991b1b;"
+                                "border-radius:8px;padding:7px 12px;margin-bottom:8px;font-weight:800;font-size:13.5px;text-align:right;'>"
+                                "🟥 أيام الجمعة والإجازات المظللة باللون الأحمر (يُرجى الانتباه قبل التسجيل): "
+                                + " | ".join(flagged_days_in_range)
+                                + "</div>",
+                                unsafe_allow_html=True,
+                            )
 
                         st.markdown(
                             "<style>"
-                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{direction:ltr !important;border:1.5px solid #cbd5e1 !important;border-radius:10px !important;overflow:hidden !important;}"
+                            "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor']{"
+                            "direction:rtl !important;border:1.5px solid #cbd5e1 !important;"
+                            "border-radius:10px !important;overflow:hidden !important;}"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'],"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] > div,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] span,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='columnheader'] p{"
                             "background-color:#dbeafe !important;color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:15px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
+                            "font-weight:800 !important;font-size:14.5px !important;text-align:center !important;"
+                            "justify-content:center !important;align-items:center !important;width:100% !important;opacity:1 !important;}"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'],"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] > div,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] span,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] [role='gridcell'] p,"
                             "[class*='st-key-range_paste_ed_'] [data-testid='stDataEditor'] input{"
                             "color:#0f172a !important;-webkit-text-fill-color:#0f172a !important;"
-                            "font-weight:800 !important;font-size:14.5px !important;text-align:right !important;justify-content:flex-end !important;direction:rtl !important;opacity:1 !important;}"
+                            "font-weight:800 !important;font-size:14px !important;text-align:center !important;"
+                            "justify-content:center !important;align-items:center !important;width:100% !important;opacity:1 !important;}"
                             "</style>",
                             unsafe_allow_html=True,
                         )
@@ -4096,11 +4115,11 @@ def render_attendance_and_payroll(
                         edited_rng_df = st.data_editor(
                             seed_rng,
                             column_config={
-                                "ملاحظات": st.column_config.TextColumn("ملاحظات", width="medium"),
-                                "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
-                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
-                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
                                 "التاريخ": st.column_config.TextColumn("التاريخ", disabled=True, width="medium"),
+                                "الحالة": st.column_config.TextColumn("الحالة", disabled=True, width="medium"),
+                                "دخول": st.column_config.TextColumn("دخول", width="medium"),
+                                "انصراف": st.column_config.TextColumn("انصراف", width="medium"),
+                                "ملاحظات": st.column_config.TextColumn("ملاحظات", width="large"),
                             },
                             num_rows="fixed",
                             use_container_width=True,
@@ -4150,54 +4169,19 @@ def render_attendance_and_payroll(
                             }}
                         }}, true);
                     }}
-                    const redRowIndices = {friday_or_holiday_row_idxs};
-                    function styleRangeDataEditorAndRows() {{
-                        const editors = doc.querySelectorAll('[class*="st-key-range_paste_ed_"] [data-testid="stDataEditor"]');
-                        editors.forEach(ed => {{
-                            ed.style.direction = 'ltr';
-                            const headers = ed.querySelectorAll('[role="columnheader"], [role="columnheader"] *');
-                            headers.forEach(el => {{
-                                el.style.textAlign = 'right';
-                                el.style.justifyContent = 'flex-end';
-                                el.style.fontWeight = '800';
-                            }});
-                            const cells = ed.querySelectorAll('[role="gridcell"], [role="gridcell"] *');
-                            cells.forEach(el => {{
-                                el.style.textAlign = 'right';
-                                el.style.justifyContent = 'flex-end';
-                                el.style.fontWeight = '800';
-                            }});
-                            // Highlight Friday and holiday rows in red inside gridcells
-                            const rowMap = new Map();
-                            ed.querySelectorAll('[role="gridcell"]').forEach(gc => {{
-                                const topPx = Math.round(gc.getBoundingClientRect().top);
-                                if (!rowMap.has(topPx)) rowMap.set(topPx, []);
-                                rowMap.get(topPx).push(gc);
-                            }});
-                            const sortedTops = Array.from(rowMap.keys()).sort((a, b) => a - b);
-                            sortedTops.forEach((tKey, rPos) => {{
-                                if (redRowIndices.includes(rPos)) {{
-                                    rowMap.get(tKey).forEach(gc => {{
-                                        gc.style.backgroundColor = '#fecaca';
-                                        gc.style.color = '#991b1b';
-                                    }});
-                                }}
-                            }});
-                        }});
-
-                        // Also reinforce red highlight on Friday/holiday rows in the manual attendance grid
+                    function applyRedHighlights() {{
                         const manCells = doc.querySelectorAll('.man-grid-cell');
                         manCells.forEach(mc => {{
                             const txt = (mc.innerText || '').trim();
                             if (txt === 'جمعة' || txt.startsWith('إجازة')) {{
-                                mc.style.backgroundColor = '#fecaca';
-                                mc.style.color = '#991b1b';
+                                mc.style.setProperty('background-color', '#fecaca', 'important');
+                                mc.style.setProperty('color', '#991b1b', 'important');
                             }}
                         }});
                     }}
-                    styleRangeDataEditorAndRows();
-                    setTimeout(styleRangeDataEditorAndRows, 150);
-                    setTimeout(styleRangeDataEditorAndRows, 500);
+                    applyRedHighlights();
+                    setTimeout(applyRedHighlights, 120);
+                    setTimeout(applyRedHighlights, 400);
                 }})();
                 </script>
                 """,
