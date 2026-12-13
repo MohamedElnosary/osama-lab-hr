@@ -497,6 +497,8 @@ def get_effective_org_state(org_settings: Dict[str, Any]) -> Dict[str, Any]:
                 base[k] = v
             elif k in ("overtime_requires_approval", "fixed_allowance_types", "kpi_cycle_type", "kpi_start_date", "kpi_end_date", "kpi_evaluation_active", "kpi_self_questions", "kpi_peer_questions_v2"):
                 base[k] = v
+    if "overtime_requires_approval" in st.session_state and st.session_state["overtime_requires_approval"] is not None:
+        base["overtime_requires_approval"] = bool(st.session_state["overtime_requires_approval"])
     live_patch = st.session_state.get("live_org_patch")
     if isinstance(live_patch, dict):
         base.update(live_patch)
@@ -507,7 +509,19 @@ def save_org_settings_patch(patch: Dict[str, Any]) -> None:
     cur_live = dict(st.session_state.get("live_org_patch") or {})
     cur_live.update(patch)
     st.session_state["live_org_patch"] = cur_live
+    if "overtime_requires_approval" in patch:
+        st.session_state["overtime_requires_approval"] = bool(patch["overtime_requires_approval"])
     _write_org_ext_file(patch)
+    if "overtime_requires_approval" in patch:
+        try:
+            write_audit_log(
+                "org_settings",
+                "save_ot_approval_mode",
+                "إعدادات",
+                "1" if bool(patch["overtime_requires_approval"]) else "0",
+            )
+        except Exception:
+            pass
     try:
         existing_rows = fetch_table("org_settings", limit=5)
         if existing_rows and existing_rows[0].get("id") is not None:
