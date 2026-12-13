@@ -522,10 +522,14 @@ def validate_leave_request(
     if deduct_mode in ("annual", "casual"):
         bal_obj = leave_balance if isinstance(leave_balance, dict) else {}
         if deduct_mode == "casual":
-            avail = float(bal_obj.get("casual") or 0) - float(bal_obj.get("used_casual") or 0)
+            raw_tot = round_leave_days_whole(float(bal_obj.get("casual") or 0))
+            raw_used = round_leave_days_whole(float(bal_obj.get("used_casual") or 0))
+            avail = round_leave_days_whole(raw_tot - raw_used)
             bal_label_ar = "العارضة"
         else:
-            avail = float(bal_obj.get("annual") or 0) - float(bal_obj.get("used_annual") or 0)
+            raw_tot = round_leave_days_whole(float(bal_obj.get("annual") or 0))
+            raw_used = round_leave_days_whole(float(bal_obj.get("used_annual") or 0))
+            avail = round_leave_days_whole(raw_tot - raw_used)
             bal_label_ar = "الاعتيادي"
         if avail <= 0 or float(days_requested) > avail:
             return False, f"لا يوجد رصيد كافٍ من الإجازة ({bal_label_ar})؛ المتاح ({max(0.0, avail):g} يوم) والمطلوب ({float(days_requested):g} يوم)."
@@ -581,6 +585,14 @@ def determine_initial_approval_route(
     return {"status": "pending_gm", "senior_id": None, "direct_manager_id": None, "gm_id": gm_id}
 
 
+def round_leave_days_whole(val: float) -> float:
+    """تقريب أيام رصيد الإجازات إلى عدد صحيح: الكسر >= 0.5 يُقرّب لأعلى، وأقل من 0.5 يُقرّب لأسفل."""
+    f_val = float(val or 0.0)
+    if f_val <= 0.0:
+        return 0.0
+    return float(Decimal(str(f_val)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
 def calculate_prorated_leave_entitlement(
     hire_date_val: Any,
     admin_year: str = "2026",
@@ -594,17 +606,17 @@ def calculate_prorated_leave_entitlement(
         yr = date.today().year
 
     if is_annual_reset:
-        return round_half_up_2(annual_base), round_half_up_2(casual_base), "تجديد سنوي كامل"
+        return round_leave_days_whole(annual_base), round_leave_days_whole(casual_base), "تجديد سنوي كامل"
 
     h_dt = parse_date_safe(hire_date_val)
     if not h_dt:
-        return round_half_up_2(annual_base), round_half_up_2(casual_base), "افتراضي (بدون تاريخ تعيين)"
+        return round_leave_days_whole(annual_base), round_leave_days_whole(casual_base), "افتراضي (بدون تاريخ تعيين)"
 
     year_start = date(yr, 1, 1)
     year_end = date(yr, 12, 31)
 
     if h_dt <= year_start:
-        return round_half_up_2(annual_base), round_half_up_2(casual_base), "سنة كاملة"
+        return round_leave_days_whole(annual_base), round_leave_days_whole(casual_base), "سنة كاملة"
     if h_dt > year_end:
         return 0.0, 0.0, "تعيين بعد نهاية السنة"
 
@@ -612,6 +624,6 @@ def calculate_prorated_leave_entitlement(
     remaining_months = max(1, min(12, remaining_months))
     ratio = remaining_months / 12.0
 
-    ann_ent = round_half_up_2(float(annual_base) * ratio)
-    cas_ent = round_half_up_2(float(casual_base) * ratio)
+    ann_ent = round_leave_days_whole(float(annual_base) * ratio)
+    cas_ent = round_leave_days_whole(float(casual_base) * ratio)
     return ann_ent, cas_ent, f"احتساب نسبي ({remaining_months}/12 شهر)"
