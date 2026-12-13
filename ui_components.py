@@ -4054,37 +4054,82 @@ def render_attendance_and_payroll(
             st.markdown(
                 """
                 <style>
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-cell),
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-hdr) {
+                        display: flex !important;
+                        align-items: center !important;
+                        gap: 6px !important;
+                        margin-bottom: 6px !important;
+                    }
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-cell) > div[data-testid="stColumn"],
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-hdr) > div[data-testid="stColumn"] {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        padding: 0 !important;
+                        margin: 0 !important;
+                    }
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-cell) > div[data-testid="stColumn"] > div,
+                    [data-testid="stHorizontalBlock"]:has(.man-grid-cell) > div[data-testid="stColumn"] > div > div {
+                        width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
                     .man-grid-hdr {
                         background: #dbeafe;
                         color: #0f172a;
                         font-weight: 800;
                         font-size: 13px;
-                        padding: 9px 4px;
+                        padding: 0 4px;
                         border: 1px solid #cbd5e1;
                         border-radius: 6px;
                         text-align: center !important;
                         justify-content: center !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        height: 36px !important;
+                        min-height: 36px !important;
+                        width: 100% !important;
                         white-space: nowrap;
                     }
                     .man-grid-cell {
-                        padding: 7px 4px;
+                        padding: 0 4px;
                         border-bottom: 1px solid #e2e8f0;
+                        border-radius: 6px;
                         font-size: 13px;
                         font-weight: 800;
                         text-align: center !important;
                         justify-content: center !important;
                         display: flex !important;
                         align-items: center !important;
-                        min-height: 32px;
+                        height: 34px !important;
+                        min-height: 34px !important;
+                        width: 100% !important;
                         white-space: nowrap;
                     }
+                    .man-grid-time-wrap {
+                        width: 100% !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
                     .man-grid-time-wrap [data-testid="stTextInput"] {
-                        margin-bottom: 0 !important;
+                        width: 100% !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .man-grid-time-wrap [data-testid="stTextInput"] > div,
+                    .man-grid-time-wrap [data-baseweb="input"] {
+                        min-height: 34px !important;
+                        height: 34px !important;
+                        margin: 0 !important;
                     }
                     .man-grid-time-wrap input {
-                        padding: 0.22rem 0.35rem !important;
-                        min-height: 32px !important;
-                        height: 32px !important;
+                        padding: 0 0.35rem !important;
+                        min-height: 34px !important;
+                        height: 34px !important;
+                        line-height: 34px !important;
                         font-size: 13px !important;
                         font-weight: 800 !important;
                         text-align: center !important;
