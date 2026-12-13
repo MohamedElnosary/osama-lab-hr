@@ -2188,9 +2188,14 @@ def render_leaves_module(
                                 by_name=current_user.get("name_ar", ""),
                                 by_user_id=user_id,
                             )
-                            st.session_state["show_leave_create_modal"] = True
-                            st.success("✅ تم إرسال طلب الإجازة بنجاح.")
+                            st.session_state["show_leave_create_modal"] = False
+                            st.session_state["leaves_active_sub_btn"] = "log"
+                            st.session_state["leave_req_success_flash"] = "✅ تم إرسال طلب الإجازة بنجاح."
+                            st.rerun()
                 st.markdown("</div>", unsafe_allow_html=True)
+
+    if st.session_state.get("leave_req_success_flash"):
+        st.success(st.session_state.pop("leave_req_success_flash"))
 
     if active_sub == "log":
         visible_requests = _filter_visible_leave_requests(current_user, employees, leave_requests)
