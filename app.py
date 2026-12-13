@@ -660,6 +660,16 @@ def main() -> None:
         org_rows = fetch_table("org_settings", limit=5)
         org_settings: Dict[str, Any] = dict(org_rows[0]) if org_rows else {"org_name": "معامل أ.د. أسامة عبد المتعال منصور"}
         try:
+            _al_ot_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=200)
+            for _al_o in _al_ot_rows:
+                if isinstance(_al_o, dict) and str(_al_o.get("action") or "") == "save_ot_approval_mode":
+                    _v_ot = str(_al_o.get("details") or "").strip()
+                    if _v_ot in ("0", "1"):
+                        org_settings["overtime_requires_approval"] = (_v_ot == "1")
+                        break
+        except Exception:
+            pass
+        try:
             import json as _lt_pol_json
             _lt_pol_map: Dict[str, Any] = {}
             _al_lt_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=400)
