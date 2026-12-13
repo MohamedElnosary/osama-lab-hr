@@ -3425,7 +3425,7 @@ def render_attendance_and_payroll(
         can_view_all_payroll_sheet = True
     else:
         show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
-        can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", user_role == "hr" or bool(perms.get("manage_payroll")))
+        can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", user_role in ("hr", "manager") or bool(perms.get("manage_payroll")))
         can_view_ot_log = _perm_bool(raw_p_att, "sub_att_ot", user_role == "hr" or bool(perms.get("manage_payroll")))
         show_pay_my = _perm_bool(raw_p_att, "sub_pay_my", True)
         can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", user_role in ("hr", "chairman"))
@@ -3672,6 +3672,14 @@ def render_attendance_and_payroll(
     elif active_sub == "upload" and can_upload_att:
         st.markdown('<div class="att-lbl-bold-center">رفع وإدخال البصمة</div>', unsafe_allow_html=True)
 
+        if user_role == "manager":
+            upload_scope_emps = _get_subordinate_employees(current_user, employees)
+        else:
+            upload_scope_emps = [e for e in employees if (e.get("status") or "active") == "active"]
+        upload_scope_emp_ids = set()
+        for _ue in upload_scope_emps:
+            upload_scope_emp_ids.update(_emp_identifiers(_ue))
+
         st.markdown(
             """
             <style>
@@ -3819,13 +3827,14 @@ def render_attendance_and_payroll(
                         return txt_e.strip()
 
                     emp_lookup_clean: Dict[str, Dict[str, Any]] = {}
-                    for _e_it in employees:
+                    for _e_it in upload_scope_emps:
                         _raw_n = _clean_emp_no_key(_e_it.get("employee_no"))
                         if _raw_n:
                             emp_lookup_clean[_raw_n] = _e_it
                             emp_lookup_clean[_raw_n.lstrip("0") or "0"] = _e_it
 
                     blocked_upload_dates: List[str] = []
+                    unauthorized_emp_nos: List[str] = []
                     staged_entries: List[Dict[str, Any]] = []
                     first_emp_label_detected: Optional[str] = None
                     first_ym_detected: Optional[str] = None
@@ -3834,7 +3843,11 @@ def render_attendance_and_payroll(
                         eno_c = _clean_emp_no_key(r.get("employee_no"))
                         emp = emp_lookup_clean.get(eno_c) or emp_lookup_clean.get(eno_c.lstrip("0") or "0")
                         w_dt = parse_date_safe(r.get("work_date"))
-                        if not emp or not w_dt:
+                        if not w_dt:
+                            continue
+                        if not emp:
+                            if eno_c and user_role == "manager":
+                                unauthorized_emp_nos.append(eno_c)
                             continue
 
                         emp_lv_map = _get_leave_map_for_employee(emp, all_leaves)
@@ -3879,12 +3892,17 @@ def render_attendance_and_payroll(
                         if first_ym_detected is None:
                             first_ym_detected = get_payroll_cycle_key_for_date(w_dt)
 
-                    if blocked_upload_dates:
+                    if unauthorized_emp_nos:
+                        uniq_unauth = sorted(set(unauthorized_emp_nos))
+                        st.error(
+                            f"🚫 غير مسموح برفع بصمة لموظفين خارج فريقك؛ الأرقام التالية لا تتبعك: {', '.join(uniq_unauth)}."
+                        )
+                    elif blocked_upload_dates:
                         st.error(
                             f"🚫 ممنوع تسجيل بصمة في أيام الجمعة أو الإجازات؛ تم إيقاف الرفع لوجود: {', '.join(blocked_upload_dates)}. يرجى حذف هذه الأيام من الملف ثم إعادة المحاولة."
                         )
                     elif not staged_entries:
-                        st.warning("لم يتم العثور على سجلات صالحة مطابقة لأرقام الموظفين في الملف.")
+                        st.warning("لم يتم العثور على سجلات صالحة مطابقة لأرقام الموظفين التابعين لك في الملف.")
                     else:
                         _draft_store_xl = st.session_state.setdefault("man_att_review_draft", {})
                         _f_xl = {}
@@ -3931,7 +3949,10 @@ def render_attendance_and_payroll(
                 man_ym = st.text_input("الشهر", value=cur_cycle_ym, key="man_att_ym", label_visibility="collapsed")
             with mc2:
                 st.markdown('<div class="att-lbl-bold-center">اسم الموظف</div>', unsafe_allow_html=True)
-                active_emp_list = [e for e in employees if (e.get("status") or "active") == "active"]
+                active_emp_list = list(upload_scope_emps)
+                if not active_emp_list:
+                    st.info("لا يوجد موظفون تابعون لك حالياً لمراجعة بصمتهم.")
+                    st.stop()
                 man_emp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in active_emp_list}
                 sel_man_emp_lbl = st.selectbox("اسم الموظف", list(man_emp_map.keys()), key="man_att_emp_sel", label_visibility="collapsed")
 
@@ -4355,6 +4376,8 @@ def render_attendance_and_payroll(
                     combined_draft_all = {**_f_after, **_draft_store_after}
                     for _dk_all, _dv_all in combined_draft_all.items():
                         if _dk_all in current_emp_saved_keys or not isinstance(_dv_all, dict):
+                            continue
+                        if user_role == "manager" and str(_dv_all.get("employee_id") or "") not in upload_scope_emp_ids:
                             continue
                         _c_o = _normalize_time_text(_dv_all.get("check_in"))
                         _o_o = _normalize_time_text(_dv_all.get("check_out"))
@@ -6773,7 +6796,7 @@ def render_admin_and_staff(
                     "default_main": True,
                     "subs": [
                         ("sub_att_sheet", "📋 شيت البصمة", True),
-                        ("sub_att_upload", "📥 رفع البصمة", is_gm_target or p_emp_role == "hr" or bool(eff.get("manage_payroll"))),
+                        ("sub_att_upload", "📥 رفع البصمة", is_gm_target or p_emp_role in ("hr", "manager") or bool(eff.get("manage_payroll"))),
                         ("sub_att_ot", "🕒 سجل الوقت الإضافي", is_gm_target or p_emp_role == "hr" or bool(eff.get("manage_payroll"))),
                         ("sub_pay_my", "💵 شيت المرتب", True),
                         ("sub_pay_all", "📊 شيت المرتبات", is_gm_target or p_emp_role in ("hr", "chairman")),
