@@ -3555,6 +3555,7 @@ def render_attendance_and_payroll(
             "إضافي دخول",
             "انصراف مبكر",
             "إضافي الحضور والانصراف",
+            "الملاحظات",
         ]
         th_cells = "".join(f"<th>{c}</th>" for c in sheet_cols_rtl)
         body_tr_list: List[str] = []
@@ -3594,6 +3595,7 @@ def render_attendance_and_payroll(
             blocked_day = is_fri or bool(non_pay_hol_txt) or bool(leave_txt)
             cin_disp = str(rec.get("check_in") or "")[:5] if rec.get("check_in") else ("ممنوع البصمة" if blocked_day else "—")
             cout_disp = str(rec.get("check_out") or "")[:5] if rec.get("check_out") else ("ممنوع البصمة" if blocked_day else "—")
+            note_disp = str(rec.get("notes") or rec.get("note") or "").strip() or "—"
 
             row_vals = [
                 d_disp,
@@ -3604,6 +3606,7 @@ def render_attendance_and_payroll(
                 str(bd["early_in"]),
                 str(bd["early_out"]),
                 str(bd["overtime_out"]),
+                note_disp,
             ]
 
             if day_state == "جمعة" or day_state.startswith("إجازة رسمية"):
