@@ -542,27 +542,40 @@ def determine_initial_approval_route(
     senior_id = str(employee.get("senior_id") or "").strip() or None
     direct_mgr_id = str(employee.get("direct_manager_id") or "").strip() or None
 
-    gm_emp = next((e for e in all_employees if (e.get("role") or "").lower() == "general_manager"), None)
-    gm_id = str(gm_emp["id"]) if gm_emp and gm_emp.get("id") else None
+    gm_emps = [e for e in all_employees if (e.get("role") or "").strip().lower() == "general_manager"]
+    gm_ids = set()
+    for ge in gm_emps:
+        for k in (ge.get("id"), ge.get("team_user_id")):
+            if k:
+                gm_ids.add(str(k).strip())
+    gm_id = str(gm_emps[0]["id"]) if gm_emps and gm_emps[0].get("id") else None
+
+    mgr_is_gm = bool(direct_mgr_id and direct_mgr_id in gm_ids)
+    eff_mgr_id = None if mgr_is_gm else direct_mgr_id
 
     if backup_employee and backup_employee.get("id"):
         return {
             "status": "pending_backup",
-            "senior_id": senior_id,
-            "direct_manager_id": direct_mgr_id,
+            "senior_id": senior_id if role == "employee" else None,
+            "direct_manager_id": eff_mgr_id,
             "gm_id": gm_id,
         }
 
     if role == "employee":
         if senior_id:
-            return {"status": "pending_senior", "senior_id": senior_id, "direct_manager_id": direct_mgr_id, "gm_id": gm_id}
-        if direct_mgr_id:
-            return {"status": "pending_manager", "senior_id": None, "direct_manager_id": direct_mgr_id, "gm_id": gm_id}
+            return {"status": "pending_senior", "senior_id": senior_id, "direct_manager_id": eff_mgr_id, "gm_id": gm_id}
+        if eff_mgr_id:
+            return {"status": "pending_manager", "senior_id": None, "direct_manager_id": eff_mgr_id, "gm_id": gm_id}
         return {"status": "pending_gm", "senior_id": None, "direct_manager_id": None, "gm_id": gm_id}
 
-    if role in ("senior", "manager"):
-        if direct_mgr_id:
-            return {"status": "pending_manager", "senior_id": None, "direct_manager_id": direct_mgr_id, "gm_id": gm_id}
+    if role == "senior":
+        if eff_mgr_id:
+            return {"status": "pending_manager", "senior_id": None, "direct_manager_id": eff_mgr_id, "gm_id": gm_id}
+        return {"status": "pending_gm", "senior_id": None, "direct_manager_id": None, "gm_id": gm_id}
+
+    if role == "manager":
+        if eff_mgr_id:
+            return {"status": "pending_manager", "senior_id": None, "direct_manager_id": eff_mgr_id, "gm_id": gm_id}
         return {"status": "pending_gm", "senior_id": None, "direct_manager_id": None, "gm_id": gm_id}
 
     return {"status": "pending_gm", "senior_id": None, "direct_manager_id": None, "gm_id": gm_id}
