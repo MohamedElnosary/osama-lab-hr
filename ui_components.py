@@ -1,3 +1,4 @@
+from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, datetime, time, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 import io
@@ -1890,13 +1891,13 @@ def render_leaves_module(
             bal_by_emp[str(b["team_user_id"])] = b
 
     my_bal = bal_by_emp.get(user_id) or bal_by_emp.get(user_team_id) or {}
-    ann_total = float(my_bal.get("annual") or 0)
-    ann_used = float(my_bal.get("used_annual") or 0)
-    annual_rem = ann_total - ann_used
+    ann_total = float(Decimal(str(my_bal.get("annual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    ann_used = float(Decimal(str(my_bal.get("used_annual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    annual_rem = float(Decimal(str(ann_total - ann_used)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
-    cas_total = float(my_bal.get("casual") or 0)
-    cas_used = float(my_bal.get("used_casual") or 0)
-    casual_rem = cas_total - cas_used
+    cas_total = float(Decimal(str(my_bal.get("casual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    cas_used = float(Decimal(str(my_bal.get("used_casual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    casual_rem = float(Decimal(str(cas_total - cas_used)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
     raw_p_lv = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
@@ -2616,10 +2617,10 @@ def render_leaves_module(
 
         for idx_emp_b, emp in enumerate(employees):
             b = bal_by_emp.get(str(emp.get("id"))) or bal_by_emp.get(str(emp.get("team_user_id") or "")) or {}
-            ann_t = round_half_up_2(float(b.get("annual") or 0))
-            ann_u = round_half_up_2(float(b.get("used_annual") or 0))
-            cas_t = round_half_up_2(float(b.get("casual") or 0))
-            cas_u = round_half_up_2(float(b.get("used_casual") or 0))
+            ann_t = float(Decimal(str(b.get("annual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            ann_u = float(Decimal(str(b.get("used_annual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            cas_t = float(Decimal(str(b.get("casual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+            cas_u = float(Decimal(str(b.get("used_casual") or 0)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             h_d = parse_date_safe(emp.get("hire_date"))
             h_disp = h_d.strftime("%d/%m/%Y") if h_d else str(emp.get("hire_date") or "—")[:10]
 
@@ -2630,10 +2631,10 @@ def render_leaves_module(
                 h_disp,
                 f"{ann_t:g}",
                 f"{ann_u:g}",
-                f"{round_half_up_2(ann_t - ann_u):g}",
+                f"{float(Decimal(str(ann_t - ann_u)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)):g}",
                 f"{cas_t:g}",
                 f"{cas_u:g}",
-                f"{round_half_up_2(cas_t - cas_u):g}",
+                f"{float(Decimal(str(cas_t - cas_u)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)):g}",
             ]
             for rc, v_txt in zip(r_cols[:-1], vals_row):
                 rc.markdown(f"<div class='bal-grid-cell'>{v_txt}</div>", unsafe_allow_html=True)
