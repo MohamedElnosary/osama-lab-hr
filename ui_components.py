@@ -4410,6 +4410,26 @@ def render_attendance_and_payroll(
 
     elif active_sub == "ot" and can_view_ot_log:
         st.markdown('<div class="att-lbl-bold-center">سجل الوقت الإضافي</div>', unsafe_allow_html=True)
+
+        ot_sub_emp_ids = None
+        if user_role == "senior":
+            ot_sub_emp_ids = set()
+            for _se_o in employees:
+                if str(_se_o.get("senior_id") or "").strip() in my_ids:
+                    ot_sub_emp_ids.update(_emp_identifiers(_se_o))
+        elif user_role == "manager":
+            ot_sub_emp_ids = set()
+            _my_d_ot = str(current_user.get("department_id") or "").strip()
+            for _se_o in employees:
+                if str(_se_o.get("role") or "").strip().lower() in ("general_manager", "chairman", "vice_chairman"):
+                    continue
+                if _emp_identifiers(_se_o) & my_ids:
+                    continue
+                if str(_se_o.get("direct_manager_id") or "").strip() in my_ids or (
+                    _my_d_ot and str(_se_o.get("department_id") or "").strip() == _my_d_ot
+                ):
+                    ot_sub_emp_ids.update(_emp_identifiers(_se_o))
+
         ot_fc1, ot_fc2 = st.columns(2)
         with ot_fc1:
             st.markdown('<div class="att-lbl-bold-center">فلتر بالشهر</div>', unsafe_allow_html=True)
@@ -4420,19 +4440,36 @@ def render_attendance_and_payroll(
                 f"{e.get('name_ar')} (#{e.get('employee_no')})"
                 for e in employees
                 if (e.get("status") or "active") == "active"
+                and (ot_sub_emp_ids is None or bool(_emp_identifiers(e) & ot_sub_emp_ids))
             ]
             sel_ot_emp = st.selectbox("فلتر باسم الموظف", ot_emp_opts, key="ot_f_emp", label_visibility="collapsed")
 
         ot_rows = []
         ym_clean = ot_filter_ym.strip()[:7]
         for rec in attendance_logs:
-            emp_o = emp_by_id.get(str(rec.get("employee_id") or ""), {})
+            eid_ot_r = str(rec.get("employee_id") or "").strip()
+            emp_o = emp_by_id.get(eid_ot_r, {})
+            if ot_sub_emp_ids is not None:
+                emp_o_ids = _emp_identifiers(emp_o) | ({eid_ot_r} if eid_ot_r else set())
+                if not (emp_o_ids & ot_sub_emp_ids):
+                    continue
+
             bd_ot = _compute_attendance_breakdown(rec, emp_o, grace_late, grace_early)
             ot_mins_val = int(rec.get("overtime_minutes") or 0)
             if ot_mins_val <= 0:
                 ot_mins_val = int(bd_ot.get("overtime_out") or 0)
             if ot_mins_val <= 0:
                 continue
+
+            st_ot_r = str(rec.get("overtime_status") or "").strip().lower()
+            if ot_requires_approval:
+                # عند تفعيل الموافقات يظهر فقط ما انتهت موافقاته بالكامل
+                if st_ot_r != "approved":
+                    continue
+            else:
+                # عند اختيار بدون موافقات يظهر على طول ما لم يكن مرفوضاً صراحةً
+                if st_ot_r == "rejected":
+                    continue
 
             emp_lbl = f"{emp_o.get('name_ar', '')} (#{emp_o.get('employee_no', '')})"
             rec_ym = str(rec.get("work_date") or "")[:7]
@@ -4449,11 +4486,7 @@ def render_attendance_and_payroll(
                 "الانصراف": str(rec.get("check_out") or "")[:5] or "—",
                 "نهاية الدوام": sched_end_disp,
                 "الوقت الإضافي (دقيقة)": ot_mins_val,
-                "حالة الاعتماد": (
-                    rec.get("overtime_status")
-                    if ot_requires_approval
-                    else ("مرفوض" if str(rec.get("overtime_status") or "").lower() == "rejected" else "معتمد تلقائياً (بدون موافقات)")
-                ),
+                "حالة الاعتماد": "معتمد" if ot_requires_approval else "بدون موافقات (محتسب تلقائياً)",
             })
 
         if ot_rows:
@@ -4462,7 +4495,10 @@ def render_attendance_and_payroll(
                 ["الموظف", "الشهر", "التاريخ", "الانصراف", "نهاية الدوام", "الوقت الإضافي (دقيقة)", "حالة الاعتماد"],
             )
         else:
-            st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
+            if ot_requires_approval:
+                st.info("لا توجد سجلات وقت إضافي مكتملة الموافقات ضمن النطاق المحدد.")
+            else:
+                st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
 
     elif active_sub == "my_pay":
         st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
@@ -7516,10 +7552,12 @@ def render_admin_and_staff(
                     "بالموافقات (سينيور ← مدير مباشر ← مدير عام)",
                     "بدون موافقات (يُحسب ويُضاف للمرتب تلقائياً)",
                 ]
+                ot_sel_key = f"org_ot_mode_sel_{0 if cur_ot_req_app else 1}"
                 picked_ot_mode_lbl = st.selectbox(
                     "نظام احتساب الوقت الإضافي",
                     ot_mode_options,
                     index=0 if cur_ot_req_app else 1,
+                    key=ot_sel_key,
                     label_visibility="collapsed",
                 )
                 ot_req_app_flag = picked_ot_mode_lbl == ot_mode_options[0]
