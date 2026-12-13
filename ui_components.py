@@ -3638,19 +3638,45 @@ def render_attendance_and_payroll(
         st.markdown(
             """
             <style>
-                .att-upload-radio-center [data-testid="stRadio"] > label {
-                    font-weight: 800 !important;
-                    text-align: center !important;
-                    width: 100% !important;
-                    display: block !important;
+                [class*="st-key-att_mode_pill_"] {
+                    width: fit-content !important;
+                    max-width: 100% !important;
+                    margin: 6px auto 16px auto !important;
+                    padding: 5px 10px !important;
+                    background-color: #f8fafc !important;
+                    border: 1.5px solid #cbd5e1 !important;
+                    border-radius: 12px !important;
+                    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05) !important;
                 }
-                .att-upload-radio-center [role="radiogroup"] {
+                [class*="st-key-att_mode_pill_"] [data-testid="stHorizontalBlock"] {
+                    display: flex !important;
+                    flex-wrap: wrap !important;
                     justify-content: center !important;
-                    gap: 24px !important;
+                    align-items: center !important;
+                    gap: 8px !important;
+                    width: fit-content !important;
+                    margin: 0 auto !important;
                 }
-                .att-upload-radio-center [role="radiogroup"] label p {
+                [class*="st-key-att_mode_pill_"] [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                    flex: 0 0 auto !important;
+                    width: auto !important;
+                    min-width: fit-content !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                }
+                [class*="st-key-att_mode_pill_"] .stButton {
+                    width: auto !important;
+                    margin: 0 !important;
+                }
+                [class*="st-key-att_mode_pill_"] .stButton > button {
+                    width: auto !important;
+                    min-height: 36px !important;
+                    padding: 0.3rem 0.9rem !important;
+                    font-size: 14px !important;
                     font-weight: 800 !important;
-                    font-size: 14.5px !important;
+                    border-radius: 9px !important;
+                    white-space: nowrap !important;
+                    margin: 0 !important;
                 }
                 /* إصلاح تكرار كلمة Upload داخل مربع رفع الملف في Streamlit وتنسيق الخط */
                 [data-testid="stFileUploader"] button,
@@ -3678,17 +3704,34 @@ def render_attendance_and_payroll(
             unsafe_allow_html=True,
         )
 
-        st.markdown('<div class="att-upload-radio-center">', unsafe_allow_html=True)
-        att_mode = st.radio(
-            "طريقة إدخال البصمة",
-            ["رفع ملف البصمة (Excel / CSV)", "إدخال يدوي"],
-            horizontal=True,
-            key="att_input_mode_radio",
-            label_visibility="collapsed",
-        )
-        st.markdown("</div>", unsafe_allow_html=True)
+        if st.session_state.get("att_sub_mode_btn") not in ("upload_excel", "review_att"):
+            st.session_state["att_sub_mode_btn"] = "upload_excel"
 
-        if att_mode == "رفع ملف البصمة (Excel / CSV)":
+        with st.container(key="att_mode_pill_box"):
+            m_col1, m_col2 = st.columns(2)
+            with m_col1:
+                if st.button(
+                    "📥 رفع البصمة",
+                    key="att_mode_btn_upload_excel",
+                    type="primary" if st.session_state["att_sub_mode_btn"] == "upload_excel" else "secondary",
+                ):
+                    st.session_state["att_sub_mode_btn"] = "upload_excel"
+                    st.rerun()
+            with m_col2:
+                if st.button(
+                    "📝 مراجعة البصمة",
+                    key="att_mode_btn_review_att",
+                    type="primary" if st.session_state["att_sub_mode_btn"] == "review_att" else "secondary",
+                ):
+                    st.session_state["att_sub_mode_btn"] = "review_att"
+                    st.rerun()
+
+        att_mode = st.session_state["att_sub_mode_btn"]
+
+        if st.session_state.get("att_upload_flash_msg"):
+            st.success(st.session_state.pop("att_upload_flash_msg"))
+
+        if att_mode == "upload_excel":
             st.markdown('<div class="att-lbl-bold-center">رفع ملف البصمة (Excel / CSV)</div>', unsafe_allow_html=True)
 
             sample_df = pd.DataFrame([
@@ -3726,74 +3769,122 @@ def render_attendance_and_payroll(
 
                 _render_centered_html_table(df_att.head(25).to_dict(orient="records"), list(df_att.columns))
 
-                if st.button("معالجة وحفظ سجلات البصمة في قاعدة البيانات", type="primary", key="save_uploaded_att_btn"):
+                st.write("")
+                _, mid_up_btn_col, _ = st.columns([1.6, 1.8, 1.6])
+                with mid_up_btn_col:
+                    do_stage_upload = st.button("📥 رفع البصمة", type="primary", key="save_uploaded_att_btn", use_container_width=True)
+
+                if do_stage_upload:
+                    def _clean_emp_no_key(raw_eno_val: Any) -> str:
+                        txt_e = str(raw_eno_val or "").strip()
+                        if txt_e.endswith(".0"):
+                            txt_e = txt_e[:-2]
+                        return txt_e.strip()
+
+                    emp_lookup_clean: Dict[str, Dict[str, Any]] = {}
+                    for _e_it in employees:
+                        _raw_n = _clean_emp_no_key(_e_it.get("employee_no"))
+                        if _raw_n:
+                            emp_lookup_clean[_raw_n] = _e_it
+                            emp_lookup_clean[_raw_n.lstrip("0") or "0"] = _e_it
+
                     blocked_upload_dates: List[str] = []
+                    staged_entries: List[Dict[str, Any]] = []
+                    first_emp_label_detected: Optional[str] = None
+                    first_ym_detected: Optional[str] = None
+
                     for _, r in df_att.iterrows():
-                        eno = str(r.get("employee_no") or "").strip()
-                        emp = emp_by_no.get(eno)
+                        eno_c = _clean_emp_no_key(r.get("employee_no"))
+                        emp = emp_lookup_clean.get(eno_c) or emp_lookup_clean.get(eno_c.lstrip("0") or "0")
                         w_dt = parse_date_safe(r.get("work_date"))
-                        if emp and w_dt:
-                            emp_lv_map = _get_leave_map_for_employee(emp, all_leaves)
-                            if w_dt.weekday() == 4 or w_dt.isoformat() in emp_lv_map or w_dt.isoformat() in non_pay_holiday_map:
-                                blocked_upload_dates.append(f"{eno} ({w_dt.strftime('%d/%m/%Y')})")
+                        if not emp or not w_dt:
+                            continue
+
+                        emp_lv_map = _get_leave_map_for_employee(emp, all_leaves)
+                        if w_dt.weekday() == 4 or w_dt.isoformat() in emp_lv_map or w_dt.isoformat() in non_pay_holiday_map:
+                            blocked_upload_dates.append(f"{eno_c} ({w_dt.strftime('%d/%m/%Y')})")
+                            continue
+
+                        s_start = str(emp.get("work_start_time") or "09:00:00")
+                        s_end = str(emp.get("work_end_time") or "17:00:00")
+                        cin_norm = _normalize_time_text(r.get("check_in"))
+                        cout_norm = _normalize_time_text(r.get("check_out"))
+                        note_from_xl = str(r.get("notes") or r.get("note") or r.get("ملاحظات") or "").strip()
+                        if note_from_xl.lower() in ("nan", "none"):
+                            note_from_xl = ""
+
+                        eval_res = evaluate_attendance_record(
+                            cin_norm or "",
+                            cout_norm or "",
+                            s_start,
+                            s_end,
+                            grace_late_minutes=grace_late,
+                            grace_early_minutes=grace_early,
+                            is_leave_day=False,
+                            employee=emp,
+                            overtime_requires_approval=ot_requires_approval,
+                        )
+                        staged_entries.append({
+                            "employee_id": emp["id"],
+                            "work_date": w_dt.isoformat(),
+                            "check_in": cin_norm,
+                            "check_out": cout_norm,
+                            "scheduled_start": s_start,
+                            "scheduled_end": s_end,
+                            "late_minutes": eval_res["late_minutes"],
+                            "early_leave_minutes": eval_res["early_leave_minutes"],
+                            "overtime_minutes": eval_res["overtime_minutes"],
+                            "overtime_status": eval_res["overtime_status"],
+                            "notes": note_from_xl,
+                        })
+                        if first_emp_label_detected is None and (emp.get("status") or "active") == "active":
+                            first_emp_label_detected = f"{emp.get('name_ar')} (#{emp.get('employee_no')})"
+                        if first_ym_detected is None:
+                            first_ym_detected = get_payroll_cycle_key_for_date(w_dt)
 
                     if blocked_upload_dates:
                         st.error(
-                            f"🚫 ممنوع تسجيل بصمة في أيام الجمعة أو الإجازات؛ تم إيقاف الحفظ لوجود: {', '.join(blocked_upload_dates)}. يرجى حذف هذه الأيام من الملف ثم إعادة المحاولة."
+                            f"🚫 ممنوع تسجيل بصمة في أيام الجمعة أو الإجازات؛ تم إيقاف الرفع لوجود: {', '.join(blocked_upload_dates)}. يرجى حذف هذه الأيام من الملف ثم إعادة المحاولة."
                         )
+                    elif not staged_entries:
+                        st.warning("لم يتم العثور على سجلات صالحة مطابقة لأرقام الموظفين في الملف.")
                     else:
-                        saved_cnt = 0
-                        for _, r in df_att.iterrows():
-                            eno = str(r.get("employee_no") or "").strip()
-                            emp = emp_by_no.get(eno)
-                            if not emp:
-                                continue
-                            w_dt = parse_date_safe(r.get("work_date"))
-                            if not w_dt:
-                                continue
-                            s_start = str(emp.get("work_start_time") or "09:00:00")
-                            s_end = str(emp.get("work_end_time") or "17:00:00")
-                            cin_norm = _normalize_time_text(r.get("check_in"))
-                            cout_norm = _normalize_time_text(r.get("check_out"))
+                        _draft_store_xl = st.session_state.setdefault("man_att_review_draft", {})
+                        _f_xl = {}
+                        try:
+                            if os.path.exists(_man_review_draft_file):
+                                with open(_man_review_draft_file, "r", encoding="utf-8") as _fr_xl:
+                                    _f_xl = _att_json_m.load(_fr_xl) or {}
+                        except Exception:
+                            _f_xl = {}
 
-                            eval_res = evaluate_attendance_record(
-                                cin_norm or "",
-                                cout_norm or "",
-                                s_start,
-                                s_end,
-                                grace_late_minutes=grace_late,
-                                grace_early_minutes=grace_early,
-                                is_leave_day=False,
-                                employee=emp,
-                                overtime_requires_approval=ot_requires_approval,
-                            )
-                            upsert_record(
-                                "attendance_logs",
-                                {
-                                    "employee_id": emp["id"],
-                                    "work_date": w_dt.isoformat(),
-                                    "check_in": cin_norm,
-                                    "check_out": cout_norm,
-                                    "scheduled_start": s_start,
-                                    "scheduled_end": s_end,
-                                    "late_minutes": eval_res["late_minutes"],
-                                    "early_leave_minutes": eval_res["early_leave_minutes"],
-                                    "overtime_minutes": eval_res["overtime_minutes"],
-                                    "overtime_status": eval_res["overtime_status"],
-                                },
-                                on_conflict="employee_id,work_date",
-                            )
-                            saved_cnt += 1
+                        for st_rec in staged_entries:
+                            _k_xl = f"{st_rec['employee_id']}_{st_rec['work_date']}"
+                            _prev_existing = _draft_store_xl.get(_k_xl) or _f_xl.get(_k_xl) or {}
+                            if not st_rec.get("notes") and str(_prev_existing.get("notes") or "").strip():
+                                st_rec["notes"] = str(_prev_existing.get("notes") or "").strip()
+                            _draft_store_xl[_k_xl] = dict(st_rec)
+                            _f_xl[_k_xl] = dict(st_rec)
 
-                        write_audit_log(
-                            "attendance_logs",
-                            "upload_attendance",
-                            "استيراد",
-                            f"رفع ومعالجة {saved_cnt} سجل بصمة من الملف {att_file.name}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
+                        try:
+                            with open(_man_review_draft_file, "w", encoding="utf-8") as _fw_xl:
+                                _att_json_m.dump(_f_xl, _fw_xl, ensure_ascii=False)
+                        except Exception:
+                            pass
+
+                        # Clear any old widget values for man_cin_/man_cout_/man_note_ so review screen loads fresh staged values
+                        for _old_wk in [k for k in list(st.session_state.keys()) if str(k).startswith(("man_cin_", "man_cout_", "man_note_"))]:
+                            st.session_state.pop(_old_wk, None)
+
+                        if first_ym_detected:
+                            st.session_state["man_att_ym"] = first_ym_detected
+                        if first_emp_label_detected:
+                            st.session_state["man_att_emp_sel"] = first_emp_label_detected
+
+                        st.session_state["att_sub_mode_btn"] = "review_att"
+                        st.session_state["att_upload_flash_msg"] = (
+                            f"✅ تم رفع {len(staged_entries)} سجل بصمة بنجاح إلى شاشة «مراجعة البصمة» للمراجعة والتعديل قبل الحفظ للموظفين."
                         )
-                        st.success(f"✅ تم حفظ ومعالجة {saved_cnt} سجل بصمة بنجاح.")
                         st.rerun()
 
         else:
@@ -3965,7 +4056,6 @@ def render_attendance_and_payroll(
                 for _wk, _wv in st.session_state.pop("pending_man_att_push").items():
                     st.session_state[_wk] = _wv
 
-            edited_inputs_by_disp: Dict[str, Tuple[str, str, str]] = {}
             def _persist_man_review_row(_idx: int, _d_iso: str, _d_disp: str) -> None:
                 _c_now = str(st.session_state.get(f"man_cin_{man_emp_id}_{man_ym}_{_idx}") or "").strip()
                 _o_now = str(st.session_state.get(f"man_cout_{man_emp_id}_{man_ym}_{_idx}") or "").strip()
@@ -4129,7 +4219,7 @@ def render_attendance_and_payroll(
             st.write("")
             _, mid_save_man_col, _ = st.columns([1.5, 2.0, 1.5])
             with mid_save_man_col:
-                save_man_clicked = st.button("💾 حفظ بصمات الشهر اليدوية", type="primary", key="save_manual_att_btn", use_container_width=True)
+                save_man_clicked = st.button("💾 حفظ البصمات للموظفين", type="primary", key="save_manual_att_btn", use_container_width=True)
 
             if save_man_clicked:
                 rows_to_process = []
@@ -4206,7 +4296,7 @@ def render_attendance_and_payroll(
                     st.error(
                         f"🚫 ممنوع تسجيل بصمة في الأيام التالية وتم إيقاف الحفظ بالكامل ولم يسمع شيء في الشيتات: "
                         f"{' | '.join(blocked_hits)} — "
-                        f"يرجى مسح القيم المدخلة/الملصوقة في هذه الأيام ثم الضغط على حفظ بصمات الشهر اليدوية."
+                        f"يرجى مسح القيم المدخلة/الملصوقة في هذه الأيام ثم الضغط على حفظ البصمات للموظفين."
                     )
                 elif invalid_hits:
                     st.error(
@@ -4221,7 +4311,38 @@ def render_attendance_and_payroll(
                                 _f_after = _att_json_m.load(_fr_s) or {}
                     except Exception:
                         _f_after = {}
-                    for rec_payload in valid_to_save:
+
+                    # Also commit any other staged draft rows across all employees so "حفظ البصمات للموظفين" publishes everything reviewed
+                    other_draft_payloads: List[Dict[str, Any]] = []
+                    current_emp_saved_keys = {f"{p['employee_id']}_{p['work_date']}" for p in valid_to_save}
+                    combined_draft_all = {**_f_after, **_draft_store_after}
+                    for _dk_all, _dv_all in combined_draft_all.items():
+                        if _dk_all in current_emp_saved_keys or not isinstance(_dv_all, dict):
+                            continue
+                        _c_o = _normalize_time_text(_dv_all.get("check_in"))
+                        _o_o = _normalize_time_text(_dv_all.get("check_out"))
+                        _n_o = str(_dv_all.get("notes") or "").strip()
+                        if not _c_o and not _o_o and not _n_o:
+                            continue
+                        _emp_o_id = _dv_all.get("employee_id")
+                        _wd_o = str(_dv_all.get("work_date") or "")[:10]
+                        if _emp_o_id and _wd_o:
+                            other_draft_payloads.append({
+                                "employee_id": _emp_o_id,
+                                "work_date": _wd_o,
+                                "check_in": _c_o,
+                                "check_out": _o_o,
+                                "scheduled_start": _dv_all.get("scheduled_start") or "09:00:00",
+                                "scheduled_end": _dv_all.get("scheduled_end") or "17:00:00",
+                                "late_minutes": int(_dv_all.get("late_minutes") or 0),
+                                "early_leave_minutes": int(_dv_all.get("early_leave_minutes") or 0),
+                                "overtime_minutes": int(_dv_all.get("overtime_minutes") or 0),
+                                "overtime_status": _dv_all.get("overtime_status") or "none",
+                                "notes": _n_o,
+                            })
+
+                    all_final_payloads = valid_to_save + other_draft_payloads
+                    for rec_payload in all_final_payloads:
                         _k_sv = f"{rec_payload['employee_id']}_{rec_payload['work_date']}"
                         upsert_record(
                             "attendance_logs",
@@ -4236,16 +4357,16 @@ def render_attendance_and_payroll(
                     except Exception:
                         pass
 
-                    if valid_to_save:
+                    if all_final_payloads:
                         write_audit_log(
                             "attendance_logs",
                             "manual_attendance",
                             "تعديل",
-                            f"إدخال/تحديث {len(valid_to_save)} سجل بصمة يدوياً للموظف {man_emp.get('name_ar')} لشهر {man_ym}",
+                            f"اعتماد وحفظ {len(all_final_payloads)} سجل بصمة للموظفين لشهر {man_ym}",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
-                        st.success(f"✅ تم حفظ {len(valid_to_save)} سجل بصمة للموظف {man_emp.get('name_ar')} بنجاح.")
+                        st.success(f"✅ تم حفظ واعتماد {len(all_final_payloads)} سجل بصمة للموظفين بنجاح وتحديث شيت البصمة.")
                         st.rerun()
                     else:
                         st.info("لم يتم إدخال مواعيد جديدة لحفظها.")
