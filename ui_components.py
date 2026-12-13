@@ -638,11 +638,15 @@ def get_pending_items_bundle(
         req_emp_obj = emp_by_any_id.get(str(lr.get("employee_id") or "").strip()) or emp_by_any_id.get(
             str(lr.get("employee_user_id") or "").strip()
         ) or {}
-        eff_senior_id = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip()
-        eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+        req_role_l = str(req_emp_obj.get("role") or "employee").strip().lower()
+        eff_senior_id = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip() if req_role_l == "employee" else ""
+        raw_mgr_l = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+        eff_mgr_id = "" if (raw_mgr_l and raw_mgr_l in gm_ids) else raw_mgr_l
 
         if user_role == "general_manager":
-            if st_val in ("pending_backup", "pending_senior", "pending_manager", "pending_gm", "pending"):
+            if st_val in ("pending_gm", "pending"):
+                pending_leaves.append(lr)
+            elif st_val == "pending_manager" and not eff_mgr_id:
                 pending_leaves.append(lr)
         elif st_val == "pending_backup":
             if backup_id and backup_id in user_ids:
@@ -654,7 +658,7 @@ def get_pending_items_bundle(
             if eff_mgr_id and eff_mgr_id in user_ids:
                 pending_leaves.append(lr)
         elif st_val in ("pending_gm", "pending"):
-            if eff_mgr_id and eff_mgr_id in user_ids:
+            if not eff_mgr_id and (user_ids & gm_ids):
                 pending_leaves.append(lr)
 
     pending_pr: List[Dict[str, Any]] = []
@@ -725,17 +729,25 @@ def get_pending_items_bundle(
 
         req_emp_id = str(att.get("employee_id") or "")
         req_emp_obj = emp_by_any_id.get(req_emp_id, {})
-        req_senior_id = str(req_emp_obj.get("senior_id") or "").strip()
-        req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
+        req_role_ot = str(req_emp_obj.get("role") or "employee").strip().lower()
+        req_senior_id = str(req_emp_obj.get("senior_id") or "").strip() if req_role_ot == "employee" else ""
+        raw_mgr_ot = str(req_emp_obj.get("direct_manager_id") or "").strip()
+        req_mgr_id = "" if (raw_mgr_ot and raw_mgr_ot in gm_ids) else raw_mgr_ot
 
-        if user_role == "general_manager":
-            if st_ot in ("pending_senior", "pending_manager", "pending_gm"):
-                pending_ot.append(att)
-        elif st_ot == "pending_senior":
+        eff_st_ot = st_ot
+        if st_ot == "pending_senior" and not req_senior_id:
+            eff_st_ot = "pending_manager" if req_mgr_id else "pending_gm"
+        elif st_ot == "pending_manager" and not req_mgr_id:
+            eff_st_ot = "pending_gm"
+
+        if eff_st_ot == "pending_senior":
             if req_senior_id and req_senior_id in user_ids:
                 pending_ot.append(att)
-        elif st_ot == "pending_manager":
+        elif eff_st_ot == "pending_manager":
             if req_mgr_id and req_mgr_id in user_ids:
+                pending_ot.append(att)
+        elif eff_st_ot == "pending_gm":
+            if user_role == "general_manager":
                 pending_ot.append(att)
 
     return {
@@ -1451,10 +1463,20 @@ def render_approvals_inbox(
     ]
     if sel_type_inbox in ("الكل", "الإجازات") and filtered_leaves:
         st.markdown('<div class="app-inbox-sec-center">موافقات الإجازات</div>', unsafe_allow_html=True)
+        _gm_ids_inbox = {
+            str(x).strip()
+            for e in employees
+            if str(e.get("role") or "").strip().lower() == "general_manager"
+            for x in (e.get("id"), e.get("team_user_id"))
+            if x
+        }
         for lr in filtered_leaves:
             st_val = (lr.get("status") or "").strip().lower()
             req_emp_obj = emp_by_id.get(str(lr.get("employee_id") or "").strip(), {})
-            eff_mgr_id = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+            req_role_box = str(req_emp_obj.get("role") or "employee").strip().lower()
+            eff_senior_id_box = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip() if req_role_box == "employee" else ""
+            raw_mgr_box = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
+            eff_mgr_id = "" if (raw_mgr_box and raw_mgr_box in _gm_ids_inbox) else raw_mgr_box
             stage_badge = {
                 "pending_backup": "موافقة الموظف البديل",
                 "pending_senior": "في انتظار موافقة السينيور",
@@ -1493,7 +1515,7 @@ def render_approvals_inbox(
                     approvals = list(lr.get("approvals") or [])
                     if st_val == "pending_backup":
                         stage = "backup"
-                        if lr.get("senior_id") or req_emp_obj.get("senior_id"):
+                        if eff_senior_id_box:
                             next_status = "pending_senior"
                         elif eff_mgr_id:
                             next_status = "pending_manager"
@@ -1504,7 +1526,7 @@ def render_approvals_inbox(
                         next_status = "pending_manager" if eff_mgr_id else "pending_gm"
                     elif st_val == "pending_manager":
                         stage = "manager"
-                        next_status = "approved" if user_role == "general_manager" else "pending_gm"
+                        next_status = "pending_gm"
                     else:
                         stage = "gm"
                         next_status = "approved"
@@ -1709,10 +1731,25 @@ def render_approvals_inbox(
     ]
     if sel_type_inbox in ("الكل", "الوقت الإضافي") and filtered_ot:
         st.markdown('<div class="app-inbox-sec-center">موافقات الوقت الإضافي</div>', unsafe_allow_html=True)
+        _gm_ids_ot = {
+            str(x).strip()
+            for e in employees
+            if str(e.get("role") or "").strip().lower() == "general_manager"
+            for x in (e.get("id"), e.get("team_user_id"))
+            if x
+        }
         for rec in filtered_ot:
             emp_o = emp_by_id.get(str(rec.get("employee_id") or ""), {})
-            st_ot = (rec.get("overtime_status") or "").strip().lower()
-            has_mgr = bool(str(emp_o.get("direct_manager_id") or "").strip())
+            emp_o_role = str(emp_o.get("role") or "employee").strip().lower()
+            has_sen_ot = bool(str(emp_o.get("senior_id") or "").strip()) if emp_o_role == "employee" else False
+            raw_mgr_o = str(emp_o.get("direct_manager_id") or "").strip()
+            has_mgr = bool(raw_mgr_o and raw_mgr_o not in _gm_ids_ot)
+            raw_st_ot = (rec.get("overtime_status") or "").strip().lower()
+            st_ot = raw_st_ot
+            if raw_st_ot == "pending_senior" and not has_sen_ot:
+                st_ot = "pending_manager" if has_mgr else "pending_gm"
+            elif raw_st_ot == "pending_manager" and not has_mgr:
+                st_ot = "pending_gm"
 
             stage_label_ar = {
                 "pending_senior": "في انتظار موافقة السينيور",
@@ -1739,7 +1776,7 @@ def render_approvals_inbox(
 
             _, ca, cr = st.columns([3.4, 1.3, 1.3])
             with ca:
-                if user_role == "general_manager" and st_ot in ("pending_senior", "pending_manager", "pending_gm"):
+                if st_ot == "pending_gm" and user_role == "general_manager":
                     if st.button("✅ موافقة", key=f"unif_ot_gm_one_{rec['id']}", type="primary", use_container_width=True):
                         update_record("attendance_logs", rec["id"], {
                             "overtime_status": "approved",
@@ -1750,7 +1787,7 @@ def render_approvals_inbox(
                             "attendance_logs",
                             "ot_gm_approved",
                             "اعتماد",
-                            f"اعتماد مباشر (مدير مباشر ومدير عام) لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
+                            f"اعتماد المدير العام لوقت إضافي ({rec.get('overtime_minutes')} د) للموظف {emp_o.get('name_ar', '')}",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
