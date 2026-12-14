@@ -844,10 +844,9 @@ def _build_adv_notif_key(adv: Dict[str, Any]) -> str:
     )
 
 
-def _collect_employee_pr_adv_notif_items(
+def _collect_employee_pr_only_notif_items(
     current_user: Dict[str, Any],
     penalties_rewards: List[Dict[str, Any]],
-    advances: List[Dict[str, Any]],
 ) -> List[str]:
     my_ids = _emp_identifiers(current_user)
     if not my_ids:
@@ -861,7 +860,17 @@ def _collect_employee_pr_adv_notif_items(
         st_p = str(pr.get("status") or "").strip().lower()
         if (creator and creator not in my_ids) or st_p == "approved":
             keys_out.append(_build_pr_notif_key(pr))
+    return keys_out
 
+
+def _collect_employee_adv_only_notif_items(
+    current_user: Dict[str, Any],
+    advances: List[Dict[str, Any]],
+) -> List[str]:
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return []
+    keys_out: List[str] = []
     for adv in advances:
         aid_emp = str(adv.get("employee_id") or "").strip()
         if aid_emp not in my_ids:
@@ -870,8 +879,18 @@ def _collect_employee_pr_adv_notif_items(
         st_a = str(adv.get("status") or "").strip().lower()
         if (creator_a and creator_a not in my_ids) or st_a == "gm_approved":
             keys_out.append(_build_adv_notif_key(adv))
-
     return keys_out
+
+
+def _collect_employee_pr_adv_notif_items(
+    current_user: Dict[str, Any],
+    penalties_rewards: List[Dict[str, Any]],
+    advances: List[Dict[str, Any]],
+) -> List[str]:
+    return (
+        _collect_employee_pr_only_notif_items(current_user, penalties_rewards)
+        + _collect_employee_adv_only_notif_items(current_user, advances)
+    )
 
 
 def mark_employee_pr_adv_notifications_seen(
@@ -889,24 +908,50 @@ def mark_employee_pr_adv_notifications_seen(
     st.session_state[f"pr_adv_notif_acked_len_{uid}"] = len(all_keys)
 
 
+def get_employee_pr_notifications_count(
+    current_user: Dict[str, Any],
+    penalties_rewards: List[Dict[str, Any]],
+) -> int:
+    """حساب عدد الإشعارات الجديدة للموظف الخاصة بالجزاءات والمكافآت فقط."""
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return 0
+    uid = str(current_user.get("id") or "")
+    pr_keys = _collect_employee_pr_only_notif_items(current_user, penalties_rewards)
+    acked_len = st.session_state.get(f"pr_only_notif_acked_len_{uid}")
+    if isinstance(acked_len, int) and len(pr_keys) <= acked_len:
+        return 0
+    seen_ids = _load_persisted_seen_notifs(uid)
+    return sum(1 for k in pr_keys if k not in seen_ids)
+
+
+def get_employee_adv_notifications_count(
+    current_user: Dict[str, Any],
+    advances: List[Dict[str, Any]],
+) -> int:
+    """حساب عدد الإشعارات الجديدة للموظف الخاصة بالسلف فقط."""
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return 0
+    uid = str(current_user.get("id") or "")
+    adv_keys = _collect_employee_adv_only_notif_items(current_user, advances)
+    acked_len = st.session_state.get(f"adv_only_notif_acked_len_{uid}")
+    if isinstance(acked_len, int) and len(adv_keys) <= acked_len:
+        return 0
+    seen_ids = _load_persisted_seen_notifs(uid)
+    return sum(1 for k in adv_keys if k not in seen_ids)
+
+
 def get_employee_pr_adv_notifications_count(
     current_user: Dict[str, Any],
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
 ) -> int:
     """حساب عدد الإشعارات الجديدة للموظف الخاصة بالجزاءات والمكافآت والسلف التي أنشأها أو اعتمدها المدير/السينيور."""
-    my_ids = _emp_identifiers(current_user)
-    if not my_ids:
-        return 0
-
-    uid = str(current_user.get("id") or "")
-    all_keys = _collect_employee_pr_adv_notif_items(current_user, penalties_rewards, advances)
-    acked_len = st.session_state.get(f"pr_adv_notif_acked_len_{uid}")
-    if isinstance(acked_len, int) and len(all_keys) <= acked_len:
-        return 0
-
-    seen_ids = _load_persisted_seen_notifs(uid)
-    return sum(1 for k in all_keys if k not in seen_ids)
+    return (
+        get_employee_pr_notifications_count(current_user, penalties_rewards)
+        + get_employee_adv_notifications_count(current_user, advances)
+    )
 
 
 def get_pending_approvals_count(
@@ -2651,30 +2696,28 @@ def render_leaves_module(
 # =====================================================================
 # 4. الجزاءات والمكافآت والسلف
 # =====================================================================
-def render_penalties_rewards_advances(
+def render_penalties_rewards_module(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
     penalties_rewards: List[Dict[str, Any]],
-    advances: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
     _uid_mark = str(current_user.get("id") or "")
     _my_ids_mark = _emp_identifiers(current_user)
     if _my_ids_mark:
         _seen_all = _load_persisted_seen_notifs(_uid_mark)
+        _pr_keys_now = []
         for _pr_m in penalties_rewards:
             if str(_pr_m.get("employee_id") or "").strip() in _my_ids_mark:
                 _cr_m = str(_pr_m.get("created_by") or "").strip()
                 _st_m = str(_pr_m.get("status") or "").strip().lower()
                 if (_cr_m and _cr_m not in _my_ids_mark) or _st_m == "approved":
-                    _seen_all.add(_build_pr_notif_key(_pr_m))
-        for _adv_m in advances:
-            if str(_adv_m.get("employee_id") or "").strip() in _my_ids_mark:
-                _cra_m = str(_adv_m.get("created_by") or "").strip()
-                _sta_m = str(_adv_m.get("status") or "").strip().lower()
-                if (_cra_m and _cra_m not in _my_ids_mark) or _sta_m == "gm_approved":
-                    _seen_all.add(_build_adv_notif_key(_adv_m))
+                    _pk_m = _build_pr_notif_key(_pr_m)
+                    _seen_all.add(_pk_m)
+                    _pr_keys_now.append(_pk_m)
         _save_persisted_seen_notifs(_uid_mark, _seen_all)
+        st.session_state[f"pr_only_notif_acked_len_{uid}".format(uid=_uid_mark)] = len(_pr_keys_now)
+
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
@@ -2684,10 +2727,7 @@ def render_penalties_rewards_advances(
     raw_p_pr = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
         can_create_pr = True
-        show_adv_req = True
         show_pr_track = True
-        show_adv_track = True
-        can_view_hr_settle = True
     else:
         default_can_pr = (
             user_role in ("manager", "senior")
@@ -2695,22 +2735,13 @@ def render_penalties_rewards_advances(
             or bool(perms.get("approve_rewards"))
         )
         can_create_pr = _perm_bool(raw_p_pr, "sub_pr_add", default_can_pr) and not bool(perms.get("is_monitor_only"))
-        show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
         show_pr_track = _perm_bool(raw_p_pr, "sub_pr_track", True)
-        show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
-        can_view_hr_settle = _perm_bool(raw_p_pr, "sub_adv_settle", user_role == "hr")
 
     tab_defs: List[Tuple[str, str]] = []
     if can_create_pr:
         tab_defs.append(("add_pr", "➕ إنشاء الجزاءات والمكافآت"))
-    if show_adv_req:
-        tab_defs.append(("req_adv", "💳 طلب سلفة"))
     if show_pr_track:
         tab_defs.append(("track_pr", "📊 تتبع الجزاءات والمكافآت"))
-    if show_adv_track:
-        tab_defs.append(("track_adv", "📌 تتبع السلف"))
-    if can_view_hr_settle:
-        tab_defs.append(("settle_adv", "🏦 سداد السلف"))
     if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -2794,24 +2825,24 @@ def render_penalties_rewards_advances(
     )
 
     valid_pr_keys = [k for k, _ in tab_defs]
-    if st.session_state.get("pr_adv_active_sub_btn") not in valid_pr_keys:
-        st.session_state["pr_adv_active_sub_btn"] = valid_pr_keys[0]
+    if st.session_state.get("pr_only_active_sub_btn") not in valid_pr_keys:
+        st.session_state["pr_only_active_sub_btn"] = valid_pr_keys[0]
 
-    with st.container(key="subtabs_pill_pr_adv"):
+    with st.container(key="subtabs_pill_pr_only"):
         pr_cols = st.columns(len(tab_defs))
         for idx_pt, (t_key, t_lbl) in enumerate(tab_defs):
-            is_sel = st.session_state["pr_adv_active_sub_btn"] == t_key
+            is_sel = st.session_state["pr_only_active_sub_btn"] == t_key
             with pr_cols[idx_pt]:
                 if st.button(
                     t_lbl,
-                    key=f"pr_adv_active_sub_btn_btn_{t_key}",
+                    key=f"pr_only_active_sub_btn_{t_key}",
                     type="primary" if is_sel else "secondary",
                 ):
-                    st.session_state["pr_adv_active_sub_btn"] = t_key
+                    st.session_state["pr_only_active_sub_btn"] = t_key
                     st.session_state["show_pr_create_modal"] = (t_key == "add_pr")
                     st.rerun()
 
-    active_sub = str(st.session_state.get("pr_adv_active_sub_btn") or valid_pr_keys[0])
+    active_sub = str(st.session_state.get("pr_only_active_sub_btn") or valid_pr_keys[0])
     cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
 
     if active_sub == "add_pr" and can_create_pr:
@@ -2902,7 +2933,7 @@ def render_penalties_rewards_advances(
                             by_user_id=user_id,
                         )
                         st.session_state["show_pr_create_modal"] = False
-                        st.session_state["pr_adv_active_sub_btn"] = "track_pr"
+                        st.session_state["pr_only_active_sub_btn"] = "track_pr"
                         st.success("✅ تم حفظ الطلب وإغلاق نافذة الإدخال.")
                         st.rerun()
                 st.markdown("</div>", unsafe_allow_html=True)
@@ -2968,7 +2999,156 @@ def render_penalties_rewards_advances(
         else:
             st.info("لا توجد سجلات جزاءات أو مكافآت ضمن نطاق صلاحياتك حالياً.")
 
-    elif active_sub == "req_adv":
+    
+
+def render_advances_module(
+    current_user: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+    advances: List[Dict[str, Any]],
+) -> None:
+    apply_full_rtl_styles()
+    _uid_mark = str(current_user.get("id") or "")
+    _my_ids_mark = _emp_identifiers(current_user)
+    if _my_ids_mark:
+        _seen_all = _load_persisted_seen_notifs(_uid_mark)
+        _adv_keys_now = []
+        for _adv_m in advances:
+            if str(_adv_m.get("employee_id") or "").strip() in _my_ids_mark:
+                _cra_m = str(_adv_m.get("created_by") or "").strip()
+                _sta_m = str(_adv_m.get("status") or "").strip().lower()
+                if (_cra_m and _cra_m not in _my_ids_mark) or _sta_m == "gm_approved":
+                    _ak_m = _build_adv_notif_key(_adv_m)
+                    _seen_all.add(_ak_m)
+                    _adv_keys_now.append(_ak_m)
+        _save_persisted_seen_notifs(_uid_mark, _seen_all)
+        st.session_state[f"adv_only_notif_acked_len_{uid}".format(uid=_uid_mark)] = len(_adv_keys_now)
+
+    perms = get_effective_permissions(current_user)
+    user_id = str(current_user.get("id"))
+    my_ids = _emp_identifiers(current_user)
+    user_role = (current_user.get("role") or "employee").strip().lower()
+    emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+
+    raw_p_pr = _parse_raw_permissions(current_user)
+    if user_role == "general_manager":
+        show_adv_req = True
+        show_adv_track = True
+        can_view_hr_settle = True
+    else:
+        show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
+        show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
+        can_view_hr_settle = _perm_bool(raw_p_pr, "sub_adv_settle", user_role == "hr")
+
+    tab_defs: List[Tuple[str, str]] = []
+    if show_adv_req:
+        tab_defs.append(("req_adv", "💳 طلب سلفة"))
+    if show_adv_track:
+        tab_defs.append(("track_adv", "📌 تتبع السلف"))
+    if can_view_hr_settle:
+        tab_defs.append(("settle_adv", "🏦 سداد السلف"))
+    if not tab_defs:
+        st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
+        return
+
+    st.markdown(
+        """
+        <style>
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                gap: 8px !important;
+                justify-content: center !important;
+                align-items: center !important;
+                margin: 6px auto 14px auto !important;
+            }
+            .pr-subtabs-box [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .pr-subtabs-box .stButton > button {
+                font-weight: 800 !important;
+                font-size: 14.5px !important;
+                padding: 0.36rem 0.78rem !important;
+                min-height: 38px !important;
+            }
+            .pr-adv-title-center {
+                font-size: 18px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 10px 0 12px 0 !important;
+            }
+            .pr-adv-sec-bold {
+                font-size: 16px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 10px 0 8px 0 !important;
+            }
+            .pr-adv-lbl-center {
+                font-size: 14px !important;
+                font-weight: 800 !important;
+                color: #0f172a !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 8px 0 4px 0 !important;
+            }
+            .pr-adv-box-narrow {
+                max-width: 260px !important;
+                margin: 0 auto !important;
+            }
+            .pr-adv-form-wrap {
+                max-width: 720px !important;
+                margin: 0 auto !important;
+            }
+            .pr-adv-form-wrap input,
+            .pr-adv-form-wrap textarea,
+            .pr-adv-form-wrap [data-baseweb="select"] > div,
+            .pr-adv-form-wrap [data-baseweb="select"] span,
+            .pr-adv-form-wrap [data-testid="stDateInput"] input {
+                text-align: center !important;
+                justify-content: center !important;
+                font-weight: 700 !important;
+            }
+            .pr-adv-inline-row [data-testid="stHorizontalBlock"] {
+                gap: 12px !important;
+                justify-content: center !important;
+                align-items: flex-end !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    valid_adv_keys = [k for k, _ in tab_defs]
+    if st.session_state.get("adv_only_active_sub_btn") not in valid_adv_keys:
+        st.session_state["adv_only_active_sub_btn"] = valid_adv_keys[0]
+
+    with st.container(key="subtabs_pill_adv_only"):
+        adv_cols = st.columns(len(tab_defs))
+        for idx_pt, (t_key, t_lbl) in enumerate(tab_defs):
+            is_sel = st.session_state["adv_only_active_sub_btn"] == t_key
+            with adv_cols[idx_pt]:
+                if st.button(
+                    t_lbl,
+                    key=f"adv_only_active_sub_btn_{t_key}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["adv_only_active_sub_btn"] = t_key
+                    st.rerun()
+
+    active_sub = str(st.session_state.get("adv_only_active_sub_btn") or valid_adv_keys[0])
+    cur_cycle_ym = get_payroll_cycle_key_for_date(date.today())
+
+    if active_sub == "req_adv":
         st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
         eligible_targets = _get_advance_eligible_targets(current_user, employees)
         target_map: Dict[str, Dict[str, Any]] = {}
@@ -3083,7 +3263,7 @@ def render_penalties_rewards_advances(
                         by_name=current_user.get("name_ar", ""),
                         by_user_id=user_id,
                     )
-                    st.session_state["pr_adv_active_sub_btn"] = "track_adv"
+                    st.session_state["adv_only_active_sub_btn"] = "track_adv"
                     st.session_state["show_pr_create_modal"] = False
                     st.success("✅ تم إرسال طلب السلفة.")
                     st.rerun()
@@ -3392,6 +3572,15 @@ def render_penalties_rewards_advances(
                             )
                             st.success(f"✅ تم تسجيل سداد سلف {emp.get('name_ar')} للشهر.")
                             st.rerun()
+
+
+def render_penalties_rewards_advances(
+    current_user: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+    penalties_rewards: List[Dict[str, Any]],
+    advances: List[Dict[str, Any]],
+) -> None:
+    render_penalties_rewards_module(current_user, employees, penalties_rewards)
 # =====================================================================
 # 5. البصمة والـ Payroll
 # =====================================================================
@@ -6828,14 +7017,22 @@ def render_admin_and_staff(
                     ],
                 },
                 {
-                    "main_key": "screen_pr_adv",
-                    "main_label": "💰 الجزاءات والمكافآت والسلف",
-                    "short_btn": "💰 الجزاءات والسلف",
-                    "default_main": True,
+                    "main_key": "screen_pr",
+                    "main_label": "💰 الجزاءات والمكافآت",
+                    "short_btn": "💰 الجزاءات والمكافآت",
+                    "default_main": _perm_bool(raw_p_dict, "screen_pr_adv", True),
                     "subs": [
                         ("sub_pr_add", "➕ إنشاء الجزاءات والمكافآت", is_gm_target or p_emp_role in ("manager", "senior")),
-                        ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_pr_track", "📊 تتبع الجزاءات والمكافآت", True),
+                    ],
+                },
+                {
+                    "main_key": "screen_adv",
+                    "main_label": "💳 السلف",
+                    "short_btn": "💳 السلف",
+                    "default_main": _perm_bool(raw_p_dict, "screen_pr_adv", True),
+                    "subs": [
+                        ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
                         ("sub_adv_settle", "🏦 سداد السلف", is_gm_target or p_emp_role == "hr"),
                     ],
@@ -7042,6 +7239,9 @@ def render_admin_and_staff(
                         final_perm_payload[gk] = bool(draft_perms.get(gk, False))
                         for sk, _, _ in grp["subs"]:
                             final_perm_payload[sk] = bool(draft_perms.get(sk, False))
+                    final_perm_payload["screen_pr_adv"] = bool(
+                        final_perm_payload.get("screen_pr") or final_perm_payload.get("screen_adv")
+                    )
                     final_perm_payload["manage_settings"] = bool(
                         final_perm_payload.get("screen_admin") or eff.get("manage_settings", False)
                     )
