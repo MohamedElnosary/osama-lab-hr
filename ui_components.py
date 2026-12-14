@@ -444,8 +444,8 @@ def _build_remaining_schedule_for_employee(
     for adv in advances:
         if str(adv.get("employee_id") or "") != str(emp_id):
             continue
-        st_val = (adv.get("status") or "").lower()
-        if st_val in ("rejected", "cancelled", "settled"):
+        st_val = (adv.get("status") or "").strip().lower()
+        if st_val not in ("gm_approved", "approved"):
             continue
 
         rem = round_half_up_2(float(adv.get("remaining_amount") or 0))
@@ -5672,7 +5672,7 @@ def render_reports_module(
         out: List[Dict[str, Any]] = []
         for adv in advances:
             st_a = str(adv.get("status") or "").strip().lower()
-            if st_a in ("rejected", "cancelled", "cancelled_by_employee"):
+            if st_a not in ("gm_approved", "approved"):
                 continue
             start_m = str(adv.get("start_payroll_month") or "").strip()[:7]
             cnt_m = max(1, int(adv.get("installments_count") or 1))
@@ -5771,7 +5771,7 @@ def render_reports_module(
             if aid not in target_ids:
                 continue
             st_a = str(adv.get("status") or "").strip().lower()
-            if st_a in ("rejected", "cancelled", "cancelled_by_employee"):
+            if st_a not in ("gm_approved", "approved"):
                 continue
             start_m = str(adv.get("start_payroll_month") or "").strip()[:7]
             cnt_m = max(1, int(adv.get("installments_count") or 1))
