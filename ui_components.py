@@ -656,46 +656,13 @@ def get_pending_items_bundle(
                 pending_pr.append(pr)
 
     pending_adv: List[Dict[str, Any]] = []
-    if user_role in ("manager", "general_manager"):
+    if user_role == "vice_chairman":
         for adv in advances:
             st_val = (adv.get("status") or "").strip().lower()
             if st_val in ("rejected", "cancelled", "cancelled_by_employee", "settled", "gm_approved"):
                 continue
-
-            req_emp_id = str(adv.get("employee_id") or "").strip()
-            req_emp_obj = emp_by_any_id.get(req_emp_id, {})
-            req_emp_ids = _emp_identifiers(req_emp_obj) if req_emp_obj else ({req_emp_id} if req_emp_id else set())
-
-            created_by_str = str(adv.get("created_by") or "").strip()
-            created_by_emp = emp_by_any_id.get(created_by_str, {})
-            created_by_role = str(created_by_emp.get("role") or "").strip().lower()
-
-            created_by_manager_for_sub = (
-                created_by_role == "manager"
-                and bool(created_by_str)
-                and created_by_str not in req_emp_ids
-            )
-
-            req_mgr_id = str(req_emp_obj.get("direct_manager_id") or "").strip()
-            mgr_emp_obj = emp_by_any_id.get(req_mgr_id, {}) if req_mgr_id else {}
-            mgr_ids = _emp_identifiers(mgr_emp_obj) if mgr_emp_obj else ({req_mgr_id} if req_mgr_id else set())
-            mgr_role = str(mgr_emp_obj.get("role") or "").strip().lower()
-
-            has_direct_mgr_step = (
-                not created_by_manager_for_sub
-                and bool(mgr_ids)
-                and mgr_role != "general_manager"
-                and not (req_emp_ids & mgr_ids)
-            )
-
-            if st_val == "pending":
-                if user_role == "general_manager":
-                    pending_adv.append(adv)
-                elif has_direct_mgr_step and (user_ids & mgr_ids):
-                    pending_adv.append(adv)
-            elif st_val == "manager_approved":
-                if user_role == "general_manager":
-                    pending_adv.append(adv)
+            if st_val in ("pending", "manager_approved"):
+                pending_adv.append(adv)
 
     eff_org_bundle = get_effective_org_state(org_settings or {})
     ot_approval_enabled = bool(eff_org_bundle.get("overtime_requires_approval", True))
@@ -1316,7 +1283,7 @@ def render_approvals_inbox(
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
     if perms.get("is_monitor_only"):
-        st.info("حساب رئيس مجلس الإدارة / نائب الرئيس مخصص للمتابعة والاطلاع فقط بدون صلاحية موافقات.")
+        st.info("حساب رئيس مجلس الإدارة مخصص للمتابعة والاطلاع فقط بدون صلاحية موافقات.")
         return
 
     bundle = get_pending_items_bundle(
@@ -1694,7 +1661,7 @@ def render_approvals_inbox(
                 if adv.get("repayment_mode") == "single_month"
                 else f"تقسيط على {adv.get('installments_count')} شهر"
             )
-            stage_adv_ar = "في انتظار موافقة المدير المباشر" if st_val == "pending" and user_role == "manager" else "في انتظار اعتماد المدير العام"
+            stage_adv_ar = "في انتظار اعتماد نائب رئيس مجلس الإدارة"
             th_adv = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "الإجمالي (ج)", "نظام السداد", "القسط الشهري", "بداية الخصم", "الحالة"])
             td_adv = "".join(f"<td>{v}</td>" for v in [
                 emp_o.get("name_ar") or "—",
@@ -1712,40 +1679,34 @@ def render_approvals_inbox(
                 st.caption(f"السبب: {adv.get('reason')}")
             _, ca, cr = st.columns([3.4, 1.3, 1.3])
             with ca:
-                if st_val == "pending" and user_role == "manager":
-                    if st.button("✅ موافقة", key=f"unif_mgr_adv_{adv['id']}", type="primary", use_container_width=True):
-                        update_record("advances", adv["id"], {
-                            "status": "manager_approved",
-                            "manager_approved_at": datetime.utcnow().isoformat() + "Z",
-                        })
-                        write_audit_log(
-                            "advances",
-                            "manager_approved_advance",
-                            "اعتماد",
-                            f"موافقة المدير المباشر على سلفة {emp_o.get('name_ar', '')} -> manager_approved",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.rerun()
-                elif user_role == "general_manager":
-                    if st.button("✅ موافقة", key=f"unif_gm_adv_{adv['id']}", type="primary", use_container_width=True):
+                if user_role == "vice_chairman":
+                    if st.button("✅ موافقة", key=f"unif_vc_adv_{adv['id']}", type="primary", use_container_width=True):
                         update_record("advances", adv["id"], {
                             "status": "gm_approved",
                             "gm_approved_at": datetime.utcnow().isoformat() + "Z",
                         })
                         write_audit_log(
                             "advances",
-                            "gm_approved_advance",
+                            "vc_approved_advance",
                             "اعتماد",
-                            f"اعتماد المدير العام النهائي لسلفة {emp_o.get('name_ar', '')} (إشعار للموظف بالاعتماد)",
+                            f"اعتماد نائب رئيس مجلس الإدارة لسلفة {emp_o.get('name_ar', '')} (إشعار للموظف بالاعتماد)",
                             by_name=current_user.get("name_ar", ""),
                             by_user_id=user_id,
                         )
                         st.rerun()
             with cr:
-                if st.button("❌ رفض", key=f"unif_rej_adv_{adv['id']}", use_container_width=True):
-                    update_record("advances", adv["id"], {"status": "rejected"})
-                    st.rerun()
+                if user_role == "vice_chairman":
+                    if st.button("❌ رفض", key=f"unif_rej_adv_{adv['id']}", use_container_width=True):
+                        update_record("advances", adv["id"], {"status": "rejected"})
+                        write_audit_log(
+                            "advances",
+                            "vc_rejected_advance",
+                            "رفض",
+                            f"رفض نائب رئيس مجلس الإدارة لسلفة {emp_o.get('name_ar', '')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.rerun()
 
     # 4. موافقات الوقت الإضافي
     filtered_ot = [
@@ -7022,7 +6983,7 @@ def render_admin_and_staff(
                         ("approve_leaves", "اعتماد الإجازات", bool(eff.get("approve_leaves"))),
                         ("approve_rewards", "إضافة/اعتماد المكافآت", bool(eff.get("approve_rewards"))),
                         ("approve_penalties", "إضافة/اعتماد الجزاءات", bool(eff.get("approve_penalties"))),
-                        ("approve_advances", "اعتماد السلف", bool(eff.get("approve_advances"))),
+                        ("approve_advances", "اعتماد السلف (نائب رئيس مجلس الإدارة فقط)", p_emp_role == "vice_chairman"),
                         ("approve_overtime", "اعتماد الوقت الإضافي", bool(eff.get("approve_overtime"))),
                         ("manage_payroll", "إدارة المرتبات (Payroll)", bool(eff.get("manage_payroll"))),
                     ],
