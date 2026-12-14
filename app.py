@@ -7,16 +7,18 @@ from kpi_module import get_lab_logo_data_uri
 from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
 from ui_components import (
-    get_employee_pr_adv_notifications_count,
+    get_employee_adv_notifications_count,
+    get_employee_pr_notifications_count,
     get_pending_approvals_count,
     render_admin_and_staff,
+    render_advances_module,
     render_approvals_inbox,
     render_attendance_and_payroll,
     render_basic_employee_profile,
     render_dashboard,
     render_kpis_module,
     render_leaves_module,
-    render_penalties_rewards_advances,
+    render_penalties_rewards_module,
     render_reports_module,
 )
 
@@ -1035,7 +1037,8 @@ def main() -> None:
 
     page_top_titles = {
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
-        "الجزاءات والمكافآت والسلف": "الجزاءات والمكافآت والسلف",
+        "الجزاءات والمكافآت": "الجزاءات والمكافآت",
+        "السلف": "السلف",
         "البصمة والـ Payroll": "البصمة والمرتبات",
         "الموافقات": "الموافقات",
         "التقارير": "التقارير",
@@ -1137,11 +1140,14 @@ def main() -> None:
 
         if s_key in p_dict and p_dict[s_key] is not None:
             return _as_b(p_dict[s_key])
+        if s_key in ("screen_pr", "screen_adv") and "screen_pr_adv" in p_dict and p_dict["screen_pr_adv"] is not None:
+            return _as_b(p_dict["screen_pr_adv"])
         return bool(default_enabled)
 
     if page == "الرئيسية":
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
-        pr_adv_notif_cnt = get_employee_pr_adv_notifications_count(current_user, penalties_rewards, advances)
+        pr_notif_cnt = get_employee_pr_notifications_count(current_user, penalties_rewards)
+        adv_notif_cnt = get_employee_adv_notifications_count(current_user, advances)
 
         # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة
         grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
@@ -1157,7 +1163,8 @@ def main() -> None:
             (
                 "الماليات واللوائح",
                 [
-                    ("screen_pr_adv", "الجزاءات والمكافآت والسلف", "💰 الجزاءات والمكافآت والسلف", "home_mod_btn_الجزاءات والمكافآت والسلف", True, int(pr_adv_notif_cnt or 0)),
+                    ("screen_pr", "الجزاءات والمكافآت", "💰 الجزاءات والمكافآت", "home_mod_btn_الجزاءات والمكافآت", True, int(pr_notif_cnt or 0)),
+                    ("screen_adv", "السلف", "💳 السلف", "home_mod_btn_السلف", True, int(adv_notif_cnt or 0)),
                     ("screen_regulations", "اللوائح", "📜 اللوائح", "home_mod_btn_اللوائح", True, 0),
                     ("screen_kpis", "الـ KPIs", "🎯 تقييم الأداء", "home_mod_btn_الـ KPIs", True, 0),
                 ],
@@ -1213,7 +1220,8 @@ def main() -> None:
     page_screen_map = {
         "الداش بورد": ("screen_dashboard", True),
         "الإجازات والأرصدة": ("screen_leaves", True),
-        "الجزاءات والمكافآت والسلف": ("screen_pr_adv", True),
+        "الجزاءات والمكافآت": ("screen_pr", True),
+        "السلف": ("screen_adv", True),
         "البصمة والـ Payroll": ("screen_att_pay", True),
         "الموافقات": ("screen_approvals", True),
         "التقارير": ("screen_reports", True),
@@ -1245,8 +1253,10 @@ def main() -> None:
             advances,
             attendance_logs,
         )
-    elif page == "الجزاءات والمكافآت والسلف":
-        render_penalties_rewards_advances(current_user, employees, penalties_rewards, advances)
+    elif page == "الجزاءات والمكافآت":
+        render_penalties_rewards_module(current_user, employees, penalties_rewards)
+    elif page == "السلف":
+        render_advances_module(current_user, employees, advances)
     elif page == "البصمة والـ Payroll":
         render_attendance_and_payroll(
             current_user,
