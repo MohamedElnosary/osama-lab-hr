@@ -836,17 +836,21 @@ def _collect_employee_adv_only_notif_items(
     my_ids = _emp_identifiers(current_user)
     if not my_ids:
         return []
+    user_role = str(current_user.get("role") or "employee").strip().lower()
+    is_gm = user_role == "general_manager"
     sub_ids = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
     keys_out: List[str] = []
     for adv in advances:
         aid_emp = str(adv.get("employee_id") or "").strip()
         st_a = str(adv.get("status") or "").strip().lower()
-        if st_a not in ("gm_approved", "approved"):
+        if st_a not in ("gm_approved", "approved", "rejected"):
             continue
         if aid_emp in my_ids:
             keys_out.append(f"emp_{_build_adv_notif_key(adv)}")
-        elif sub_ids and aid_emp in sub_ids:
+        elif sub_ids and aid_emp in sub_ids and st_a in ("gm_approved", "approved"):
             keys_out.append(f"mgr_{_build_adv_notif_key(adv)}")
+        elif is_gm:
+            keys_out.append(f"gm_{_build_adv_notif_key(adv)}")
     return keys_out
 
 
@@ -3343,7 +3347,7 @@ def render_advances_module(
             st.info("لا توجد طلبات سلف مسجلة لك حالياً.")
 
     elif active_sub == "notif_adv":
-        # تعليم إشعارات موافقات السلف كمقروءة عند فتح التبويب
+        # تعليم إشعارات قرارات السلف كمقروءة عند فتح التبويب
         if _my_ids_mark:
             _seen_all = _load_persisted_seen_notifs(_uid_mark)
             _adv_keys_now = _collect_employee_adv_only_notif_items(current_user, advances, employees=employees)
@@ -3351,26 +3355,39 @@ def render_advances_module(
             _save_persisted_seen_notifs(_uid_mark, _seen_all)
             st.session_state[f"adv_only_notif_acked_len_{_uid_mark}"] = len(_adv_keys_now)
 
-        # 1) إشعارات للموظف نفسه بالسلف التي وافق عليها نائب رئيس مجلس الإدارة
-        my_approved_advs = [
+        # 1) إشعارات للموظف نفسه بالسلف الخاصة به (سواء بالموافقة أو بالرفض)
+        my_decided_advs = [
             a for a in advances
             if str(a.get("employee_id") or "").strip() in my_ids
-            and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved")
+            and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved", "rejected")
         ]
 
-        # 2) إشعارات للمدير المباشر بالسلف المعتمدة للموظفين التابعين له مباشرة
+        # 2) إشعارات للمدير المباشر بالسلف المعتمدة فقط للموظفين التابعين له مباشرة (لا يذهب له إشعار في حالة الرفض)
         sub_approved_advs = [
             a for a in advances
             if str(a.get("employee_id") or "").strip() in _sub_ids_mark
             and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved")
         ]
 
-        if not my_approved_advs and not sub_approved_advs:
-            st.info("لا توجد إشعارات موافقة على السلف حالياً.")
+        # 3) إشعارات للمدير العام بجميع قرارات السلف (الموافقة والرفض) لجميع الموظفين
+        gm_all_decided_advs = (
+            [
+                a for a in advances
+                if str(a.get("employee_id") or "").strip() not in my_ids
+                and str(a.get("employee_id") or "").strip() not in _sub_ids_mark
+                and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved", "rejected")
+            ]
+            if user_role == "general_manager"
+            else []
+        )
+
+        if not my_decided_advs and not sub_approved_advs and not gm_all_decided_advs:
+            st.info("لا توجد إشعارات موافقة أو رفض على السلف حالياً.")
         else:
-            if my_approved_advs:
-                st.markdown('<div class="pr-adv-title-center">🔔 إشعارات موافقة السلف الخاصة بك</div>', unsafe_allow_html=True)
-                for a_item in my_approved_advs:
+            if my_decided_advs:
+                st.markdown('<div class="pr-adv-title-center">🔔 إشعارات السلف الخاصة بك</div>', unsafe_allow_html=True)
+                for a_item in my_decided_advs:
+                    st_low = str(a_item.get("status") or "").strip().lower()
                     tot_v = float(a_item.get("total_amount") or 0)
                     mode_txt = (
                         "خصم كامل في نفس الشهر"
@@ -3378,22 +3395,36 @@ def render_advances_module(
                         else f"تقسيط على {a_item.get('installments_count')} شهر (قسط {float(a_item.get('monthly_installment') or 0):,.2f} ج)"
                     )
                     start_m_txt = str(a_item.get("start_payroll_month") or "—")
-                    st.markdown(
-                        f"""
-                        <div class="adv-notif-card">
-                            <div class="adv-notif-title">✅ تمت الموافقة على طلب السلفة الخاص بك</div>
-                            <div class="adv-notif-body">
-                                وافق <strong>نائب رئيس مجلس الإدارة</strong> على طلب السلفة الخاص بك بقيمة
-                                <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — بداية الخصم: <code>{start_m_txt}</code>).
-                                <br/>يمكنك التوجه لاستلام السلفة الآن.
+                    if st_low in ("gm_approved", "approved"):
+                        st.markdown(
+                            f"""
+                            <div class="adv-notif-card">
+                                <div class="adv-notif-title">✅ تمت الموافقة على طلب السلفة الخاص بك</div>
+                                <div class="adv-notif-body">
+                                    وافق <strong>نائب رئيس مجلس الإدارة</strong> على طلب السلفة الخاص بك بقيمة
+                                    <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — بداية الخصم: <code>{start_m_txt}</code>).
+                                    <br/>يمكنك التوجه لاستلام السلفة الآن.
+                                </div>
                             </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.markdown(
+                            f"""
+                            <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-right:6px solid #dc2626;border-radius:12px;padding:14px 18px;margin-bottom:12px;direction:rtl;text-align:right;">
+                                <div class="adv-notif-title" style="color:#991b1b;">❌ تم رفض طلب السلفة الخاص بك</div>
+                                <div class="adv-notif-body" style="color:#7f1d1d;">
+                                    رفض <strong>نائب رئيس مجلس الإدارة</strong> طلب السلفة الخاص بك بقيمة
+                                    <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — شهر البداية المطلوب: <code>{start_m_txt}</code>).
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
 
             if sub_approved_advs:
-                if my_approved_advs:
+                if my_decided_advs:
                     st.divider()
                 st.markdown('<div class="pr-adv-title-center">📤 إشعارات صرف السلف للموظفين التابعين لك</div>', unsafe_allow_html=True)
                 for s_item in sub_approved_advs:
@@ -3420,6 +3451,49 @@ def render_advances_module(
                         """,
                         unsafe_allow_html=True,
                     )
+
+            if gm_all_decided_advs:
+                if my_decided_advs or sub_approved_advs:
+                    st.divider()
+                st.markdown('<div class="pr-adv-title-center">🏛️ إشعارات المدير العام لقرارات السلف (موافقة / رفض)</div>', unsafe_allow_html=True)
+                for g_item in gm_all_decided_advs:
+                    g_st = str(g_item.get("status") or "").strip().lower()
+                    g_emp_obj = emp_by_any_id.get(str(g_item.get("employee_id") or "").strip(), {})
+                    g_emp_name = g_emp_obj.get("name_ar") or "موظف"
+                    g_emp_no = g_emp_obj.get("employee_no") or "—"
+                    tot_v = float(g_item.get("total_amount") or 0)
+                    mode_txt = (
+                        "خصم كامل في نفس الشهر"
+                        if g_item.get("repayment_mode") == "single_month"
+                        else f"تقسيط على {g_item.get('installments_count')} شهر (قسط {float(g_item.get('monthly_installment') or 0):,.2f} ج)"
+                    )
+                    start_m_txt = str(g_item.get("start_payroll_month") or "—")
+                    if g_st in ("gm_approved", "approved"):
+                        st.markdown(
+                            f"""
+                            <div class="adv-notif-card">
+                                <div class="adv-notif-title">✅ موافقة على سلفة الموظف: {g_emp_name} (#{g_emp_no})</div>
+                                <div class="adv-notif-body">
+                                    وافق <strong>نائب رئيس مجلس الإدارة</strong> على طلب سلفة الموظف <strong>{g_emp_name}</strong>
+                                    بقيمة <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — بداية الخصم: <code>{start_m_txt}</code>).
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.markdown(
+                            f"""
+                            <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-right:6px solid #dc2626;border-radius:12px;padding:14px 18px;margin-bottom:12px;direction:rtl;text-align:right;">
+                                <div class="adv-notif-title" style="color:#991b1b;">❌ رفض سلفة الموظف: {g_emp_name} (#{g_emp_no})</div>
+                                <div class="adv-notif-body" style="color:#7f1d1d;">
+                                    رفض <strong>نائب رئيس مجلس الإدارة</strong> طلب سلفة الموظف <strong>{g_emp_name}</strong>
+                                    بقيمة <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — شهر البداية المطلوب: <code>{start_m_txt}</code>).
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
 
 
 def render_penalties_rewards_advances(
