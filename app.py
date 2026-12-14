@@ -1147,7 +1147,7 @@ def main() -> None:
     if page == "الرئيسية":
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
         pr_notif_cnt = get_employee_pr_notifications_count(current_user, penalties_rewards)
-        adv_notif_cnt = get_employee_adv_notifications_count(current_user, advances)
+        adv_notif_cnt = get_employee_adv_notifications_count(current_user, advances, employees=employees)
 
         # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة
         grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
