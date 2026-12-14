@@ -3504,24 +3504,35 @@ def render_advances_module(
         st.markdown('<div class="pr-adv-title-center">📥 ترحيل سلف الموظفين من السيستم القديم (للمدير العام فقط)</div>', unsafe_allow_html=True)
         st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
 
-        carry_sample_df = pd.DataFrame([
-            {
-                "employee_no": "1",
-                "remaining_amount": 1500.0,
-                "installments_count": 3,
-                "monthly_installment": 500.0,
-                "start_payroll_month": cur_cycle_ym,
-                "reason": "ترحيل سلفة قائمة من السيستم القديم",
-            },
-            {
-                "employee_no": "2",
-                "remaining_amount": 800.0,
+        carry_sample_rows: List[Dict[str, Any]] = []
+        _seen_eno_tmpl = set()
+        for _emp_t in employees:
+            _eno_t = str(_emp_t.get("employee_no") or "").strip()
+            if _eno_t.endswith(".0"):
+                _eno_t = _eno_t[:-2]
+            if not _eno_t or _eno_t in _seen_eno_tmpl:
+                continue
+            _seen_eno_tmpl.add(_eno_t)
+            carry_sample_rows.append({
+                "employee_no": _eno_t,
+                "remaining_amount": 1000.0,
                 "installments_count": 1,
-                "monthly_installment": 800.0,
+                "monthly_installment": 1000.0,
                 "start_payroll_month": cur_cycle_ym,
-                "reason": "ترحيل سلفة شهر واحد من السيستم القديم",
-            },
-        ])
+                "reason": "ترحيل سلفة من السيستم القديم",
+            })
+        if not carry_sample_rows:
+            carry_sample_rows = [
+                {
+                    "employee_no": "1",
+                    "remaining_amount": 1000.0,
+                    "installments_count": 1,
+                    "monthly_installment": 1000.0,
+                    "start_payroll_month": cur_cycle_ym,
+                    "reason": "ترحيل سلفة من السيستم القديم",
+                }
+            ]
+        carry_sample_df = pd.DataFrame(carry_sample_rows)
         carry_xl_buf = io.BytesIO()
         with pd.ExcelWriter(carry_xl_buf, engine="openpyxl") as writer:
             carry_sample_df.to_excel(writer, index=False, sheet_name="AdvancesCarryover")
