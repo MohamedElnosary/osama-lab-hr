@@ -46,17 +46,19 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
         "manage_settings": False,
         "is_monitor_only": False,
     }
-    if role in ("chairman", "vice_chairman"):
+    if role == "chairman":
         base["view_all_reports"] = True
         base["is_monitor_only"] = True
+    elif role == "vice_chairman":
+        base["view_all_reports"] = True
+        base["approve_advances"] = True
     elif role == "general_manager":
-        base.update({k: True for k in base if k != "is_monitor_only"})
+        base.update({k: True for k in base if k not in ("is_monitor_only", "approve_advances")})
     elif role == "hr":
         base.update({
             "approve_leaves": True,
             "approve_rewards": True,
             "approve_penalties": True,
-            "approve_advances": True,
             "approve_overtime": True,
             "manage_payroll": True,
             "view_all_reports": True,
@@ -67,7 +69,6 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
             "approve_leaves": True,
             "approve_rewards": True,
             "approve_penalties": True,
-            "approve_advances": True,
             "approve_overtime": True,
             "view_all_reports": True,
         })
