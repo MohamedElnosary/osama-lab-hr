@@ -3,6 +3,14 @@ from typing import Any, Dict, List, Optional, Tuple
 from rules_engine import calculate_unpaid_leave_progressive_days, parse_date_safe, round_half_up_2
 
 
+APPROVED_ADVANCE_STATUSES = {"gm_approved", "approved"}
+
+
+def is_advance_approved(adv: Dict[str, Any]) -> bool:
+    st_val = str((adv or {}).get("status") or "").strip().lower()
+    return st_val in APPROVED_ADVANCE_STATUSES
+
+
 def get_payroll_cycle_bounds(payroll_month: str) -> Tuple[date, date]:
     try:
         parts = payroll_month.strip().split("-")
@@ -175,14 +183,17 @@ def get_employee_monthly_advances_summary(
     payroll_month: str,
     advances: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
+    """
+    حساب السلف المستحقة للخصم في شهر محدد:
+    لا يتم احتساب أو خصم أي سلفة إلا بعد اعتمادها رسمياً (gm_approved / approved).
+    """
     total_due = 0.0
     items: List[Dict[str, Any]] = []
 
     for adv in advances:
         if str(adv.get("employee_id")) != str(employee_id):
             continue
-        st_val = (adv.get("status") or "").lower()
-        if st_val in ("rejected", "cancelled", "settled"):
+        if not is_advance_approved(adv):
             continue
         rem_amt = float(adv.get("remaining_amount") or 0)
         if rem_amt <= 0:
@@ -237,7 +248,7 @@ def _compute_approved_unpaid_leave_deduction_in_cycle(
     day_rate: float,
     leave_requests: Optional[List[Dict[str, Any]]],
 ) -> Dict[str, Any]:
-    """حساب خصم الإجازة بالخصم المعتمدة من المدير العام داخل دورة المرتب بالنظام التصاعدي."""
+    """حساب خصم الإجازة بالخصم المعتمدة داخل دورة المرتب بالنظام التصاعدي."""
     if not leave_requests or day_rate <= 0:
         return {"unpaid_days": 0.0, "deduction_days": 0.0, "deduction_amount": 0.0}
 
@@ -493,7 +504,7 @@ def build_employee_period_summary(
     for adv in advances:
         if str(adv.get("employee_id") or "") != emp_id and str(adv.get("employee_id") or "") not in emp_ids:
             continue
-        if (adv.get("status") or "").lower() in ("rejected", "cancelled"):
+        if not is_advance_approved(adv):
             continue
         r_dt = parse_date_safe(adv.get("request_date"))
         if r_dt and start_date <= r_dt <= end_date:
