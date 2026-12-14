@@ -810,22 +810,43 @@ def _collect_employee_pr_only_notif_items(
     return keys_out
 
 
+def _get_direct_subordinate_ids_for_adv_notif(
+    current_user: Dict[str, Any],
+    employees: Optional[List[Dict[str, Any]]] = None,
+) -> set:
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids or not employees:
+        return set()
+    sub_ids = set()
+    for e in employees:
+        e_ids = _emp_identifiers(e)
+        if not e_ids or (e_ids & my_ids):
+            continue
+        dm_id = str(e.get("direct_manager_id") or "").strip()
+        if dm_id and dm_id in my_ids:
+            sub_ids.update(e_ids)
+    return sub_ids
+
+
 def _collect_employee_adv_only_notif_items(
     current_user: Dict[str, Any],
     advances: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> List[str]:
     my_ids = _emp_identifiers(current_user)
     if not my_ids:
         return []
+    sub_ids = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
     keys_out: List[str] = []
     for adv in advances:
         aid_emp = str(adv.get("employee_id") or "").strip()
-        if aid_emp not in my_ids:
-            continue
-        creator_a = str(adv.get("created_by") or "").strip()
         st_a = str(adv.get("status") or "").strip().lower()
-        if (creator_a and creator_a not in my_ids) or st_a == "gm_approved":
-            keys_out.append(_build_adv_notif_key(adv))
+        if st_a not in ("gm_approved", "approved"):
+            continue
+        if aid_emp in my_ids:
+            keys_out.append(f"emp_{_build_adv_notif_key(adv)}")
+        elif sub_ids and aid_emp in sub_ids:
+            keys_out.append(f"mgr_{_build_adv_notif_key(adv)}")
     return keys_out
 
 
@@ -833,10 +854,11 @@ def _collect_employee_pr_adv_notif_items(
     current_user: Dict[str, Any],
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> List[str]:
     return (
         _collect_employee_pr_only_notif_items(current_user, penalties_rewards)
-        + _collect_employee_adv_only_notif_items(current_user, advances)
+        + _collect_employee_adv_only_notif_items(current_user, advances, employees=employees)
     )
 
 
@@ -844,11 +866,12 @@ def mark_employee_pr_adv_notifications_seen(
     current_user: Dict[str, Any],
     penalties_rewards: List[Dict[str, Any]],
     advances: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     uid = str(current_user.get("id") or "")
     if not uid:
         return
-    all_keys = _collect_employee_pr_adv_notif_items(current_user, penalties_rewards, advances)
+    all_keys = _collect_employee_pr_adv_notif_items(current_user, penalties_rewards, advances, employees=employees)
     seen_set = _load_persisted_seen_notifs(uid)
     seen_set.update(all_keys)
     _save_persisted_seen_notifs(uid, seen_set)
@@ -875,13 +898,14 @@ def get_employee_pr_notifications_count(
 def get_employee_adv_notifications_count(
     current_user: Dict[str, Any],
     advances: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> int:
-    """حساب عدد الإشعارات الجديدة للموظف الخاصة بالسلف فقط."""
+    """حساب عدد الإشعارات الجديدة الخاصة بالسلف المعتمدة (للموظف وللمدير المباشر)."""
     my_ids = _emp_identifiers(current_user)
     if not my_ids:
         return 0
     uid = str(current_user.get("id") or "")
-    adv_keys = _collect_employee_adv_only_notif_items(current_user, advances)
+    adv_keys = _collect_employee_adv_only_notif_items(current_user, advances, employees=employees)
     acked_len = st.session_state.get(f"adv_only_notif_acked_len_{uid}")
     if isinstance(acked_len, int) and len(adv_keys) <= acked_len:
         return 0
@@ -2950,43 +2974,35 @@ def render_advances_module(
     apply_full_rtl_styles()
     _uid_mark = str(current_user.get("id") or "")
     _my_ids_mark = _emp_identifiers(current_user)
-    if _my_ids_mark:
-        _seen_all = _load_persisted_seen_notifs(_uid_mark)
-        _adv_keys_now = []
-        for _adv_m in advances:
-            if str(_adv_m.get("employee_id") or "").strip() in _my_ids_mark:
-                _cra_m = str(_adv_m.get("created_by") or "").strip()
-                _sta_m = str(_adv_m.get("status") or "").strip().lower()
-                if (_cra_m and _cra_m not in _my_ids_mark) or _sta_m == "gm_approved":
-                    _ak_m = _build_adv_notif_key(_adv_m)
-                    _seen_all.add(_ak_m)
-                    _adv_keys_now.append(_ak_m)
-        _save_persisted_seen_notifs(_uid_mark, _seen_all)
-        st.session_state[f"adv_only_notif_acked_len_{_uid_mark}"] = len(_adv_keys_now)
+    _sub_ids_mark = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
 
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
     user_role = (current_user.get("role") or "employee").strip().lower()
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+    emp_by_any_id: Dict[str, Dict[str, Any]] = {}
+    for _e_it in employees:
+        for _k_id in _emp_identifiers(_e_it):
+            emp_by_any_id[_k_id] = _e_it
 
     raw_p_pr = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
         show_adv_req = True
         show_adv_track = True
-        can_view_hr_settle = True
+        show_adv_notif = True
     else:
         show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
         show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
-        can_view_hr_settle = _perm_bool(raw_p_pr, "sub_adv_settle", user_role == "hr")
+        show_adv_notif = _perm_bool(raw_p_pr, "sub_adv_notif", True)
 
     tab_defs: List[Tuple[str, str]] = []
     if show_adv_req:
         tab_defs.append(("req_adv", "💳 طلب سلفة"))
     if show_adv_track:
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
-    if can_view_hr_settle:
-        tab_defs.append(("settle_adv", "🏦 سداد السلف"))
+    if show_adv_notif:
+        tab_defs.append(("notif_adv", "🔔 إشعار الموافقة"))
     if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -3064,6 +3080,38 @@ def render_advances_module(
                 justify-content: center !important;
                 align-items: flex-end !important;
             }
+            .adv-notif-card {
+                background: #f0fdf4;
+                border: 1.5px solid #86efac;
+                border-right: 6px solid #16a34a;
+                border-radius: 12px;
+                padding: 14px 18px;
+                margin-bottom: 12px;
+                direction: rtl;
+                text-align: right;
+            }
+            .adv-notif-card-mgr {
+                background: #eff6ff;
+                border: 1.5px solid #93c5fd;
+                border-right: 6px solid #2563eb;
+                border-radius: 12px;
+                padding: 14px 18px;
+                margin-bottom: 12px;
+                direction: rtl;
+                text-align: right;
+            }
+            .adv-notif-title {
+                font-size: 15.5px;
+                font-weight: 800;
+                color: #0f172a;
+                margin-bottom: 4px;
+            }
+            .adv-notif-body {
+                font-size: 14.5px;
+                font-weight: 700;
+                color: #1e293b;
+                line-height: 1.6;
+            }
         </style>
         """,
         unsafe_allow_html=True,
@@ -3129,7 +3177,6 @@ def render_advances_module(
                     label_visibility="collapsed",
                 )
         else:
-            # إجمالي السلف وشهر بداية الخصم على نفس السطر
             c1, c2 = st.columns(2)
             with c1:
                 st.markdown('<div class="pr-adv-lbl-center">إجمالي السلف</div>', unsafe_allow_html=True)
@@ -3194,63 +3241,18 @@ def render_advances_module(
         st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_sub == "track_adv":
-        seen_key_adv = f"seen_pr_adv_notif_ids_{user_id}"
-        seen_set_adv = set(st.session_state.get(seen_key_adv) or [])
-        my_adv_notifs = [
-            a for a in advances
-            if str(a.get("employee_id") or "").strip() in my_ids
-            and ((str(a.get("created_by") or "").strip() and str(a.get("created_by") or "").strip() not in my_ids) or str(a.get("status") or "").strip().lower() == "gm_approved")
-        ]
-        if my_adv_notifs:
-            for a_it in my_adv_notifs:
-                a_k = f"adv_{str(a_it.get('id') or '')}_{str(a_it.get('status') or '').strip().lower()}"
-                seen_set_adv.add(a_k)
-            st.session_state[seen_key_adv] = list(seen_set_adv)
-            st.info(f"🔔 يوجد ({len(my_adv_notifs)}) تحديث/إشعار مسجل لك في السلف.")
+        # تتبع السلف شخصي بالكامل للموظف الحالي فقط
         st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
         st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
         track_ym = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="adv_track_ym", label_visibility="collapsed")
         st.markdown("</div>", unsafe_allow_html=True)
 
-        visible_advances = _filter_visible_advances(current_user, employees, advances)
-        adv_emp_ids_avail = sorted({str(a.get("employee_id") or "") for a in visible_advances if a.get("employee_id")})
-        adv_emp_labels_map: Dict[str, str] = {}
-        cur_emp_lbl = f"{current_user.get('name_ar')} (#{current_user.get('employee_no')})"
-        adv_emp_labels_map[cur_emp_lbl] = user_id
-        for eid_a in adv_emp_ids_avail:
-            if eid_a == user_id:
-                continue
-            eo = emp_by_id.get(eid_a)
-            if eo:
-                adv_emp_labels_map[f"{eo.get('name_ar')} (#{eo.get('employee_no')})"] = eid_a
-
-        if user_role in ("manager", "general_manager", "hr", "chairman", "vice_chairman") and len(adv_emp_labels_map) > 1:
-            st.markdown('<div class="pr-adv-lbl-center">اختر الموظف لمتابعة تفاصيل السلف والأقساط المتبقية</div>', unsafe_allow_html=True)
-            st.markdown('<div class="pr-adv-box-narrow">', unsafe_allow_html=True)
-            sel_track_emp_lbl = st.selectbox(
-                "اختر الموظف لمتابعة تفاصيل السلف والأقساط المتبقية",
-                list(adv_emp_labels_map.keys()),
-                key="adv_track_emp_sel",
-                label_visibility="collapsed",
-            )
-            st.markdown("</div>", unsafe_allow_html=True)
-            inspected_emp_id = adv_emp_labels_map[sel_track_emp_lbl]
-        else:
-            inspected_emp_id = user_id
-
-        month_summ = get_employee_monthly_advances_summary(inspected_emp_id, track_ym, advances)
-
-        approved_my_advs = [
-            a for a in advances
-            if str(a.get("employee_id") or "") in my_ids
-            and str(a.get("status") or "").strip().lower() == "gm_approved"
+        my_personal_advances = [
+            adv for adv in advances
+            if str(adv.get("employee_id") or "").strip() in my_ids
         ]
-        if approved_my_advs:
-            for a_item in approved_my_advs:
-                st.success(
-                    f"🔔 إشعار سلفة معتمدة: تم اعتماد سلفة بقيمة **{float(a_item.get('total_amount') or 0):,.2f} ج** "
-                    f"(بداية الخصم: `{a_item.get('start_payroll_month')}`)."
-                )
+
+        month_summ = get_employee_monthly_advances_summary(user_id, track_ym, my_personal_advances)
 
         st.markdown('<div class="pr-adv-title-center">سلف الشهر</div>', unsafe_allow_html=True)
         if month_summ["items"]:
@@ -3268,9 +3270,9 @@ def render_advances_module(
             })
             _render_centered_html_table(month_table_rows, ["رقم القسط", "قيمة المستحق في الشهر (ج)"])
         else:
-            st.info(f"لا توجد سلف مستحقة في شهر {track_ym} للمحدد.")
+            st.info(f"لا توجد سلف مستحقة لك في شهر {track_ym}.")
 
-        rem_info = _build_remaining_schedule_for_employee(inspected_emp_id, track_ym, advances)
+        rem_info = _build_remaining_schedule_for_employee(user_id, track_ym, my_personal_advances)
         st.markdown('<div class="pr-adv-title-center">السلف المتبقية</div>', unsafe_allow_html=True)
 
         if rem_info["schedule_rows"]:
@@ -3282,21 +3284,19 @@ def render_advances_module(
             })
             _render_centered_html_table(rem_table_rows, ["الشهر", "قيمة القسط / السلفة (ج)"])
         else:
-            st.success("لا توجد أقساط سلف متبقية.")
+            st.success("لا توجد أقساط سلف متبقية عليك.")
 
         my_cancellable_advs = [
-            a for a in advances
-            if str(a.get("employee_id") or "") in my_ids
-            and str(a.get("created_by") or "") in my_ids
-            and str(a.get("status") or "").strip().lower() == "pending"
+            a for a in my_personal_advances
+            if str(a.get("status") or "").strip().lower() == "pending"
         ]
         if my_cancellable_advs:
             st.divider()
-            st.markdown('<div class="pr-adv-sec-bold">إلغاء طلبات السلفة المعلقة (قبل موافقة الأعلى)</div>', unsafe_allow_html=True)
+            st.markdown('<div class="pr-adv-sec-bold">إلغاء طلبات السلفة المعلقة (قبل موافقة نائب رئيس مجلس الإدارة)</div>', unsafe_allow_html=True)
             for idx_ca, a_can in enumerate(my_cancellable_advs):
                 ac1, ac2 = st.columns([4.0, 1.5])
                 ac1.write(
-                    f"سلفة بقيمة **`{a_can.get('total_amount')} ج`** | بداية الخصم: `{a_can.get('start_payroll_month')}` | الحالة: `{a_can.get('status')}`"
+                    f"سلفة بقيمة **`{a_can.get('total_amount')} ج`** | بداية الخصم: `{a_can.get('start_payroll_month')}` | الحالة: `قيد المراجعة`"
                 )
                 if ac2.button("❌ إلغاء السلفة", key=f"cancel_my_adv_{a_can.get('id') or idx_ca}_{idx_ca}"):
                     update_record("advances", a_can["id"], {"status": "cancelled_by_employee"})
@@ -3312,190 +3312,114 @@ def render_advances_module(
                     st.rerun()
 
         st.divider()
-        st.markdown('<div class="pr-adv-sec-bold">سجل السلف وحالاتها</div>', unsafe_allow_html=True)
-        if visible_advances:
+        st.markdown('<div class="pr-adv-sec-bold">سجل سلفي وحالاتها</div>', unsafe_allow_html=True)
+        if my_personal_advances:
+            _status_ar_map = {
+                "pending": "بانتظار موافقة نائب رئيس مجلس الإدارة",
+                "manager_approved": "بانتظار موافقة نائب رئيس مجلس الإدارة",
+                "gm_approved": "معتمدة",
+                "approved": "معتمدة",
+                "rejected": "مرفوضة",
+                "settled": "مسددة بالكامل",
+                "cancelled_by_employee": "ملغاة",
+                "cancelled": "ملغاة",
+            }
             _render_centered_html_table(
                 [
                     {
-                        "الموظف": emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar", ""),
                         "الإجمالي (ج)": adv.get("total_amount"),
                         "المتبقي (ج)": adv.get("remaining_amount"),
                         "نظام السداد": "خصم كامل في نفس الشهر" if adv.get("repayment_mode") == "single_month" else "تقسيط على عدد الشهور",
                         "عدد الشهور": adv.get("installments_count"),
                         "القسط الشهري": adv.get("monthly_installment"),
                         "بداية الخصم": adv.get("start_payroll_month"),
-                        "الحالة": adv.get("status"),
+                        "الحالة": _status_ar_map.get(str(adv.get("status") or "").strip().lower(), adv.get("status")),
                     }
-                    for adv in visible_advances
+                    for adv in my_personal_advances
                 ],
-                ["الموظف", "الإجمالي (ج)", "المتبقي (ج)", "نظام السداد", "عدد الشهور", "القسط الشهري", "بداية الخصم", "الحالة"],
+                ["الإجمالي (ج)", "المتبقي (ج)", "نظام السداد", "عدد الشهور", "القسط الشهري", "بداية الخصم", "الحالة"],
             )
         else:
-            st.info("لا توجد طلبات سلف مسجلة ضمن نطاق صلاحياتك حالياً.")
+            st.info("لا توجد طلبات سلف مسجلة لك حالياً.")
 
-        if user_role == "general_manager" and advances:
-            st.divider()
-            st.markdown('<div class="pr-adv-title-center">إدارة السلفة</div>', unsafe_allow_html=True)
-            gm_adv_map: Dict[str, Dict[str, Any]] = {}
-            for idx_ga, ga in enumerate(advances):
-                e_ga = emp_by_id.get(str(ga.get("employee_id") or ""), {})
-                lbl_ga = (
-                    f"{e_ga.get('name_ar') or ga.get('employee_id')} | "
-                    f"إجمالي: {ga.get('total_amount')} ج | متبقي: {ga.get('remaining_amount')} ج | "
-                    f"بداية: {ga.get('start_payroll_month')} | حالة: {ga.get('status')} (#{idx_ga + 1})"
-                )
-                gm_adv_map[lbl_ga] = ga
+    elif active_sub == "notif_adv":
+        # تعليم إشعارات موافقات السلف كمقروءة عند فتح التبويب
+        if _my_ids_mark:
+            _seen_all = _load_persisted_seen_notifs(_uid_mark)
+            _adv_keys_now = _collect_employee_adv_only_notif_items(current_user, advances, employees=employees)
+            _seen_all.update(_adv_keys_now)
+            _save_persisted_seen_notifs(_uid_mark, _seen_all)
+            st.session_state[f"adv_only_notif_acked_len_{_uid_mark}"] = len(_adv_keys_now)
 
-            st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
-            st.markdown('<div class="pr-adv-lbl-center">اختيار السلفة</div>', unsafe_allow_html=True)
-            sel_gm_adv_lbl = st.selectbox("اختيار السلفة", list(gm_adv_map.keys()), key="gm_edit_del_adv_sel", label_visibility="collapsed")
-            picked_ga = gm_adv_map[sel_gm_adv_lbl]
+        # 1) إشعارات للموظف نفسه بالسلف التي وافق عليها نائب رئيس مجلس الإدارة
+        my_approved_advs = [
+            a for a in advances
+            if str(a.get("employee_id") or "").strip() in my_ids
+            and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved")
+        ]
 
-            with st.form("gm_edit_advance_form"):
-                ge1, ge2, ge3, ge4 = st.columns(4)
-                with ge1:
-                    st.markdown('<div class="pr-adv-lbl-center">الإجمالي</div>', unsafe_allow_html=True)
-                    ed_tot = st.number_input("الإجمالي", min_value=0.0, value=float(picked_ga.get("total_amount") or 0), step=50.0, label_visibility="collapsed")
-                with ge2:
-                    st.markdown('<div class="pr-adv-lbl-center">المتبقي</div>', unsafe_allow_html=True)
-                    ed_rem = st.number_input("المتبقي", min_value=0.0, value=float(picked_ga.get("remaining_amount") or 0), step=50.0, label_visibility="collapsed")
-                with ge3:
-                    st.markdown('<div class="pr-adv-lbl-center">بداية الخصم</div>', unsafe_allow_html=True)
-                    ed_start_m = st.text_input("بداية الخصم", value=str(picked_ga.get("start_payroll_month") or cur_cycle_ym), label_visibility="collapsed")
-                with ge4:
-                    st.markdown('<div class="pr-adv-lbl-center">الحالة</div>', unsafe_allow_html=True)
-                    st_choices = ["pending", "manager_approved", "gm_approved", "settled", "rejected", "cancelled_by_employee"]
-                    cur_st_ga = str(picked_ga.get("status") or "pending").strip().lower()
-                    st_idx_ga = st_choices.index(cur_st_ga) if cur_st_ga in st_choices else 0
-                    ed_status_ga = st.selectbox("الحالة", st_choices, index=st_idx_ga, label_visibility="collapsed")
+        # 2) إشعارات للمدير المباشر بالسلف المعتمدة للموظفين التابعين له مباشرة
+        sub_approved_advs = [
+            a for a in advances
+            if str(a.get("employee_id") or "").strip() in _sub_ids_mark
+            and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved")
+        ]
 
-                ge5, ge6 = st.columns(2)
-                with ge5:
-                    st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
-                    mode_choices_ga = ["single_month", "installments_count"]
-                    ed_mode_ga = st.selectbox(
-                        "نظام السداد",
-                        mode_choices_ga,
-                        format_func=lambda m: "خصم كامل في نفس الشهر" if m == "single_month" else "تقسيط على عدد الشهور",
-                        index=0 if str(picked_ga.get("repayment_mode") or "single_month") == "single_month" else 1,
-                        label_visibility="collapsed",
-                    )
-                with ge6:
-                    st.markdown('<div class="pr-adv-lbl-center">عدد الشهور</div>', unsafe_allow_html=True)
-                    ed_cnt_ga = st.number_input("عدد الشهور", min_value=1, max_value=36, value=max(1, int(picked_ga.get("installments_count") or 1)), step=1, label_visibility="collapsed")
-
-                st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
-                ed_reason_ga = st.text_input("السبب", value=str(picked_ga.get("reason") or ""), label_visibility="collapsed")
-
-                st.write("")
-                _, b_col_save, b_col_gap, b_col_del, _ = st.columns([0.6, 1.5, 0.5, 1.5, 1.4])
-                with b_col_save:
-                    save_ga_btn = st.form_submit_button("💾 حفظ تعديل السلفة", type="primary", use_container_width=True)
-                with b_col_del:
-                    del_ga_btn = st.form_submit_button("🗑️ حذف السلفة نهائياً", use_container_width=True)
-
-                if save_ga_btn:
-                    recalc = calculate_advance_schedule(float(ed_tot), ed_mode_ga, int(ed_cnt_ga), 0.0)
-                    update_record("advances", picked_ga["id"], {
-                        "total_amount": float(ed_tot),
-                        "remaining_amount": float(ed_rem),
-                        "start_payroll_month": str(ed_start_m).strip()[:7],
-                        "status": ed_status_ga,
-                        "repayment_mode": ed_mode_ga,
-                        "installments_count": int(recalc["installments_count"]),
-                        "monthly_installment": float(recalc["monthly_installment"]),
-                        "last_installment_amount": float(recalc["last_installment_amount"]),
-                        "reason": ed_reason_ga.strip(),
-                    })
-                    write_audit_log(
-                        "advances",
-                        "gm_update_advance",
-                        "تعديل",
-                        f"تعديل سلفة بواسطة المدير العام (إجمالي: {ed_tot} ج، متبقي: {ed_rem} ج، حالة: {ed_status_ga})",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
-                    st.success("✅ تم تعديل السلفة بنجاح.")
-                    st.rerun()
-
-                if del_ga_btn:
-                    delete_record("advances", picked_ga["id"])
-                    write_audit_log(
-                        "advances",
-                        "gm_delete_advance",
-                        "حذف",
-                        f"حذف سلفة بواسطة المدير العام (إجمالي: {picked_ga.get('total_amount')} ج)",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
-                    st.success("✅ تم حذف السلفة نهائياً.")
-                    st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
-
-    elif active_sub == "settle_adv" and can_view_hr_settle:
-        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
-        fc1, fc2 = st.columns(2)
-        with fc1:
-            st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
-            settle_month = st.text_input("الشهر المستهدف", value=cur_cycle_ym, key="hr_adv_ym", label_visibility="collapsed")
-        with fc2:
-            st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
-            hr_emp_filter_opts = ["الكل"] + [
-                f"{e.get('name_ar')} (#{e.get('employee_no')})"
-                for e in employees
-                if (e.get("status") or "active") == "active"
-            ]
-            sel_hr_emp = st.selectbox("اسم الموظف", hr_emp_filter_opts, key="hr_adv_emp_filter", label_visibility="collapsed")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        can_settle = perms.get("manage_payroll") or user_role in ("hr", "general_manager")
-
-        rows_summary = []
-        for emp in employees:
-            emp_lbl = f"{emp.get('name_ar')} (#{emp.get('employee_no')})"
-            if sel_hr_emp != "الكل" and emp_lbl != sel_hr_emp:
-                continue
-            summ = get_employee_monthly_advances_summary(str(emp["id"]), settle_month, advances)
-            if summ["total_due"] > 0:
-                rows_summary.append({"emp": emp, "summ": summ})
-
-        if not rows_summary:
-            st.info(f"لا توجد سلف مستحقة مجمّعة لشهر {settle_month} حسب الفلتر المختار.")
+        if not my_approved_advs and not sub_approved_advs:
+            st.info("لا توجد إشعارات موافقة على السلف حالياً.")
         else:
-            for item in rows_summary:
-                emp = item["emp"]
-                summ = item["summ"]
-                with st.container(border=True):
-                    # في RTL العمود الأول يمين والعمود الثاني أقصى اليسار
-                    info_col, act_left_col = st.columns([4.2, 1.5])
-                    with info_col:
-                        st.markdown(f"**{emp.get('name_ar')} (#{emp.get('employee_no')})** — إجمالي المستحق شهرياً: **`{summ['total_due']} ج`**")
-                        for sub in summ["items"]:
-                            st.caption(f"• سلفة `{sub['advance_id'][:8]}` — قسط {sub['installment_no']}/{sub['installments_count']}: {sub['due_amount']} ج")
-                    with act_left_col:
-                        st.write("")
-                        if can_settle and st.button("سداد السلفة", key=f"settle_btn_{emp['id']}_{settle_month}", type="primary", use_container_width=True):
-                            for sub in summ["items"]:
-                                adv_rec = next((a for a in advances if str(a["id"]) == str(sub["advance_id"])), None)
-                                if adv_rec:
-                                    new_rem = round_half_up_2(max(0.0, float(adv_rec.get("remaining_amount") or 0) - float(sub["due_amount"])))
-                                    new_status = "settled" if new_rem <= 0 else adv_rec.get("status")
-                                    update_record("advances", adv_rec["id"], {
-                                        "remaining_amount": new_rem,
-                                        "status": new_status,
-                                        "settled_at": datetime.utcnow().isoformat() + "Z" if new_rem <= 0 else adv_rec.get("settled_at"),
-                                        "settled_by": user_id if new_rem <= 0 else adv_rec.get("settled_by"),
-                                    })
-                            write_audit_log(
-                                "advances",
-                                "settle_monthly_advances",
-                                "سداد",
-                                f"تأكيد سداد سلف شهر {settle_month} بقيمة {summ['total_due']} ج للموظف {emp.get('name_ar')}",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.success(f"✅ تم تسجيل سداد سلف {emp.get('name_ar')} للشهر.")
-                            st.rerun()
+            if my_approved_advs:
+                st.markdown('<div class="pr-adv-title-center">🔔 إشعارات موافقة السلف الخاصة بك</div>', unsafe_allow_html=True)
+                for a_item in my_approved_advs:
+                    tot_v = float(a_item.get("total_amount") or 0)
+                    mode_txt = (
+                        "خصم كامل في نفس الشهر"
+                        if a_item.get("repayment_mode") == "single_month"
+                        else f"تقسيط على {a_item.get('installments_count')} شهر (قسط {float(a_item.get('monthly_installment') or 0):,.2f} ج)"
+                    )
+                    start_m_txt = str(a_item.get("start_payroll_month") or "—")
+                    st.markdown(
+                        f"""
+                        <div class="adv-notif-card">
+                            <div class="adv-notif-title">✅ تمت الموافقة على طلب السلفة الخاص بك</div>
+                            <div class="adv-notif-body">
+                                وافق <strong>نائب رئيس مجلس الإدارة</strong> على طلب السلفة الخاص بك بقيمة
+                                <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — بداية الخصم: <code>{start_m_txt}</code>).
+                                <br/>يمكنك التوجه لاستلام السلفة الآن.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+            if sub_approved_advs:
+                if my_approved_advs:
+                    st.divider()
+                st.markdown('<div class="pr-adv-title-center">📤 إشعارات صرف السلف للموظفين التابعين لك</div>', unsafe_allow_html=True)
+                for s_item in sub_approved_advs:
+                    sub_emp_obj = emp_by_any_id.get(str(s_item.get("employee_id") or "").strip(), {})
+                    sub_emp_name = sub_emp_obj.get("name_ar") or "موظف"
+                    sub_emp_no = sub_emp_obj.get("employee_no") or "—"
+                    tot_v = float(s_item.get("total_amount") or 0)
+                    mode_txt = (
+                        "خصم كامل في نفس الشهر"
+                        if s_item.get("repayment_mode") == "single_month"
+                        else f"تقسيط على {s_item.get('installments_count')} شهر (قسط {float(s_item.get('monthly_installment') or 0):,.2f} ج)"
+                    )
+                    start_m_txt = str(s_item.get("start_payroll_month") or "—")
+                    st.markdown(
+                        f"""
+                        <div class="adv-notif-card-mgr">
+                            <div class="adv-notif-title">💳 اعتماد سلفة للموظف: {sub_emp_name} (#{sub_emp_no})</div>
+                            <div class="adv-notif-body">
+                                حصل الموظف <strong>{sub_emp_name}</strong> على موافقة <strong>نائب رئيس مجلس الإدارة</strong>
+                                على سلفة بقيمة <strong>{tot_v:,.2f} جنيه</strong> ({mode_txt} — بداية الخصم: <code>{start_m_txt}</code>).
+                                <br/>يرجى إخراج وصرف قيمة السلفة للموظف.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
 
 def render_penalties_rewards_advances(
@@ -6958,7 +6882,7 @@ def render_admin_and_staff(
                     "subs": [
                         ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
-                        ("sub_adv_settle", "🏦 سداد السلف", is_gm_target or p_emp_role == "hr"),
+                        ("sub_adv_notif", "🔔 إشعار الموافقة", True),
                     ],
                 },
                 {
