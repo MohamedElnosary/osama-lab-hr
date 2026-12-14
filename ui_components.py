@@ -2716,7 +2716,7 @@ def render_penalties_rewards_module(
                     _seen_all.add(_pk_m)
                     _pr_keys_now.append(_pk_m)
         _save_persisted_seen_notifs(_uid_mark, _seen_all)
-        st.session_state[f"pr_only_notif_acked_len_{uid}".format(uid=_uid_mark)] = len(_pr_keys_now)
+        st.session_state[f"pr_only_notif_acked_len_{_uid_mark}"] = len(_pr_keys_now)
 
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
@@ -3021,7 +3021,7 @@ def render_advances_module(
                     _seen_all.add(_ak_m)
                     _adv_keys_now.append(_ak_m)
         _save_persisted_seen_notifs(_uid_mark, _seen_all)
-        st.session_state[f"adv_only_notif_acked_len_{uid}".format(uid=_uid_mark)] = len(_adv_keys_now)
+        st.session_state[f"adv_only_notif_acked_len_{_uid_mark}"] = len(_adv_keys_now)
 
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
