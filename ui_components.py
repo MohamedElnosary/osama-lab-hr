@@ -2992,13 +2992,15 @@ def render_advances_module(
 
     raw_p_pr = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
-        show_adv_req = True
-        show_adv_track = True
-        show_adv_notif = True
+        show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
+        show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
+        show_adv_notif = _perm_bool(raw_p_pr, "sub_adv_notif", True)
+        show_adv_carryover = _perm_bool(raw_p_pr, "sub_adv_carryover", True)
     else:
         show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
         show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
         show_adv_notif = _perm_bool(raw_p_pr, "sub_adv_notif", True)
+        show_adv_carryover = False
 
     tab_defs: List[Tuple[str, str]] = []
     if show_adv_req:
@@ -3007,6 +3009,8 @@ def render_advances_module(
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if show_adv_notif:
         tab_defs.append(("notif_adv", "🔔 إشعار الموافقة"))
+    if show_adv_carryover and user_role == "general_manager":
+        tab_defs.append(("carry_adv", "📥 ترحيل سلف قديمة"))
     if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -3494,6 +3498,227 @@ def render_advances_module(
                             """,
                             unsafe_allow_html=True,
                         )
+
+
+    elif active_sub == "carry_adv" and user_role == "general_manager" and show_adv_carryover:
+        st.markdown('<div class="pr-adv-title-center">📥 ترحيل سلف الموظفين من السيستم القديم (للمدير العام فقط)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
+
+        carry_sample_df = pd.DataFrame([
+            {
+                "employee_no": "1",
+                "remaining_amount": 1500.0,
+                "installments_count": 3,
+                "monthly_installment": 500.0,
+                "start_payroll_month": cur_cycle_ym,
+                "reason": "ترحيل سلفة قائمة من السيستم القديم",
+            },
+            {
+                "employee_no": "2",
+                "remaining_amount": 800.0,
+                "installments_count": 1,
+                "monthly_installment": 800.0,
+                "start_payroll_month": cur_cycle_ym,
+                "reason": "ترحيل سلفة شهر واحد من السيستم القديم",
+            },
+        ])
+        carry_xl_buf = io.BytesIO()
+        with pd.ExcelWriter(carry_xl_buf, engine="openpyxl") as writer:
+            carry_sample_df.to_excel(writer, index=False, sheet_name="AdvancesCarryover")
+
+        c_up_col, c_dl_col = st.columns([4.0, 1.5])
+        with c_up_col:
+            carry_file = st.file_uploader(
+                "رفع ملف السلف المرحّلة (Excel / CSV)",
+                type=["xlsx", "xls", "csv"],
+                key="adv_carryover_excel_uploader",
+                label_visibility="collapsed",
+            )
+        with c_dl_col:
+            st.write("")
+            st.download_button(
+                "📄 نموذج (Excel)",
+                data=carry_xl_buf.getvalue(),
+                file_name="advances_carryover_template.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="download_adv_carryover_tmpl_btn",
+                use_container_width=True,
+            )
+
+        if carry_file is not None:
+            try:
+                if carry_file.name.lower().endswith(".csv"):
+                    df_carry = pd.read_csv(carry_file)
+                else:
+                    df_carry = pd.read_excel(carry_file)
+            except Exception as exc_c:
+                st.error(f"❌ تعذر قراءة الملف المرفوع: {exc_c}")
+                df_carry = None
+
+            if df_carry is not None and not df_carry.empty:
+                col_map_c = {str(c).strip(): c for c in df_carry.columns}
+                eno_col = col_map_c.get("employee_no") or col_map_c.get("رقم") or col_map_c.get("الرقم الوظيفي")
+                rem_col = (
+                    col_map_c.get("remaining_amount")
+                    or col_map_c.get("المتبقي")
+                    or col_map_c.get("total_amount")
+                    or col_map_c.get("الإجمالي")
+                )
+                cnt_col = (
+                    col_map_c.get("installments_count")
+                    or col_map_c.get("عدد الشهور")
+                    or col_map_c.get("الأقساط")
+                )
+                inst_col = (
+                    col_map_c.get("monthly_installment")
+                    or col_map_c.get("القسط الشهري")
+                    or col_map_c.get("القسط")
+                )
+                start_col = (
+                    col_map_c.get("start_payroll_month")
+                    or col_map_c.get("شهر بداية الخصم")
+                    or col_map_c.get("الشهر")
+                )
+                reason_col = (
+                    col_map_c.get("reason")
+                    or col_map_c.get("السبب")
+                    or col_map_c.get("ملاحظات")
+                )
+
+                if not eno_col or not rem_col:
+                    st.error("❌ يجب أن يحتوي الملف على عمودي (employee_no) و(remaining_amount).")
+                else:
+                    emp_by_eno_c: Dict[str, Dict[str, Any]] = {}
+                    for _ec in employees:
+                        _en_txt = str(_ec.get("employee_no") or "").strip()
+                        if _en_txt.endswith(".0"):
+                            _en_txt = _en_txt[:-2]
+                        if _en_txt:
+                            emp_by_eno_c[_en_txt] = _ec
+                            emp_by_eno_c[_en_txt.lstrip("0") or "0"] = _ec
+
+                    preview_carry_rows: List[Dict[str, Any]] = []
+                    ready_carry_payloads: List[Dict[str, Any]] = []
+                    carry_errors: List[str] = []
+
+                    for idx_row_c, r_c in df_carry.iterrows():
+                        raw_eno_c = str(r_c.get(eno_col) or "").strip()
+                        if raw_eno_c.endswith(".0"):
+                            raw_eno_c = raw_eno_c[:-2]
+                        raw_rem_c = r_c.get(rem_col)
+
+                        if not raw_eno_c and (raw_rem_c is None or str(raw_rem_c).strip() == ""):
+                            continue
+
+                        matched_emp_c = emp_by_eno_c.get(raw_eno_c) or emp_by_eno_c.get(raw_eno_c.lstrip("0") or "0")
+                        if not matched_emp_c:
+                            carry_errors.append(f"سطر {idx_row_c + 2}: رقم موظف غير موجود ({raw_eno_c})")
+                            continue
+
+                        try:
+                            rem_val_c = round_half_up_2(float(raw_rem_c))
+                            if rem_val_c <= 0:
+                                raise ValueError("non-positive")
+                        except Exception:
+                            carry_errors.append(f"سطر {idx_row_c + 2}: قيمة متبقي/سلفة غير صالحة ({raw_rem_c})")
+                            continue
+
+                        try:
+                            cnt_val_c = max(1, int(float(r_c.get(cnt_col)))) if (cnt_col and r_c.get(cnt_col) is not None and str(r_c.get(cnt_col)).strip() != "") else 1
+                        except Exception:
+                            cnt_val_c = 1
+
+                        man_inst_val = 0.0
+                        if inst_col and r_c.get(inst_col) is not None and str(r_c.get(inst_col)).strip() != "":
+                            try:
+                                man_inst_val = round_half_up_2(float(r_c.get(inst_col)))
+                            except Exception:
+                                man_inst_val = 0.0
+
+                        if man_inst_val > 0 and cnt_val_c == 1 and man_inst_val < rem_val_c:
+                            sched_c = calculate_advance_schedule(rem_val_c, "manual_installment", 1, man_inst_val)
+                        elif man_inst_val > 0 and cnt_val_c > 1:
+                            last_c = round_half_up_2(max(0.0, rem_val_c - (man_inst_val * (cnt_val_c - 1))))
+                            if last_c <= 0:
+                                last_c = man_inst_val
+                            sched_c = {
+                                "installments_count": cnt_val_c,
+                                "monthly_installment": man_inst_val,
+                                "last_installment_amount": last_c,
+                            }
+                        else:
+                            mode_c = "single_month" if cnt_val_c <= 1 else "installments_count"
+                            sched_c = calculate_advance_schedule(rem_val_c, mode_c, cnt_val_c, 0.0)
+
+                        start_m_c = str(r_c.get(start_col) or cur_cycle_ym).strip()[:7]
+                        if len(start_m_c) != 7 or "-" not in start_m_c:
+                            start_m_c = cur_cycle_ym
+
+                        reason_c = str(r_c.get(reason_col) or "ترحيل سلفة من السيستم القديم").strip()
+                        if reason_c.lower() in ("nan", "none", ""):
+                            reason_c = "ترحيل سلفة من السيستم القديم"
+
+                        final_cnt_c = max(1, int(sched_c["installments_count"]))
+                        rep_mode_c = "single_month" if final_cnt_c <= 1 else "installments_count"
+
+                        preview_carry_rows.append({
+                            "الموظف": matched_emp_c.get("name_ar") or "—",
+                            "المتبقي (ج)": f"{rem_val_c:,.2f}",
+                            "عدد الشهور": final_cnt_c,
+                            "القسط الشهري": f"{float(sched_c['monthly_installment']):,.2f} ج",
+                            "بداية الخصم": start_m_c,
+                            "السبب": reason_c,
+                        })
+                        ready_carry_payloads.append({
+                            "employee_id": matched_emp_c["id"],
+                            "request_date": date.today().isoformat(),
+                            "total_amount": float(rem_val_c),
+                            "repayment_mode": rep_mode_c,
+                            "installments_count": final_cnt_c,
+                            "monthly_installment": float(sched_c["monthly_installment"]),
+                            "last_installment_amount": float(sched_c["last_installment_amount"]),
+                            "remaining_amount": float(rem_val_c),
+                            "start_payroll_month": start_m_c,
+                            "reason": reason_c,
+                            "status": "gm_approved",
+                            "gm_approved_at": datetime.utcnow().isoformat() + "Z",
+                            "created_by": user_id,
+                        })
+
+                    if carry_errors:
+                        st.error("❌ توجد ملاحظات في الملف: " + " | ".join(carry_errors))
+
+                    if preview_carry_rows:
+                        st.markdown('<div class="pr-adv-sec-bold">معاينة السلف المرحّلة قبل الاعتماد</div>', unsafe_allow_html=True)
+                        _render_centered_html_table(
+                            preview_carry_rows,
+                            ["الموظف", "المتبقي (ج)", "عدد الشهور", "القسط الشهري", "بداية الخصم", "السبب"],
+                        )
+
+                    if ready_carry_payloads:
+                        _, mid_commit_carry_col, _ = st.columns([1.3, 2.4, 1.3])
+                        with mid_commit_carry_col:
+                            if st.button(
+                                "✅ ترحيل وحفظ السلف المعتمدة",
+                                type="primary",
+                                key="commit_adv_carryover_btn",
+                                use_container_width=True,
+                            ):
+                                for p_item in ready_carry_payloads:
+                                    insert_record("advances", p_item)
+                                write_audit_log(
+                                    "advances",
+                                    "carryover_advances_gm",
+                                    "ترحيل",
+                                    f"ترحيل {len(ready_carry_payloads)} سلفة معتمدة من السيستم القديم بواسطة المدير العام",
+                                    by_name=current_user.get("name_ar", ""),
+                                    by_user_id=user_id,
+                                )
+                                st.session_state["adv_only_active_sub_btn"] = "track_adv"
+                                st.success(f"✅ تم ترحيل وحفظ ({len(ready_carry_payloads)}) سلفة معتمدة بنجاح.")
+                                st.rerun()
+
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_penalties_rewards_advances(
@@ -6957,6 +7182,7 @@ def render_admin_and_staff(
                         ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
                         ("sub_adv_notif", "🔔 إشعار الموافقة", True),
+                        ("sub_adv_carryover", "📥 ترحيل سلف قديمة (المدير العام فقط)", is_gm_target),
                     ],
                 },
                 {
