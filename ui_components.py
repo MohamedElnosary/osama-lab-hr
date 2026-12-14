@@ -527,27 +527,7 @@ def _get_advance_eligible_targets(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    user_role = (current_user.get("role") or "employee").strip().lower()
-    my_ids = _emp_identifiers(current_user)
-
-    if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
-        return [e for e in employees if (e.get("status") or "active") == "active"]
-
-    targets: List[Dict[str, Any]] = []
-    seen_ids = set()
-
-    if current_user.get("id"):
-        targets.append(current_user)
-        seen_ids.update(my_ids)
-
-    if user_role == "manager":
-        for se in _get_subordinate_employees(current_user, employees):
-            se_ids = _emp_identifiers(se)
-            if not (se_ids & seen_ids):
-                targets.append(se)
-                seen_ids.update(se_ids)
-
-    return targets
+    return [current_user] if current_user.get("id") else []
 
 
 def _filter_visible_advances(
@@ -3150,24 +3130,10 @@ def render_advances_module(
 
     if active_sub == "req_adv":
         st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
-        eligible_targets = _get_advance_eligible_targets(current_user, employees)
-        target_map: Dict[str, Dict[str, Any]] = {}
-        for te in eligible_targets:
-            t_lbl = f"{te.get('name_ar')} (#{te.get('employee_no')})"
-            target_map[t_lbl] = te
+        chosen_adv_emp = current_user
 
-        # اسم الموظف ونظام السداد على نفس السطر
-        st.markdown('<div class="pr-adv-inline-row">', unsafe_allow_html=True)
-        r1_c1, r1_c2 = st.columns(2)
-        with r1_c1:
-            st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
-            chosen_adv_target_lbl = st.selectbox(
-                "اسم الموظف",
-                list(target_map.keys()),
-                key="adv_target_emp_sel",
-                label_visibility="collapsed",
-            )
-        with r1_c2:
+        _, mid_rep_col, _ = st.columns([1.0, 1.8, 1.0])
+        with mid_rep_col:
             st.markdown('<div class="pr-adv-lbl-center">نظام السداد</div>', unsafe_allow_html=True)
             rep_mode = st.selectbox(
                 "نظام السداد",
@@ -3179,9 +3145,6 @@ def render_advances_module(
                 key="adv_repayment_mode_sel",
                 label_visibility="collapsed",
             )
-        st.markdown("</div>", unsafe_allow_html=True)
-
-        chosen_adv_emp = target_map[chosen_adv_target_lbl]
 
         if rep_mode == "installments_count":
             c1, c2, c3, c4 = st.columns(4)
