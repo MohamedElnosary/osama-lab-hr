@@ -7,10 +7,9 @@ from kpi_module import get_lab_logo_data_uri
 from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
 from ui_components import (
-    get_employee_adv_notifications_count,
-    get_employee_leave_notifications_count,
-    get_employee_pr_notifications_count,
-    get_pending_approvals_count,
+    collect_unified_notifications,
+    mark_all_unified_notifications_read,
+    mark_unified_notification_read,
     render_admin_and_staff,
     render_advances_module,
     render_approvals_inbox,
@@ -293,6 +292,56 @@ st.markdown(
         .st-key-top_logout_wrap .stButton > button:hover p,
         .st-key-top_logout_wrap .stButton > button:hover span {
             color: #ffffff !important;
+        }
+
+        /* زر الإشعارات الموحد بجانب زر الخروج في الشريط العلوي */
+        .st-key-top_notif_wrap {
+            display: flex !important;
+            justify-content: flex-end !important;
+            width: 100% !important;
+        }
+        .st-key-top_notif_wrap .stButton {
+            width: auto !important;
+            margin: 0 !important;
+        }
+        .st-key-top_notif_wrap .stButton > button {
+            background-color: rgba(255, 255, 255, 0.16) !important;
+            color: #ffffff !important;
+            border: 1.5px solid rgba(255, 255, 255, 0.42) !important;
+            border-radius: 9px !important;
+            padding: 0.3rem 0.75rem !important;
+            min-height: 36px !important;
+            font-size: 13px !important;
+            font-weight: 800 !important;
+            white-space: nowrap !important;
+            box-shadow: none !important;
+        }
+        .st-key-top_notif_wrap .stButton > button p,
+        .st-key-top_notif_wrap .stButton > button span {
+            color: #ffffff !important;
+            font-weight: 800 !important;
+            font-size: 13px !important;
+        }
+        .st-key-top_notif_wrap .stButton > button:hover {
+            background-color: rgba(255, 255, 255, 0.28) !important;
+            border-color: #ffffff !important;
+        }
+        .unified-notif-panel {
+            background: #ffffff !important;
+            border: 1.5px solid #cbd5e1 !important;
+            border-radius: 14px !important;
+            padding: 14px 18px !important;
+            margin: 0 0 16px 0 !important;
+            box-shadow: 0 8px 22px rgba(13, 75, 88, 0.12) !important;
+            direction: rtl !important;
+        }
+        .unified-notif-row {
+            background: #f8fafc !important;
+            border: 1px solid #e2e8f0 !important;
+            border-right: 4px solid #0d4b58 !important;
+            border-radius: 10px !important;
+            padding: 10px 14px !important;
+            margin-bottom: 8px !important;
         }
 
         /* مسار التنقل المختصر والعنوان الترحيبي */
@@ -1045,16 +1094,6 @@ def main() -> None:
     if "active_page" not in st.session_state:
         st.session_state["active_page"] = "الرئيسية"
 
-    pending_cnt = get_pending_approvals_count(
-        current_user,
-        leave_requests,
-        penalties_rewards,
-        advances,
-        attendance_logs,
-        employees=employees,
-        org_settings=org_settings,
-    )
-
     emp_display_name = str(current_user.get("name_ar") or "الموظف").strip()
     emp_role_ar = _format_user_role_ar(current_user)
     avatar_url = str(
@@ -1085,9 +1124,22 @@ def main() -> None:
         "الموظفون والفروع والصلاحيات": "الإعدادات والصلاحيات",
     }
 
-    # الشريط العلوي الموحد: في اليمين شعار واسم المعمل، وفي اليسار زر الرئيسية + اسم الموظف وصورته + زر خروج داخل نفس الشريط
+    unified_notifs = collect_unified_notifications(
+        current_user=current_user,
+        employees=employees,
+        leave_requests=leave_requests,
+        penalties_rewards=penalties_rewards,
+        advances=advances,
+        attendance_logs=attendance_logs,
+        org_settings=org_settings,
+    )
+    unread_notif_cnt = len(unified_notifs)
+    if "show_unified_notif_panel" not in st.session_state:
+        st.session_state["show_unified_notif_panel"] = False
+
+    # الشريط العلوي الموحد: في اليمين شعار واسم المعمل، وفي اليسار زر الرئيسية + اسم الموظف وصورته + أيقونة الإشعارات + زر خروج
     with st.container(key="unified_top_bar"):
-        col_brand, col_home, col_user, col_logout = st.columns([4.4, 1.4, 3.0, 1.2])
+        col_brand, col_home, col_user, col_bell, col_logout = st.columns([4.0, 1.3, 2.7, 1.1, 1.1])
         with col_brand:
             _top_logo_uri = get_lab_logo_data_uri(org_settings)
             _top_logo_html = (
@@ -1108,6 +1160,7 @@ def main() -> None:
             with st.container(key="top_home_wrap"):
                 if st.button("🏠 الرئيسية", key="top_home_btn"):
                     st.session_state["active_page"] = "الرئيسية"
+                    st.session_state["show_unified_notif_panel"] = False
                     st.rerun()
         with col_user:
             st.markdown(
@@ -1122,12 +1175,56 @@ def main() -> None:
                 """,
                 unsafe_allow_html=True,
             )
+        with col_bell:
+            with st.container(key="top_notif_wrap"):
+                bell_lbl = f"🔔 ({unread_notif_cnt})" if unread_notif_cnt > 0 else "🔔 (0)"
+                if st.button(bell_lbl, key="top_notif_bell_btn"):
+                    st.session_state["show_unified_notif_panel"] = not bool(st.session_state.get("show_unified_notif_panel"))
+                    st.rerun()
         with col_logout:
             with st.container(key="top_logout_wrap"):
                 if st.button("↪ خروج", key="top_logout_btn"):
                     del st.session_state["current_user"]
                     st.session_state.pop("active_page", None)
+                    st.session_state.pop("show_unified_notif_panel", None)
                     st.rerun()
+
+    if st.session_state.get("show_unified_notif_panel"):
+        with st.container(border=True):
+            nh_c1, nh_c2 = st.columns([3.5, 1.5])
+            with nh_c1:
+                st.markdown(f"**🔔 الإشعارات ({unread_notif_cnt})**")
+            with nh_c2:
+                if unread_notif_cnt > 0 and st.button("✅ اعتبار الكل مقروء", key="mark_all_notifs_read_btn", use_container_width=True):
+                    mark_all_unified_notifications_read(
+                        str(current_user.get("id") or ""),
+                        [str(x.get("key") or "") for x in unified_notifs],
+                    )
+                    st.session_state["show_unified_notif_panel"] = False
+                    st.rerun()
+            if not unified_notifs:
+                st.info("لا توجد إشعارات جديدة غير مقروءة.")
+            else:
+                for idx_n, n_item in enumerate(unified_notifs):
+                    nr1, nr2 = st.columns([4.2, 1.3])
+                    with nr1:
+                        st.markdown(
+                            f"""
+                            <div class="unified-notif-row">
+                                <div><strong>[{n_item.get('badge') or 'إشعار'}] {n_item.get('title') or ''}</strong></div>
+                                <div style="color:#475569;font-size:13px;margin-top:2px;">{n_item.get('message') or ''}</div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    with nr2:
+                        if st.button("فتح ←", key=f"open_notif_item_{idx_n}_{n_item.get('key')}", use_container_width=True):
+                            mark_unified_notification_read(str(current_user.get("id") or ""), str(n_item.get("key") or ""))
+                            if n_item.get("target_sub_key"):
+                                st.session_state[str(n_item["target_sub_key"])] = n_item.get("target_sub_val")
+                            st.session_state["active_page"] = str(n_item.get("target_page") or "الرئيسية")
+                            st.session_state["show_unified_notif_panel"] = False
+                            st.rerun()
 
     # مسار التنقل المختصر والعنوان الترحيبي
     cur_section_label = "القائمة الرئيسية" if page == "الرئيسية" else page_top_titles.get(page, page)
@@ -1181,27 +1278,22 @@ def main() -> None:
         return bool(default_enabled)
 
     if page == "الرئيسية":
-        complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
-        pr_notif_cnt = get_employee_pr_notifications_count(current_user, penalties_rewards)
-        adv_notif_cnt = get_employee_adv_notifications_count(current_user, advances, employees=employees)
-        leave_notif_cnt = get_employee_leave_notifications_count(current_user, leave_requests)
-
-        # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة
+        # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة (الإشعارات موحدة في الشريط العلوي)
         grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
             (
                 "المتابعة اليومية والعمليات",
                 [
                     ("screen_dashboard", "الداش بورد", "📊 الداش بورد", "home_mod_btn_الداش بورد", True, 0),
-                    ("screen_approvals", "الموافقات", "🔔 الموافقات", "home_mod_btn_الموافقات", True, int(pending_cnt or 0)),
-                    ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, int(leave_notif_cnt or 0)),
+                    ("screen_approvals", "الموافقات", "🔔 الموافقات", "home_mod_btn_الموافقات", True, 0),
+                    ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, 0),
                     ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والمرتبات", "home_mod_btn_البصمة والـ Payroll", True, 0),
                 ],
             ),
             (
                 "الماليات واللوائح",
                 [
-                    ("screen_pr", "الجزاءات والمكافآت", "💰 الجزاءات والمكافآت", "home_mod_btn_الجزاءات والمكافآت", True, int(pr_notif_cnt or 0)),
-                    ("screen_adv", "السلف", "💳 السلف", "home_mod_btn_السلف", True, int(adv_notif_cnt or 0)),
+                    ("screen_pr", "الجزاءات والمكافآت", "💰 الجزاءات والمكافآت", "home_mod_btn_الجزاءات والمكافآت", True, 0),
+                    ("screen_adv", "السلف", "💳 السلف", "home_mod_btn_السلف", True, 0),
                     ("screen_regulations", "اللوائح", "📜 اللوائح", "home_mod_btn_اللوائح", True, 0),
                     ("screen_kpis", "الـ KPIs", "🎯 تقييم الأداء", "home_mod_btn_الـ KPIs", True, 0),
                 ],
@@ -1211,7 +1303,7 @@ def main() -> None:
                 [
                     ("screen_profile", "البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", "home_mod_btn_البيانات الأساسية للموظف", True, 0),
                     ("screen_reports", "التقارير", "📑 التقارير", "home_mod_btn_التقارير", str(current_user.get("role") or "").lower() in ("general_manager", "chairman", "vice_chairman"), 0),
-                    ("screen_complaints", "الشكاوى", "📩 الشكاوى والاقتراحات", "home_mod_btn_الشكاوى", True, int(complaints_notif_cnt or 0)),
+                    ("screen_complaints", "الشكاوى", "📩 الشكاوى والاقتراحات", "home_mod_btn_الشكاوى", True, 0),
                     (
                         "screen_admin",
                         "الموظفون والفروع والصلاحيات",
@@ -1244,11 +1336,7 @@ def main() -> None:
                     for col_i, (c_page_key, c_lbl, c_btn_key, c_badge_cnt) in enumerate(row_slice):
                         with grid_cols[col_i]:
                             with st.container(key=f"card_box_{grp_idx}_{row_idx}_{col_i}"):
-                                if c_badge_cnt > 0:
-                                    st.markdown(
-                                        f'<span class="hr-notif-badge">({c_badge_cnt})</span>',
-                                        unsafe_allow_html=True,
-                                    )
+
                                 if st.button(c_lbl, key=c_btn_key, use_container_width=True):
                                     st.session_state["active_page"] = c_page_key
                                     st.rerun()
