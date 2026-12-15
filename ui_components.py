@@ -2133,8 +2133,6 @@ def render_leaves_module(
         tab_defs.append(("log", "📋 سجل الإجازات"))
     if show_lv_bal:
         tab_defs.append(("bal", "⚖️ الرصيد"))
-    if show_lv_notif:
-        tab_defs.append(("notif_leaves", "🔔 إشعارات الإجازات"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
     if not tab_defs:
@@ -3301,8 +3299,6 @@ def render_advances_module(
         tab_defs.append(("req_adv", "💳 طلب سلفة"))
     if show_adv_track:
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
-    if show_adv_notif:
-        tab_defs.append(("notif_adv", "🔔 إشعار الموافقة"))
     if show_adv_carryover and user_role == "general_manager":
         tab_defs.append(("carry_adv", "📥 ترحيل سلف قديمة"))
     if not tab_defs:
@@ -7569,7 +7565,6 @@ def render_admin_and_staff(
                         ("sub_leaves_create", "➕ تقديم طلب إجازة", True),
                         ("sub_leaves_log", "📋 سجل الإجازات", True),
                         ("sub_leaves_bal", "⚖️ الرصيد", True),
-                        ("sub_leaves_notif", "🔔 إشعارات الإجازات", True),
                         ("sub_leaves_all_bal", "⚖️ أرصدة الإجازات", bool(raw_p_dict.get("sub_leaves_all_bal", False))),
                     ],
                 },
@@ -7591,7 +7586,6 @@ def render_admin_and_staff(
                     "subs": [
                         ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
-                        ("sub_adv_notif", "🔔 إشعار الموافقة", True),
                         ("sub_adv_carryover", "📥 ترحيل سلف قديمة (المدير العام فقط)", is_gm_target),
                     ],
                 },
