@@ -6695,6 +6695,7 @@ def render_admin_and_staff(
                     }
                     clean_uname = "".join(str(uname_val or "").strip().lower().split())
                     if clean_uname:
+                        new_emp_payload["permissions"]["_emp_username"] = clean_uname
                         new_emp_payload["username"] = clean_uname
                     try:
                         created_emp_res = insert_record("employees", new_emp_payload)
@@ -6711,9 +6712,11 @@ def render_admin_and_staff(
                                     _u_map = _u_json.load(_fu) or {}
                         except Exception:
                             _u_map = {}
-                        _key_id = str((created_emp_res or {}).get("id") or "") or f"eno_{eno.strip()}"
-                        _u_map[_key_id] = clean_uname
-                        _u_map[f"eno_{eno.strip()}"] = clean_uname
+                        _created_id_str = str((created_emp_res or {}).get("id") or "").strip()
+                        _eno_clean_s = eno.strip()
+                        if _created_id_str:
+                            _u_map[_created_id_str] = clean_uname
+                        _u_map[f"eno_{_eno_clean_s}"] = clean_uname
                         try:
                             with open(_u_map_path, "w", encoding="utf-8") as _fw:
                                 _u_json.dump(_u_map, _fw, ensure_ascii=False)
@@ -6724,10 +6727,19 @@ def render_admin_and_staff(
                                 "employees",
                                 "save_emp_username",
                                 "حفظ_اسم_مستخدم",
-                                f"eno_{eno.strip()}::{clean_uname}",
+                                f"eno_{_eno_clean_s}::{clean_uname}",
                                 by_name=name_ar.strip(),
-                                by_user_id=str((created_emp_res or {}).get("id") or user_id),
+                                by_user_id=_created_id_str or user_id,
                             )
+                            if _created_id_str:
+                                write_audit_log(
+                                    "employees",
+                                    "save_emp_username",
+                                    "حفظ_اسم_مستخدم",
+                                    f"{_created_id_str}::{clean_uname}",
+                                    by_name=name_ar.strip(),
+                                    by_user_id=_created_id_str,
+                                )
                         except Exception:
                             pass
                     write_audit_log(
@@ -6814,7 +6826,11 @@ def render_admin_and_staff(
                 cur_role_code = "employee"
             def_role_idx = role_code_keys.index(cur_role_code)
 
-            locked_username_disp = str(target_e.get("username") or "").strip()
+            _raw_p_target = _parse_raw_permissions(target_e)
+            locked_username_disp = (
+                str(target_e.get("username") or "").strip()
+                or str(_raw_p_target.get("_emp_username") or "").strip()
+            )
             if not locked_username_disp:
                 try:
                     import json as _u_json_ed
@@ -6829,10 +6845,23 @@ def render_admin_and_staff(
                         ).strip()
                 except Exception:
                     pass
+            if not locked_username_disp:
+                try:
+                    _al_ed_rows = _fetch_table_notif("audit_log", order_by="created_at", desc=True, limit=1500)
+                    _t_id_s = str(target_e.get("id") or "").strip()
+                    _t_eno_s = str(target_e.get("employee_no") or "").strip()
+                    for _al_ed in _al_ed_rows:
+                        if isinstance(_al_ed, dict) and str(_al_ed.get("action") or "") == "save_emp_username":
+                            _det_ed = str(_al_ed.get("details") or "")
+                            if "::" in _det_ed:
+                                _k_ed, _v_ed = _det_ed.split("::", 1)
+                                if _k_ed.strip() in (_t_id_s, f"eno_{_t_eno_s}") and _v_ed.strip():
+                                    locked_username_disp = _v_ed.strip()
+                                    break
+                except Exception:
+                    pass
             if not locked_username_disp and str(target_e.get("employee_no") or "").strip().lstrip("0") == "1":
                 locked_username_disp = "m.elnosary"
-            if not locked_username_disp:
-                locked_username_disp = "—"
 
             dept_lbl_by_id = {str(v): k for k, v in dept_choices.items() if v is not None}
             dept_edit_opts = ["—"] + list(dept_choices.keys())
@@ -6893,12 +6922,12 @@ def render_admin_and_staff(
 
                 _, mid_un_col, _ = st.columns([1.2, 2.0, 1.2])
                 with mid_un_col:
-                    st.markdown('<div class="emp-admin-lbl-bold-center">اسم المستخدم (غير قابل للتعديل)</div>', unsafe_allow_html=True)
-                    st.text_input(
-                        "اسم المستخدم (غير قابل للتعديل)",
+                    st.markdown('<div class="emp-admin-lbl-bold-center">اسم المستخدم (ثابت في قاعدة البيانات)</div>', unsafe_allow_html=True)
+                    upd_uname_inp = st.text_input(
+                        "اسم المستخدم (ثابت في قاعدة البيانات)",
                         value=locked_username_disp,
-                        disabled=True,
-                        key=f"locked_emp_username_{target_e['id']}",
+                        placeholder="أدخل اسم المستخدم",
+                        key=f"edit_emp_username_{target_e['id']}",
                         label_visibility="collapsed",
                     )
 
@@ -6939,7 +6968,57 @@ def render_admin_and_staff(
                         defaults_for_cur = build_default_permissions_for_role(new_role_str)
                         merged_p = {**defaults_for_cur, **existing_p_raw}
                         upd_payload["permissions"] = merged_p
-                    update_record("employees", target_e["id"], upd_payload)
+                    clean_upd_uname = "".join(str(upd_uname_inp or "").strip().lower().split())
+                    if clean_upd_uname and clean_upd_uname != "—":
+                        upd_payload["permissions"]["_emp_username"] = clean_upd_uname
+                        upd_payload["username"] = clean_upd_uname
+                    try:
+                        update_record("employees", target_e["id"], upd_payload)
+                    except Exception:
+                        upd_payload.pop("username", None)
+                        update_record("employees", target_e["id"], upd_payload)
+                    if clean_upd_uname and clean_upd_uname != "—":
+                        import json as _u_json_sv
+                        _u_map_sv_path = "/tmp/osama_lab_usernames_map.json"
+                        _u_map_sv = {}
+                        try:
+                            if os.path.exists(_u_map_sv_path):
+                                with open(_u_map_sv_path, "r", encoding="utf-8") as _fsv:
+                                    _u_map_sv = _u_json_sv.load(_fsv) or {}
+                        except Exception:
+                            _u_map_sv = {}
+                        _tid_sv = str(target_e.get("id") or "").strip()
+                        _teno_sv = str(target_e.get("employee_no") or "").strip()
+                        if _tid_sv:
+                            _u_map_sv[_tid_sv] = clean_upd_uname
+                        if _teno_sv:
+                            _u_map_sv[f"eno_{_teno_sv}"] = clean_upd_uname
+                        try:
+                            with open(_u_map_sv_path, "w", encoding="utf-8") as _fwsv:
+                                _u_json_sv.dump(_u_map_sv, _fwsv, ensure_ascii=False)
+                        except Exception:
+                            pass
+                        try:
+                            if _teno_sv:
+                                write_audit_log(
+                                    "employees",
+                                    "save_emp_username",
+                                    "حفظ_اسم_مستخدم",
+                                    f"eno_{_teno_sv}::{clean_upd_uname}",
+                                    by_name=new_name.strip(),
+                                    by_user_id=_tid_sv or user_id,
+                                )
+                            if _tid_sv:
+                                write_audit_log(
+                                    "employees",
+                                    "save_emp_username",
+                                    "حفظ_اسم_مستخدم",
+                                    f"{_tid_sv}::{clean_upd_uname}",
+                                    by_name=new_name.strip(),
+                                    by_user_id=_tid_sv,
+                                )
+                        except Exception:
+                            pass
                     write_audit_log(
                         "employees",
                         "update_employee",
@@ -6956,6 +7035,7 @@ def render_admin_and_staff(
         emp_tbl_cols_rtl = [
             "الاسم",
             "رقم",
+            "اسم المستخدم",
             "المسمى الوظيفي",
             "الدور",
             "من الساعة",
@@ -6969,6 +7049,7 @@ def render_admin_and_staff(
             {
                 "الاسم": e.get("name_ar") or "—",
                 "رقم": e.get("employee_no") if e.get("employee_no") not in (None, "") else "—",
+                "اسم المستخدم": str(e.get("username") or _parse_raw_permissions(e).get("_emp_username") or "—").strip() or "—",
                 "المسمى الوظيفي": e.get("job_title") or "—",
                 "الدور": role_ar_map.get(str(e.get("role") or "").strip().lower(), e.get("role")) or "—",
                 "من الساعة": str(e.get("work_start_time") or "09:00")[:5],
@@ -7713,6 +7794,9 @@ def render_admin_and_staff(
                         final_perm_payload.get("screen_admin") or eff.get("manage_settings", False)
                     )
                     final_perm_payload["is_monitor_only"] = bool(draft_perms.get("is_monitor_only", False))
+                    _preserved_un = str(p_emp.get("username") or raw_p_dict.get("_emp_username") or "").strip()
+                    if _preserved_un:
+                        final_perm_payload["_emp_username"] = _preserved_un
 
                     update_record("employees", p_emp["id"], {"permissions": final_perm_payload})
                     p_emp["permissions"] = final_perm_payload
