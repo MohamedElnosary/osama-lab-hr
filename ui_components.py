@@ -3166,14 +3166,17 @@ def render_penalties_rewards_module(
                         sub_pr_btn = st.form_submit_button("حفظ وإرسال للموافقات", type="primary", use_container_width=True)
 
                     if sub_pr_btn:
-                        target_emp = emp_options[sel_emp_lbl]
-                        calc_amt = calculate_penalty_or_reward_amount(
-                            float(target_emp.get("base_salary") or 0),
-                            calc_mode,
-                            float(val_inp),
-                        )
-                        clean_reason = reason_inp.strip()
-                        insert_record("penalties_rewards", {
+                        clean_reason = str(reason_inp or "").strip()
+                        if not clean_reason:
+                            st.error("❌ يرجى كتابة السبب؛ حقل السبب إجباري ولا يمكن حفظ الجزاء أو المكافأة بدونه.")
+                        else:
+                            target_emp = emp_options[sel_emp_lbl]
+                            calc_amt = calculate_penalty_or_reward_amount(
+                                float(target_emp.get("base_salary") or 0),
+                                calc_mode,
+                                float(val_inp),
+                            )
+                            insert_record("penalties_rewards", {
                             "employee_id": target_emp["id"],
                             "entry_type": entry_type,
                             "calc_mode": calc_mode,
@@ -3186,18 +3189,18 @@ def render_penalties_rewards_module(
                             "status": "pending",
                             "created_by": user_id,
                         })
-                        write_audit_log(
-                            "penalties_rewards",
-                            f"create_{entry_type}",
-                            "إضافة",
-                            f"إضافة {'جزاء' if entry_type == 'penalty' else 'مكافأة'} ({calc_amt} ج) للموظف {target_emp.get('name_ar')}",
-                            by_name=current_user.get("name_ar", ""),
-                            by_user_id=user_id,
-                        )
-                        st.session_state["show_pr_create_modal"] = False
-                        st.session_state["pr_only_active_sub_btn"] = "track_pr"
-                        st.success("✅ تم حفظ الطلب وإغلاق نافذة الإدخال.")
-                        st.rerun()
+                            write_audit_log(
+                                "penalties_rewards",
+                                f"create_{entry_type}",
+                                "إضافة",
+                                f"إضافة {'جزاء' if entry_type == 'penalty' else 'مكافأة'} ({calc_amt} ج) للموظف {target_emp.get('name_ar')}",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.session_state["show_pr_create_modal"] = False
+                            st.session_state["pr_only_active_sub_btn"] = "track_pr"
+                            st.success("✅ تم حفظ الطلب وإغلاق نافذة الإدخال.")
+                            st.rerun()
                 st.markdown("</div>", unsafe_allow_html=True)
 
     if active_sub == "track_pr":
@@ -3210,7 +3213,6 @@ def render_penalties_rewards_module(
                 "القيمة",
                 "طريقة الحساب",
                 "الإجمالي (ج)",
-                "العنوان",
                 "السبب",
                 "الحالة",
             ]
@@ -3226,8 +3228,7 @@ def render_penalties_rewards_module(
                     "القيمة": pr.get("value"),
                     "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
                     "الإجمالي (ج)": pr.get("calculated_amount"),
-                    "العنوان": pr.get("title") or "—",
-                    "السبب": pr.get("reason") or "—",
+                    "السبب": pr.get("reason") or pr.get("title") or "—",
                     "الحالة": pr.get("status"),
                 })
 
