@@ -8447,3 +8447,260 @@ def render_admin_and_staff(
 
     elif active_admin_tab == "kpi_cfg":
         render_kpi_settings_tab(eff_org)
+
+
+def _build_complaint_notif_keys_and_items(
+    current_user: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """تجميع إشعارات الشكاوى والمقترحات (الجديدة، والردود، والقرارات) من سجل التدقيق والشكاوى."""
+    items: List[Dict[str, Any]] = []
+    uid = str(current_user.get("id") or "").strip()
+    user_role = str(current_user.get("role") or "employee").strip().lower()
+    my_ids = _emp_identifiers(current_user)
+    is_exec_or_mgr = user_role in ("general_manager", "chairman", "vice_chairman", "manager", "senior", "hr")
+    try:
+        al_rows = _fetch_table_notif("audit_log", order_by="created_at", desc=True, limit=250)
+        for row in al_rows:
+            if not isinstance(row, dict):
+                continue
+            mod_name = str(row.get("module") or row.get("table_name") or "").strip().lower()
+            act_name = str(row.get("action") or "").strip().lower()
+            det_txt = str(row.get("details") or "").strip()
+            by_uid = str(row.get("by_user_id") or "").strip()
+            is_cmp = (
+                "complaint" in mod_name
+                or "شكو" in act_name
+                or "شكو" in det_txt
+                or "اقتراح" in det_txt
+            )
+            if not is_cmp:
+                continue
+            if not is_exec_or_mgr and by_uid and by_uid not in my_ids and uid not in det_txt:
+                continue
+            r_id = str(row.get("id") or "").strip() or f"{act_name}_{abs(hash(det_txt))}"
+            n_key = f"cmp_{r_id}"
+            is_internal = ("داخلي" in det_txt) or ("اقتراح" in det_txt)
+            sub_k = "cmp_active_tab"
+            sub_v = "internal" if is_internal else "patient"
+            if "رد" in act_name or "reply" in act_name or "رد" in det_txt:
+                lbl_t = "رد على شكوى / اقتراح"
+            elif "قرار" in act_name or "decision" in act_name or "قرار" in det_txt:
+                lbl_t = "قرار في شكوى"
+            else:
+                lbl_t = "شكوى / اقتراح جديد"
+            items.append({
+                "key": n_key,
+                "badge": "الشكاوى",
+                "title": lbl_t,
+                "message": det_txt or "تحديث جديد في الشكاوى والمقترحات",
+                "target_page": "الشكاوى",
+                "target_sub_key": sub_k,
+                "target_sub_val": sub_v,
+            })
+    except Exception:
+        pass
+    return items[:25]
+
+
+def collect_unified_notifications(
+    current_user: Dict[str, Any],
+    employees: List[Dict[str, Any]],
+    leave_requests: List[Dict[str, Any]],
+    penalties_rewards: List[Dict[str, Any]],
+    advances: List[Dict[str, Any]],
+    attendance_logs: List[Dict[str, Any]],
+    org_settings: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """تجميع كل الإشعارات غير المقروءة للمستخدم الحالي مع مسار الانتقال المباشر لكل إشعار."""
+    if not current_user or not current_user.get("id"):
+        return []
+    uid = str(current_user.get("id") or "").strip()
+    seen_set = _load_persisted_seen_notifs(uid)
+    user_role = str(current_user.get("role") or "employee").strip().lower()
+    my_ids = _emp_identifiers(current_user)
+    emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    for e in employees:
+        for k in _emp_identifiers(e):
+            emp_by_any[k] = e
+
+    raw_list: List[Dict[str, Any]] = []
+
+    # 1) عناصر الموافقات المعلقة (إجازات، جزاءات/مكافآت، سلف، وقت إضافي)
+    bundle = get_pending_items_bundle(
+        current_user,
+        leave_requests,
+        penalties_rewards,
+        advances,
+        attendance_logs,
+        employees=employees,
+        org_settings=org_settings,
+    )
+    for lr in bundle.get("leaves") or []:
+        n_key = f"pend_lr_{str(lr.get('id') or '').strip()}_{str(lr.get('status') or '').strip().lower()}"
+        emp_n = lr.get("employee_name") or emp_by_id.get(str(lr.get("employee_id") or ""), {}).get("name_ar") or "موظف"
+        t_n = lr.get("type_name") or "إجازة"
+        raw_list.append({
+            "key": n_key,
+            "badge": "الموافقات",
+            "title": f"طلب {t_n} بانتظار موافقتك — {emp_n}",
+            "message": f"من {str(lr.get('start_date') or '')[:10]} إلى {str(lr.get('end_date') or '')[:10]} ({lr.get('days') or 0} يوم)",
+            "target_page": "الموافقات",
+            "target_sub_key": "inbox_type_filter",
+            "target_sub_val": "الإجازات",
+        })
+
+    for pr in bundle.get("pr") or []:
+        n_key = f"pend_pr_{str(pr.get('id') or '').strip()}"
+        emp_n = emp_by_id.get(str(pr.get("employee_id") or ""), {}).get("name_ar") or "موظف"
+        kind_n = "جزاء" if str(pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
+        raw_list.append({
+            "key": n_key,
+            "badge": "الموافقات",
+            "title": f"اعتماد {kind_n} — {emp_n}",
+            "message": f"القيمة: {pr.get('calculated_amount') or pr.get('value') or 0} ج | {pr.get('reason') or pr.get('title') or ''}",
+            "target_page": "الموافقات",
+            "target_sub_key": "inbox_type_filter",
+            "target_sub_val": "الجزاءات والمكافآت",
+        })
+
+    for adv in bundle.get("advances") or []:
+        n_key = f"pend_adv_{str(adv.get('id') or '').strip()}"
+        emp_n = emp_by_id.get(str(adv.get("employee_id") or ""), {}).get("name_ar") or "موظف"
+        raw_list.append({
+            "key": n_key,
+            "badge": "الموافقات",
+            "title": f"طلب سلفة بانتظار الاعتماد — {emp_n}",
+            "message": f"الإجمالي: {adv.get('total_amount') or 0} ج | بداية الخصم: {adv.get('start_payroll_month') or '—'}",
+            "target_page": "الموافقات",
+            "target_sub_key": "inbox_type_filter",
+            "target_sub_val": "السلف",
+        })
+
+    for rec in bundle.get("overtime") or []:
+        n_key = f"pend_ot_{str(rec.get('id') or '').strip()}"
+        emp_n = emp_by_id.get(str(rec.get("employee_id") or ""), {}).get("name_ar") or "موظف"
+        raw_list.append({
+            "key": n_key,
+            "badge": "الموافقات",
+            "title": f"وقت إضافي بانتظار الاعتماد — {emp_n}",
+            "message": f"التاريخ: {str(rec.get('work_date') or '')[:10]} | المدة: {rec.get('overtime_minutes') or 0} دقيقة",
+            "target_page": "الموافقات",
+            "target_sub_key": "inbox_type_filter",
+            "target_sub_val": "الوقت الإضافي",
+        })
+
+    # 2) قرارات الإجازات الخاصة بالموظف (موافقة أو رفض من أي مرحلة)
+    stage_rej_lbl = {
+        "rejected_backup": "رفض البديل",
+        "rejected_senior": "رفض السينيور",
+        "rejected_manager": "رفض المدير المباشر",
+        "rejected_gm": "رفض المدير العام",
+        "rejected": "رفض",
+    }
+    for lr in leave_requests:
+        req_emp = str(lr.get("employee_id") or "").strip()
+        req_usr = str(lr.get("employee_user_id") or "").strip()
+        if req_emp not in my_ids and (not req_usr or req_usr not in my_ids):
+            continue
+        st_l = str(lr.get("status") or "").strip().lower()
+        if st_l == "approved" or st_l.startswith("rejected"):
+            n_key = _build_leave_notif_key(lr)
+            t_n = lr.get("type_name") or "إجازة"
+            dec_lbl = "تمت الموافقة على" if st_l == "approved" else f"تم {stage_rej_lbl.get(st_l, 'رفض')}"
+            raw_list.append({
+                "key": n_key,
+                "badge": "الإجازات",
+                "title": f"{dec_lbl} طلب {t_n}",
+                "message": f"من {str(lr.get('start_date') or '')[:10]} إلى {str(lr.get('end_date') or '')[:10]} ({lr.get('days') or 0} يوم)",
+                "target_page": "الإجازات والأرصدة",
+                "target_sub_key": "leaves_active_sub_btn",
+                "target_sub_val": "log",
+            })
+
+    # 3) إشعارات الجزاءات والمكافآت للموظف
+    for pr in penalties_rewards:
+        eid = str(pr.get("employee_id") or "").strip()
+        if eid not in my_ids:
+            continue
+        creator = str(pr.get("created_by") or "").strip()
+        st_p = str(pr.get("status") or "").strip().lower()
+        if (creator and creator not in my_ids) or st_p in ("approved", "rejected"):
+            n_key = _build_pr_notif_key(pr)
+            kind_n = "جزاء" if str(pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
+            st_ar = "معتمد" if st_p == "approved" else ("مرفوض" if st_p == "rejected" else "مسجل")
+            raw_list.append({
+                "key": n_key,
+                "badge": "الجزاءات والمكافآت",
+                "title": f"{kind_n} ({st_ar}) بقيمة {pr.get('calculated_amount') or pr.get('value') or 0} ج",
+                "message": str(pr.get("reason") or pr.get("title") or "تم تسجيل بند على حسابك"),
+                "target_page": "الجزاءات والمكافآت",
+                "target_sub_key": "pr_only_active_sub_btn",
+                "target_sub_val": "track_pr",
+            })
+
+    # 4) إشعارات السلف (للموظف، والمدير المباشر، والمدير العام)
+    sub_ids_adv = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
+    for adv in advances:
+        aid_emp = str(adv.get("employee_id") or "").strip()
+        st_a = str(adv.get("status") or "").strip().lower()
+        if st_a not in ("gm_approved", "approved", "rejected"):
+            continue
+        base_k = _build_adv_notif_key(adv)
+        tot_v = float(adv.get("total_amount") or 0)
+        if aid_emp in my_ids:
+            is_app = st_a in ("gm_approved", "approved")
+            raw_list.append({
+                "key": f"{base_k}_self",
+                "badge": "السلف",
+                "title": f"{'تمت الموافقة على' if is_app else 'تم رفض'} طلب السلفة ({tot_v:,.2f} ج)",
+                "message": f"بداية الخصم: {adv.get('start_payroll_month') or '—'} | القسط: {float(adv.get('monthly_installment') or 0):,.2f} ج",
+                "target_page": "السلف",
+                "target_sub_key": "adv_only_active_sub_btn",
+                "target_sub_val": "track_adv",
+            })
+        elif (sub_ids_adv and aid_emp in sub_ids_adv and st_a in ("gm_approved", "approved")) or (user_role == "general_manager"):
+            e_inf = emp_by_any.get(aid_emp, {})
+            e_nm = e_inf.get("name_ar") or "موظف"
+            is_app = st_a in ("gm_approved", "approved")
+            raw_list.append({
+                "key": f"{base_k}_mgr_{uid}",
+                "badge": "السلف",
+                "title": f"{'اعتماد' if is_app else 'رفض'} سلفة {e_nm} ({tot_v:,.2f} ج)",
+                "message": f"بداية الخصم: {adv.get('start_payroll_month') or '—'}",
+                "target_page": "السلف",
+                "target_sub_key": "adv_only_active_sub_btn",
+                "target_sub_val": "track_adv",
+            })
+
+    # 5) إشعارات الشكاوى والمقترحات (تسجيل جديد، رد، أو قرار)
+    raw_list.extend(_build_complaint_notif_keys_and_items(current_user, employees))
+
+    unread_items: List[Dict[str, Any]] = []
+    seen_keys_loop = set()
+    for it in raw_list:
+        k_str = str(it.get("key") or "").strip()
+        if not k_str or k_str in seen_keys_loop or k_str in seen_set:
+            continue
+        seen_keys_loop.add(k_str)
+        unread_items.append(it)
+    return unread_items
+
+
+def mark_unified_notification_read(user_id: str, notif_key: str) -> None:
+    if not user_id or not notif_key:
+        return
+    seen_set = _load_persisted_seen_notifs(str(user_id).strip())
+    seen_set.add(str(notif_key).strip())
+    _save_persisted_seen_notifs(str(user_id).strip(), seen_set)
+
+
+def mark_all_unified_notifications_read(user_id: str, notif_keys: List[str]) -> None:
+    if not user_id or not notif_keys:
+        return
+    seen_set = _load_persisted_seen_notifs(str(user_id).strip())
+    for k in notif_keys:
+        if str(k or "").strip():
+            seen_set.add(str(k).strip())
+    _save_persisted_seen_notifs(str(user_id).strip(), seen_set)
