@@ -61,7 +61,7 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
             "approve_penalties": True,
             "approve_overtime": True,
             "manage_payroll": True,
-            "view_all_reports": True,
+            "view_all_reports": False,
             "manage_settings": True,
         })
     elif role == "manager":
@@ -70,7 +70,7 @@ def get_effective_permissions(user: Dict[str, Any]) -> Dict[str, bool]:
             "approve_rewards": True,
             "approve_penalties": True,
             "approve_overtime": True,
-            "view_all_reports": True,
+            "view_all_reports": False,
         })
     elif role == "senior":
         base.update({
