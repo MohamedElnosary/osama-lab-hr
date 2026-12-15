@@ -326,22 +326,57 @@ st.markdown(
             background-color: rgba(255, 255, 255, 0.28) !important;
             border-color: #ffffff !important;
         }
-        .unified-notif-panel {
-            background: #ffffff !important;
-            border: 1.5px solid #cbd5e1 !important;
-            border-radius: 14px !important;
-            padding: 14px 18px !important;
-            margin: 0 0 16px 0 !important;
-            box-shadow: 0 8px 22px rgba(13, 75, 88, 0.12) !important;
+        .notif-center-shell {
+            max-width: 960px !important;
+            margin: 0 auto 20px auto !important;
             direction: rtl !important;
         }
-        .unified-notif-row {
-            background: #f8fafc !important;
-            border: 1px solid #e2e8f0 !important;
-            border-right: 4px solid #0d4b58 !important;
-            border-radius: 10px !important;
-            padding: 10px 14px !important;
-            margin-bottom: 8px !important;
+        .notif-card-modern {
+            background: #ffffff !important;
+            border: 1.5px solid #e2e8f0 !important;
+            border-right: 5px solid #0f5f73 !important;
+            border-radius: 14px !important;
+            padding: 14px 18px !important;
+            margin-bottom: 10px !important;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+            transition: all 0.16s ease !important;
+            direction: rtl !important;
+        }
+        .notif-card-modern:hover {
+            border-color: #94a3b8 !important;
+            box-shadow: 0 6px 18px rgba(13, 75, 88, 0.11) !important;
+        }
+        .notif-card-header-row {
+            display: flex !important;
+            align-items: center !important;
+            gap: 10px !important;
+            flex-wrap: wrap !important;
+            margin-bottom: 6px !important;
+        }
+        .notif-pill-badge {
+            display: inline-block !important;
+            padding: 3px 11px !important;
+            border-radius: 999px !important;
+            font-size: 12px !important;
+            font-weight: 800 !important;
+            line-height: 1.4 !important;
+        }
+        .notif-badge-approvals { background: #fef3c7 !important; color: #92400e !important; border: 1px solid #fde68a !important; }
+        .notif-badge-leaves { background: #dcfce7 !important; color: #166534 !important; border: 1px solid #bbf7d0 !important; }
+        .notif-badge-pr { background: #fce7f3 !important; color: #9d174d !important; border: 1px solid #fbcfe8 !important; }
+        .notif-badge-adv { background: #e0f2fe !important; color: #075985 !important; border: 1px solid #bae6fd !important; }
+        .notif-badge-cmp { background: #ede9fe !important; color: #5b21b6 !important; border: 1px solid #ddd6fe !important; }
+        .notif-card-title-txt {
+            font-size: 15.5px !important;
+            font-weight: 800 !important;
+            color: #0f172a !important;
+        }
+        .notif-card-msg-txt {
+            font-size: 13.5px !important;
+            font-weight: 600 !important;
+            color: #475569 !important;
+            line-height: 1.55 !important;
+            margin-top: 2px !important;
         }
 
         /* مسار التنقل المختصر والعنوان الترحيبي */
@@ -1111,6 +1146,7 @@ def main() -> None:
     page = st.session_state["active_page"]
 
     page_top_titles = {
+        "الإشعارات": "مركز الإشعارات",
         "الإجازات والأرصدة": "نظام الإجازات والأرصدة",
         "الجزاءات والمكافآت": "الجزاءات والمكافآت",
         "السلف": "السلف",
@@ -1134,8 +1170,6 @@ def main() -> None:
         org_settings=org_settings,
     )
     unread_notif_cnt = len(unified_notifs)
-    if "show_unified_notif_panel" not in st.session_state:
-        st.session_state["show_unified_notif_panel"] = False
 
     # الشريط العلوي الموحد: في اليمين شعار واسم المعمل، وفي اليسار زر الرئيسية + اسم الموظف وصورته + أيقونة الإشعارات + زر خروج
     with st.container(key="unified_top_bar"):
@@ -1160,7 +1194,6 @@ def main() -> None:
             with st.container(key="top_home_wrap"):
                 if st.button("🏠 الرئيسية", key="top_home_btn"):
                     st.session_state["active_page"] = "الرئيسية"
-                    st.session_state["show_unified_notif_panel"] = False
                     st.rerun()
         with col_user:
             st.markdown(
@@ -1179,52 +1212,19 @@ def main() -> None:
             with st.container(key="top_notif_wrap"):
                 bell_lbl = f"🔔 ({unread_notif_cnt})" if unread_notif_cnt > 0 else "🔔 (0)"
                 if st.button(bell_lbl, key="top_notif_bell_btn"):
-                    st.session_state["show_unified_notif_panel"] = not bool(st.session_state.get("show_unified_notif_panel"))
+                    if st.session_state.get("active_page") == "الإشعارات":
+                        st.session_state["active_page"] = st.session_state.get("_prev_page_before_notifs") or "الرئيسية"
+                    else:
+                        st.session_state["_prev_page_before_notifs"] = st.session_state.get("active_page") or "الرئيسية"
+                        st.session_state["active_page"] = "الإشعارات"
                     st.rerun()
         with col_logout:
             with st.container(key="top_logout_wrap"):
                 if st.button("↪ خروج", key="top_logout_btn"):
                     del st.session_state["current_user"]
                     st.session_state.pop("active_page", None)
-                    st.session_state.pop("show_unified_notif_panel", None)
+                    st.session_state.pop("_prev_page_before_notifs", None)
                     st.rerun()
-
-    if st.session_state.get("show_unified_notif_panel"):
-        with st.container(border=True):
-            nh_c1, nh_c2 = st.columns([3.5, 1.5])
-            with nh_c1:
-                st.markdown(f"**🔔 الإشعارات ({unread_notif_cnt})**")
-            with nh_c2:
-                if unread_notif_cnt > 0 and st.button("✅ اعتبار الكل مقروء", key="mark_all_notifs_read_btn", use_container_width=True):
-                    mark_all_unified_notifications_read(
-                        str(current_user.get("id") or ""),
-                        [str(x.get("key") or "") for x in unified_notifs],
-                    )
-                    st.session_state["show_unified_notif_panel"] = False
-                    st.rerun()
-            if not unified_notifs:
-                st.info("لا توجد إشعارات جديدة غير مقروءة.")
-            else:
-                for idx_n, n_item in enumerate(unified_notifs):
-                    nr1, nr2 = st.columns([4.2, 1.3])
-                    with nr1:
-                        st.markdown(
-                            f"""
-                            <div class="unified-notif-row">
-                                <div><strong>[{n_item.get('badge') or 'إشعار'}] {n_item.get('title') or ''}</strong></div>
-                                <div style="color:#475569;font-size:13px;margin-top:2px;">{n_item.get('message') or ''}</div>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                    with nr2:
-                        if st.button("فتح ←", key=f"open_notif_item_{idx_n}_{n_item.get('key')}", use_container_width=True):
-                            mark_unified_notification_read(str(current_user.get("id") or ""), str(n_item.get("key") or ""))
-                            if n_item.get("target_sub_key"):
-                                st.session_state[str(n_item["target_sub_key"])] = n_item.get("target_sub_val")
-                            st.session_state["active_page"] = str(n_item.get("target_page") or "الرئيسية")
-                            st.session_state["show_unified_notif_panel"] = False
-                            st.rerun()
 
     # مسار التنقل المختصر والعنوان الترحيبي
     cur_section_label = "القائمة الرئيسية" if page == "الرئيسية" else page_top_titles.get(page, page)
@@ -1232,6 +1232,68 @@ def main() -> None:
         f'<div class="hr-breadcrumb-line">الرئيسية / {cur_section_label}</div>',
         unsafe_allow_html=True,
     )
+    if page == "الإشعارات":
+        st.markdown('<div class="notif-center-shell">', unsafe_allow_html=True)
+        top_n1, top_n2, top_n3 = st.columns([2.6, 1.4, 1.2])
+        with top_n1:
+            st.markdown(f"### 🔔 الإشعارات غير المقروءة ({unread_notif_cnt})")
+        with top_n2:
+            if unread_notif_cnt > 0 and st.button("✅ اعتبار الكل مقروء", key="mark_all_notifs_read_btn", type="primary", use_container_width=True):
+                mark_all_unified_notifications_read(
+                    str(current_user.get("id") or ""),
+                    [str(x.get("key") or "") for x in unified_notifs],
+                )
+                st.rerun()
+        with top_n3:
+            if st.button("↩ رجوع", key="back_from_notifs_btn", use_container_width=True):
+                st.session_state["active_page"] = st.session_state.get("_prev_page_before_notifs") or "الرئيسية"
+                st.rerun()
+
+        st.divider()
+
+        if not unified_notifs:
+            st.success("🎉 لا توجد إشعارات جديدة غير مقروءة حالياً.")
+        else:
+            badge_css_map = {
+                "الموافقات": "notif-badge-approvals",
+                "الإجازات": "notif-badge-leaves",
+                "الجزاءات والمكافآت": "notif-badge-pr",
+                "السلف": "notif-badge-adv",
+                "الشكاوى والمقترحات": "notif-badge-cmp",
+                "الشكاوى": "notif-badge-cmp",
+            }
+            for n_item in unified_notifs:
+                n_key_str = str(n_item.get("key") or "").strip()
+                b_txt = str(n_item.get("badge") or "إشعار").strip()
+                b_cls = badge_css_map.get(b_txt, "notif-badge-adv")
+                t_txt = str(n_item.get("title") or "").strip()
+                m_txt = str(n_item.get("message") or "").strip()
+
+                c_card, c_act = st.columns([4.5, 1.1])
+                with c_card:
+                    st.markdown(
+                        f"""
+                        <div class="notif-card-modern">
+                            <div class="notif-card-header-row">
+                                <span class="notif-pill-badge {b_cls}">{b_txt}</span>
+                                <span class="notif-card-title-txt">{t_txt}</span>
+                            </div>
+                            <div class="notif-card-msg-txt">{m_txt}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with c_act:
+                    st.write("")
+                    if st.button("فتح الإشعار ←", key=f"open_notif_key_{n_key_str}", type="primary", use_container_width=True):
+                        mark_unified_notification_read(str(current_user.get("id") or ""), n_key_str)
+                        if n_item.get("target_sub_key"):
+                            st.session_state[str(n_item["target_sub_key"])] = n_item.get("target_sub_val")
+                        st.session_state["active_page"] = str(n_item.get("target_page") or "الرئيسية")
+                        st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+        return
+
     if page == "الرئيسية":
         first_two_words = " ".join(emp_display_name.split()[:2]) if emp_display_name else "الموظف"
         st.markdown(
