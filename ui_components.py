@@ -8677,30 +8677,53 @@ def collect_unified_notifications(
     # 5) إشعارات الشكاوى والمقترحات (تسجيل جديد، رد، أو قرار)
     raw_list.extend(_build_complaint_notif_keys_and_items(current_user, employees))
 
+    session_just_read = set(st.session_state.get(f"_session_read_notifs_{uid}") or [])
+    effective_seen = seen_set | session_just_read
+
     unread_items: List[Dict[str, Any]] = []
     seen_keys_loop = set()
+    seen_sigs_loop = set()
     for it in raw_list:
         k_str = str(it.get("key") or "").strip()
-        if not k_str or k_str in seen_keys_loop or k_str in seen_set:
+        sig = (
+            str(it.get("badge") or "").strip(),
+            str(it.get("title") or "").strip(),
+            str(it.get("message") or "").strip(),
+            str(it.get("target_page") or "").strip(),
+            str(it.get("target_sub_key") or "").strip(),
+            str(it.get("target_sub_val") or "").strip(),
+        )
+        if not k_str or k_str in seen_keys_loop or k_str in effective_seen or sig in seen_sigs_loop:
             continue
         seen_keys_loop.add(k_str)
+        seen_sigs_loop.add(sig)
         unread_items.append(it)
     return unread_items
 
 
 def mark_unified_notification_read(user_id: str, notif_key: str) -> None:
-    if not user_id or not notif_key:
+    uid_c = str(user_id or "").strip()
+    k_c = str(notif_key or "").strip()
+    if not uid_c or not k_c:
         return
-    seen_set = _load_persisted_seen_notifs(str(user_id).strip())
-    seen_set.add(str(notif_key).strip())
-    _save_persisted_seen_notifs(str(user_id).strip(), seen_set)
+    sess_k = f"_session_read_notifs_{uid_c}"
+    s_set = set(st.session_state.get(sess_k) or [])
+    s_set.add(k_c)
+    st.session_state[sess_k] = list(s_set)
+    seen_set = _load_persisted_seen_notifs(uid_c)
+    seen_set.add(k_c)
+    _save_persisted_seen_notifs(uid_c, seen_set)
 
 
 def mark_all_unified_notifications_read(user_id: str, notif_keys: List[str]) -> None:
-    if not user_id or not notif_keys:
+    uid_c = str(user_id or "").strip()
+    if not uid_c or not notif_keys:
         return
-    seen_set = _load_persisted_seen_notifs(str(user_id).strip())
-    for k in notif_keys:
-        if str(k or "").strip():
-            seen_set.add(str(k).strip())
-    _save_persisted_seen_notifs(str(user_id).strip(), seen_set)
+    clean_ks = [str(k).strip() for k in notif_keys if str(k or "").strip()]
+    sess_k = f"_session_read_notifs_{uid_c}"
+    s_set = set(st.session_state.get(sess_k) or [])
+    s_set.update(clean_ks)
+    st.session_state[sess_k] = list(s_set)
+    seen_set = _load_persisted_seen_notifs(uid_c)
+    seen_set.update(clean_ks)
+    _save_persisted_seen_notifs(uid_c, seen_set)
