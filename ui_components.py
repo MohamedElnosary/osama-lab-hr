@@ -624,13 +624,16 @@ def get_pending_items_bundle(
         raw_mgr_l = str(lr.get("direct_manager_id") or req_emp_obj.get("direct_manager_id") or "").strip()
         eff_mgr_id = "" if (raw_mgr_l and raw_mgr_l in gm_ids) else raw_mgr_l
 
-        if user_role == "general_manager":
+        backup_emp_obj = emp_by_any_id.get(backup_id, {}) if backup_id else {}
+        backup_all_ids = _emp_identifiers(backup_emp_obj) | ({backup_id} if backup_id else set())
+        is_my_backup_task = (st_val == "pending_backup") and bool(backup_all_ids & user_ids)
+
+        if is_my_backup_task:
+            pending_leaves.append(lr)
+        elif user_role == "general_manager":
             if st_val in ("pending_gm", "pending"):
                 pending_leaves.append(lr)
             elif st_val == "pending_manager" and not eff_mgr_id:
-                pending_leaves.append(lr)
-        elif st_val == "pending_backup":
-            if backup_id and backup_id in user_ids:
                 pending_leaves.append(lr)
         elif st_val == "pending_senior":
             if eff_senior_id and eff_senior_id in user_ids:
@@ -1605,8 +1608,8 @@ def render_approvals_inbox(
 
     candidate_names = set()
     for lr in bundle["leaves"]:
-        e_ids_lr = {str(lr.get("employee_id") or "").strip(), str(lr.get("employee_user_id") or "").strip()} - {""}
-        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (e_ids_lr & allowed_filter_emp_ids):
+        e_ids_lr = {str(lr.get("employee_id") or "").strip(), str(lr.get("employee_user_id") or "").strip(), str(lr.get("backup_employee_id") or "").strip()} - {""}
+        if user_role in ("general_manager", "chairman", "vice_chairman", "hr") or (e_ids_lr & allowed_filter_emp_ids) or (str(lr.get("backup_employee_id") or "").strip() in _emp_identifiers(current_user)):
             nm = str(lr.get("employee_name") or emp_by_id.get(str(lr.get("employee_id") or ""), {}).get("name_ar") or "").strip()
             if nm:
                 candidate_names.add(nm)
@@ -1643,10 +1646,11 @@ def render_approvals_inbox(
         st.markdown('<div class="app-inbox-lbl-center">فلتر بنوع الموافقة</div>', unsafe_allow_html=True)
         sel_type_inbox = st.selectbox("فلتر بنوع الموافقة", type_filter_options, key="inbox_type_filter", label_visibility="collapsed")
 
-    def _matches_emp_filter(emp_name_str: str, emp_id_str: str, emp_user_str: str = "") -> bool:
+    def _matches_emp_filter(emp_name_str: str, emp_id_str: str, emp_user_str: str = "", backup_id_str: str = "") -> bool:
         ids_set = {x for x in [str(emp_id_str or "").strip(), str(emp_user_str or "").strip()] if x}
         if user_role not in ("general_manager", "chairman", "vice_chairman", "hr"):
-            if ids_set and not (ids_set & allowed_filter_emp_ids):
+            is_backup_for_me = bool(backup_id_str and str(backup_id_str).strip() in _emp_identifiers(current_user))
+            if not is_backup_for_me and ids_set and not (ids_set & allowed_filter_emp_ids):
                 return False
         if sel_emp_inbox == "الكل":
             return True
@@ -1666,6 +1670,7 @@ def render_approvals_inbox(
             lr.get("employee_name") or emp_by_id.get(str(lr.get("employee_id") or ""), {}).get("name_ar", ""),
             str(lr.get("employee_id") or ""),
             str(lr.get("employee_user_id") or ""),
+            str(lr.get("backup_employee_id") or ""),
         )
     ]
     if sel_type_inbox in ("الكل", "الإجازات") and filtered_leaves:
@@ -1679,6 +1684,10 @@ def render_approvals_inbox(
         }
         for lr in filtered_leaves:
             st_val = (lr.get("status") or "").strip().lower()
+            _b_id_loop = str(lr.get("backup_employee_id") or "").strip()
+            _b_emp_loop = emp_by_id.get(_b_id_loop) or next((e for e in employees if _b_id_loop and _b_id_loop in _emp_identifiers(e)), {})
+            _b_ids_loop = _emp_identifiers(_b_emp_loop) | ({_b_id_loop} if _b_id_loop else set())
+            _is_acting_as_backup = (st_val == "pending_backup") and bool(_b_ids_loop & _emp_identifiers(current_user))
             req_emp_obj = emp_by_id.get(str(lr.get("employee_id") or "").strip(), {})
             req_role_box = str(req_emp_obj.get("role") or "employee").strip().lower()
             eff_senior_id_box = str(lr.get("senior_id") or req_emp_obj.get("senior_id") or "").strip() if req_role_box == "employee" else ""
@@ -1717,7 +1726,7 @@ def render_approvals_inbox(
             with col_n:
                 note_inp = st.text_input("ملاحظة الاعتماد/الرفض", key=f"unif_note_lr_{lr['id']}", placeholder="ملاحظة (اختياري)", label_visibility="collapsed")
             with col_a:
-                app_btn_lbl = "✅ موافقة كبديل" if st_val == "pending_backup" else "✅ موافقة"
+                app_btn_lbl = "✅ موافقة كبديل" if (st_val == "pending_backup" or _is_acting_as_backup) else "✅ موافقة"
                 if st.button(app_btn_lbl, key=f"unif_app_lr_{lr['id']}", type="primary", use_container_width=True):
                     approvals = list(lr.get("approvals") or [])
                     if st_val == "pending_backup":
