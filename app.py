@@ -621,32 +621,67 @@ def main() -> None:
         try:
             import json as _u_hyd_json
             _u_hyd_path = "/tmp/osama_lab_usernames_map.json"
-            _u_hyd_map = {}
+            _u_hyd_map: Dict[str, str] = {}
+            # 1) Load permanent usernames from Supabase audit_log first (oldest -> newest so latest wins)
+            _al_u_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=2500)
+            for _al_u in reversed(_al_u_rows):
+                if isinstance(_al_u, dict) and str(_al_u.get("action") or "") == "save_emp_username":
+                    _det_u = str(_al_u.get("details") or "")
+                    _by_uid_u = str(_al_u.get("by_user_id") or "").strip()
+                    if "::" in _det_u:
+                        _k_u, _v_u = _det_u.split("::", 1)
+                        _clean_v = "".join(str(_v_u or "").strip().lower().split())
+                        if _k_u.strip() and _clean_v:
+                            _u_hyd_map[_k_u.strip()] = _clean_v
+                            if _by_uid_u:
+                                _u_hyd_map[_by_uid_u] = _clean_v
+            # 2) Merge local cache if present
             if os.path.exists(_u_hyd_path):
                 with open(_u_hyd_path, "r", encoding="utf-8") as _fh_u:
-                    _u_hyd_map = _u_hyd_json.load(_fh_u) or {}
-            if not _u_hyd_map:
-                _al_u_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=300)
-                for _al_u in _al_u_rows:
-                    if isinstance(_al_u, dict) and str(_al_u.get("action") or "") == "save_emp_username":
-                        _det_u = str(_al_u.get("details") or "")
-                        if "::" in _det_u:
-                            _k_u, _v_u = _det_u.split("::", 1)
-                            if _k_u.strip() and _v_u.strip():
-                                _u_hyd_map.setdefault(_k_u.strip(), _v_u.strip())
+                    _local_u = _u_hyd_json.load(_fh_u) or {}
+                    if isinstance(_local_u, dict):
+                        for _lk, _lv in _local_u.items():
+                            if str(_lk).strip() and str(_lv).strip():
+                                _u_hyd_map[str(_lk).strip()] = "".join(str(_lv).strip().lower().split())
+
+            _hyd_emps = []
+            for _e_row in employees:
+                _cur_un = str(_e_row.get("username") or "").strip()
+                if not _cur_un:
+                    _raw_p_u = _e_row.get("permissions")
+                    if isinstance(_raw_p_u, str) and _raw_p_u.strip():
+                        try:
+                            _raw_p_u = _u_hyd_json.loads(_raw_p_u)
+                        except Exception:
+                            _raw_p_u = {}
+                    if isinstance(_raw_p_u, dict) and str(_raw_p_u.get("_emp_username") or "").strip():
+                        _cur_un = str(_raw_p_u.get("_emp_username") or "").strip()
+                if not _cur_un and _u_hyd_map:
+                    _eno_s = str(_e_row.get("employee_no") or "").strip()
+                    if _eno_s.endswith(".0"):
+                        _eno_s = _eno_s[:-2]
+                    _cur_un = str(
+                        _u_hyd_map.get(str(_e_row.get("id") or "").strip())
+                        or _u_hyd_map.get(f"eno_{_eno_s}")
+                        or ""
+                    ).strip()
+                if _cur_un:
+                    _e_row = {**_e_row, "username": _cur_un}
+                    if _e_row.get("id"):
+                        _u_hyd_map[str(_e_row["id"]).strip()] = _cur_un
+                    _eno_s2 = str(_e_row.get("employee_no") or "").strip()
+                    if _eno_s2.endswith(".0"):
+                        _eno_s2 = _eno_s2[:-2]
+                    if _eno_s2:
+                        _u_hyd_map[f"eno_{_eno_s2}"] = _cur_un
+                _hyd_emps.append(_e_row)
+            employees = _hyd_emps
             if _u_hyd_map:
-                _hyd_emps = []
-                for _e_row in employees:
-                    if not str(_e_row.get("username") or "").strip():
-                        _m_u = str(
-                            _u_hyd_map.get(str(_e_row.get("id") or ""))
-                            or _u_hyd_map.get(f"eno_{str(_e_row.get('employee_no') or '').strip()}")
-                            or ""
-                        ).strip()
-                        if _m_u:
-                            _e_row = {**_e_row, "username": _m_u}
-                    _hyd_emps.append(_e_row)
-                employees = _hyd_emps
+                try:
+                    with open(_u_hyd_path, "w", encoding="utf-8") as _fw_u:
+                        _u_hyd_json.dump(_u_hyd_map, _fw_u, ensure_ascii=False)
+                except Exception:
+                    pass
         except Exception:
             pass
         departments = fetch_table("departments", order_by="code", limit=200)
