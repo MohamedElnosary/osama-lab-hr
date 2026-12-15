@@ -8,6 +8,7 @@ from db import fetch_table, insert_record, update_record, write_audit_log
 from regulations_module import render_regulations_module
 from ui_components import (
     get_employee_adv_notifications_count,
+    get_employee_leave_notifications_count,
     get_employee_pr_notifications_count,
     get_pending_approvals_count,
     render_admin_and_staff,
@@ -1148,6 +1149,7 @@ def main() -> None:
         complaints_notif_cnt = get_complaints_notifications_count(current_user, employees)
         pr_notif_cnt = get_employee_pr_notifications_count(current_user, penalties_rewards)
         adv_notif_cnt = get_employee_adv_notifications_count(current_user, advances, employees=employees)
+        leave_notif_cnt = get_employee_leave_notifications_count(current_user, leave_requests)
 
         # تقسيم الأقسام إلى مجموعات وظيفية بكروت مدمجة متناسقة الحجم والمحاذاة
         grouped_menu_sections: List[Tuple[str, List[Tuple[str, str, str, str, bool, int]]]] = [
@@ -1156,7 +1158,7 @@ def main() -> None:
                 [
                     ("screen_dashboard", "الداش بورد", "📊 الداش بورد", "home_mod_btn_الداش بورد", True, 0),
                     ("screen_approvals", "الموافقات", "🔔 الموافقات", "home_mod_btn_الموافقات", True, int(pending_cnt or 0)),
-                    ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, 0),
+                    ("screen_leaves", "الإجازات والأرصدة", "🗓️ الإجازات والأرصدة", "home_mod_btn_الإجازات والأرصدة", True, int(leave_notif_cnt or 0)),
                     ("screen_att_pay", "البصمة والـ Payroll", "⏱️ البصمة والمرتبات", "home_mod_btn_البصمة والـ Payroll", True, 0),
                 ],
             ),
