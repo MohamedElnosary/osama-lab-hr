@@ -707,6 +707,7 @@ def get_pending_items_bundle(
 
 
 import json as _notif_json
+from db import fetch_table as _fetch_table_notif
 
 _NOTIF_SEEN_PATH = "/tmp/osama_lab_seen_pr_adv_notifs.json"
 
@@ -745,8 +746,54 @@ def _perm_bool(p_dict: Dict[str, Any], key: str, default_val: bool) -> bool:
 
 
 
+def _normalize_adv_notif_status(raw_st: Any) -> str:
+    st_low = str(raw_st or "").strip().lower()
+    if st_low in ("gm_approved", "approved"):
+        return "approved"
+    if st_low == "rejected":
+        return "rejected"
+    return st_low
+
+
+def _hydrate_db_seen_notifs_for_user(uid: str) -> set:
+    if not uid:
+        return set()
+    db_cache_key = f"_db_seen_notifs_loaded_{uid}"
+    if db_cache_key in st.session_state and isinstance(st.session_state[db_cache_key], set):
+        return set(st.session_state[db_cache_key])
+    loaded_from_db: set = set()
+    try:
+        rows = _fetch_table_notif("audit_log", order_by="created_at", desc=True, limit=1500)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("action") or "").strip() != "mark_notif_seen":
+                continue
+            row_uid = str(row.get("by_user_id") or "").strip()
+            det = str(row.get("details") or "").strip()
+            if ":::" in det:
+                u_part, keys_json = det.split(":::", 1)
+                if u_part.strip() != uid and row_uid != uid:
+                    continue
+                try:
+                    arr = _notif_json.loads(keys_json)
+                    if isinstance(arr, list):
+                        loaded_from_db.update(str(x).strip() for x in arr if str(x).strip())
+                except Exception:
+                    pass
+            elif row_uid == uid and det:
+                loaded_from_db.add(det)
+    except Exception:
+        pass
+    st.session_state[db_cache_key] = set(loaded_from_db)
+    return loaded_from_db
+
+
 def _load_persisted_seen_notifs(uid: str) -> set:
+    if not uid:
+        return set()
     out = set(st.session_state.get(f"seen_pr_adv_notif_ids_{uid}") or [])
+    out.update(_hydrate_db_seen_notifs_for_user(uid))
     try:
         if os.path.exists(_NOTIF_SEEN_PATH):
             with open(_NOTIF_SEEN_PATH, "r", encoding="utf-8") as f:
@@ -755,11 +802,20 @@ def _load_persisted_seen_notifs(uid: str) -> set:
                 out.update(str(x) for x in raw_m[uid])
     except Exception:
         pass
+    st.session_state[f"seen_pr_adv_notif_ids_{uid}"] = list(out)
     return out
 
 
 def _save_persisted_seen_notifs(uid: str, seen_set: set) -> None:
-    st.session_state[f"seen_pr_adv_notif_ids_{uid}"] = list(seen_set)
+    if not uid:
+        return
+    clean_seen = {str(x).strip() for x in seen_set if str(x).strip()}
+    prev_db = _hydrate_db_seen_notifs_for_user(uid)
+    newly_seen = sorted(clean_seen - prev_db)
+
+    st.session_state[f"seen_pr_adv_notif_ids_{uid}"] = list(clean_seen)
+    st.session_state[f"_db_seen_notifs_loaded_{uid}"] = set(clean_seen)
+
     try:
         raw_m: Dict[str, Any] = {}
         if os.path.exists(_NOTIF_SEEN_PATH):
@@ -767,28 +823,41 @@ def _save_persisted_seen_notifs(uid: str, seen_set: set) -> None:
                 loaded = _notif_json.load(f)
             if isinstance(loaded, dict):
                 raw_m = loaded
-        raw_m[uid] = list(seen_set)
+        raw_m[uid] = list(clean_seen)
         with open(_NOTIF_SEEN_PATH, "w", encoding="utf-8") as f:
             _notif_json.dump(raw_m, f, ensure_ascii=False)
     except Exception:
         pass
 
+    if newly_seen:
+        try:
+            # Save in chunks so details text stays compact and always persists in Supabase audit_log
+            for i in range(0, len(newly_seen), 40):
+                chunk = newly_seen[i : i + 40]
+                write_audit_log(
+                    "notifications",
+                    "mark_notif_seen",
+                    "اطلاع",
+                    f"{uid}:::{_notif_json.dumps(chunk, ensure_ascii=False)}",
+                    by_name="",
+                    by_user_id=uid,
+                )
+        except Exception:
+            pass
+
 
 def _build_pr_notif_key(pr: Dict[str, Any]) -> str:
+    st_norm = str(pr.get("status") or "").strip().lower()
     return (
-        f"pr_{str(pr.get('id') or '')}_"
-        f"{str(pr.get('entry_type') or '')}_"
-        f"{str(pr.get('calculated_amount') or pr.get('value') or '')}_"
-        f"{str(pr.get('status') or '').strip().lower()}"
+        f"pr_{str(pr.get('id') or '').strip()}_"
+        f"{str(pr.get('entry_type') or '').strip().lower()}_"
+        f"{st_norm}"
     )
 
 
 def _build_adv_notif_key(adv: Dict[str, Any]) -> str:
-    return (
-        f"adv_{str(adv.get('id') or '')}_"
-        f"{str(adv.get('total_amount') or '')}_"
-        f"{str(adv.get('status') or '').strip().lower()}"
-    )
+    st_norm = _normalize_adv_notif_status(adv.get("status"))
+    return f"adv_{str(adv.get('id') or '').strip()}_{st_norm}"
 
 
 def _collect_employee_pr_only_notif_items(
@@ -799,6 +868,7 @@ def _collect_employee_pr_only_notif_items(
     if not my_ids:
         return []
     keys_out: List[str] = []
+    seen_local = set()
     for pr in penalties_rewards:
         eid = str(pr.get("employee_id") or "").strip()
         if eid not in my_ids:
@@ -806,7 +876,10 @@ def _collect_employee_pr_only_notif_items(
         creator = str(pr.get("created_by") or "").strip()
         st_p = str(pr.get("status") or "").strip().lower()
         if (creator and creator not in my_ids) or st_p == "approved":
-            keys_out.append(_build_pr_notif_key(pr))
+            k = _build_pr_notif_key(pr)
+            if k not in seen_local:
+                seen_local.add(k)
+                keys_out.append(k)
     return keys_out
 
 
@@ -840,17 +913,24 @@ def _collect_employee_adv_only_notif_items(
     is_gm = user_role == "general_manager"
     sub_ids = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
     keys_out: List[str] = []
+    seen_local = set()
     for adv in advances:
         aid_emp = str(adv.get("employee_id") or "").strip()
         st_a = str(adv.get("status") or "").strip().lower()
         if st_a not in ("gm_approved", "approved", "rejected"):
             continue
+        base_k = _build_adv_notif_key(adv)
+        if base_k in seen_local:
+            continue
         if aid_emp in my_ids:
-            keys_out.append(f"emp_{_build_adv_notif_key(adv)}")
+            seen_local.add(base_k)
+            keys_out.append(base_k)
         elif sub_ids and aid_emp in sub_ids and st_a in ("gm_approved", "approved"):
-            keys_out.append(f"mgr_{_build_adv_notif_key(adv)}")
+            seen_local.add(base_k)
+            keys_out.append(base_k)
         elif is_gm:
-            keys_out.append(f"gm_{_build_adv_notif_key(adv)}")
+            seen_local.add(base_k)
+            keys_out.append(base_k)
     return keys_out
 
 
