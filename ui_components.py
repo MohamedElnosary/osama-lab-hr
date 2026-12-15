@@ -723,6 +723,7 @@ def build_default_permissions_for_role(role_str: str) -> Dict[str, Any]:
         "sub_leaves_create": True,
         "sub_leaves_log": True,
         "sub_leaves_bal": True,
+        "sub_leaves_notif": True,
         "sub_leaves_all_bal": is_gm or r_l in ("chairman", "vice_chairman", "hr"),
         "screen_pr": True,
         "sub_pr_add": is_gm or r_l in ("manager", "senior"),
@@ -933,7 +934,7 @@ def _collect_employee_pr_only_notif_items(
             continue
         creator = str(pr.get("created_by") or "").strip()
         st_p = str(pr.get("status") or "").strip().lower()
-        if (creator and creator not in my_ids) or st_p == "approved":
+        if (creator and creator not in my_ids) or st_p in ("approved", "rejected"):
             k = _build_pr_notif_key(pr)
             if k not in seen_local:
                 seen_local.add(k)
@@ -1065,6 +1066,53 @@ def get_employee_pr_adv_notifications_count(
         get_employee_pr_notifications_count(current_user, penalties_rewards)
         + get_employee_adv_notifications_count(current_user, advances)
     )
+
+def _build_leave_notif_key(lr: Dict[str, Any]) -> str:
+    st_norm = str(lr.get("status") or "").strip().lower()
+    return f"leave_{str(lr.get('id') or '').strip()}_{st_norm}"
+
+
+def _collect_employee_leave_notif_items(
+    current_user: Dict[str, Any],
+    leave_requests: List[Dict[str, Any]],
+) -> List[str]:
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return []
+    keys_out: List[str] = []
+    seen_local = set()
+    for lr in leave_requests:
+        req_emp = str(lr.get("employee_id") or "").strip()
+        req_user = str(lr.get("employee_user_id") or "").strip()
+        if req_emp not in my_ids and (not req_user or req_user not in my_ids):
+            continue
+        st_l = str(lr.get("status") or "").strip().lower()
+        if st_l == "approved" or st_l.startswith("rejected"):
+            k = _build_leave_notif_key(lr)
+            if k not in seen_local:
+                seen_local.add(k)
+                keys_out.append(k)
+    return keys_out
+
+
+def get_employee_leave_notifications_count(
+    current_user: Dict[str, Any],
+    leave_requests: List[Dict[str, Any]],
+) -> int:
+    """حساب عدد إشعارات الإجازات الجديدة للموظف (أي رفض من البديل أو السينيور أو المدير المباشر أو المدير العام، أو الاعتماد)."""
+    my_ids = _emp_identifiers(current_user)
+    if not my_ids:
+        return 0
+    uid = str(current_user.get("id") or "")
+    lv_keys = _collect_employee_leave_notif_items(current_user, leave_requests)
+    acked_len = st.session_state.get(f"leave_only_notif_acked_len_{uid}")
+    if isinstance(acked_len, int) and len(lv_keys) <= acked_len:
+        return 0
+    seen_ids = _load_persisted_seen_notifs(uid)
+    return sum(1 for k in lv_keys if k not in seen_ids)
+
+
+
 
 
 def get_pending_approvals_count(
@@ -2057,6 +2105,7 @@ def render_leaves_module(
         show_lv_create = True
         show_lv_log = True
         show_lv_bal = True
+        show_lv_notif = _perm_bool(raw_p_lv, "sub_leaves_notif", True)
     else:
         can_manage_all_balances = _perm_bool(
             raw_p_lv,
@@ -2066,6 +2115,7 @@ def render_leaves_module(
         show_lv_create = _perm_bool(raw_p_lv, "sub_leaves_create", True)
         show_lv_log = _perm_bool(raw_p_lv, "sub_leaves_log", True)
         show_lv_bal = _perm_bool(raw_p_lv, "sub_leaves_bal", True)
+        show_lv_notif = _perm_bool(raw_p_lv, "sub_leaves_notif", True)
 
     tab_defs: List[Tuple[str, str]] = []
     if show_lv_create:
@@ -2074,6 +2124,8 @@ def render_leaves_module(
         tab_defs.append(("log", "📋 سجل الإجازات"))
     if show_lv_bal:
         tab_defs.append(("bal", "⚖️ الرصيد"))
+    if show_lv_notif:
+        tab_defs.append(("notif_leaves", "🔔 إشعارات الإجازات"))
     if can_manage_all_balances:
         tab_defs.append(("all_bal", "⚖️ أرصدة الإجازات"))
     if not tab_defs:
@@ -2368,7 +2420,23 @@ def render_leaves_module(
                 branch_label = dept_names.get(str(lr.get("department_id") or ""), "بدون فرع")
                 emp_label = lr.get("employee_name") or "غير محدد"
                 type_label = lr.get("type_name") or lr.get("type_code") or "غير محدد"
-                status_label = lr.get("status") or "—"
+                _lv_st_ar_map = {
+                    "pending": "قيد المراجعة",
+                    "pending_backup": "بانتظار موافقة البديل",
+                    "pending_senior": "بانتظار موافقة السينيور",
+                    "pending_manager": "بانتظار موافقة المدير المباشر",
+                    "pending_gm": "بانتظار اعتماد المدير العام",
+                    "approved": "✅ معتمدة",
+                    "rejected_backup": "❌ مرفوضة من البديل",
+                    "rejected_senior": "❌ مرفوضة من السينيور",
+                    "rejected_manager": "❌ مرفوضة من المدير المباشر",
+                    "rejected_gm": "❌ مرفوضة من المدير العام",
+                    "rejected": "❌ مرفوضة",
+                    "cancelled_by_employee": "ملغاة من الموظف",
+                    "cancelled": "ملغاة",
+                }
+                _raw_lv_st = str(lr.get("status") or "").strip().lower()
+                status_label = _lv_st_ar_map.get(_raw_lv_st, lr.get("status") or "—")
                 s_p = parse_date_safe(lr.get("start_date"))
                 e_p = parse_date_safe(lr.get("end_date"))
                 enriched_rows.append({
@@ -2466,6 +2534,84 @@ def render_leaves_module(
             "المتبقي من العارضة": int(round(casual_rem)),
         }]
         _render_centered_html_table(bal_summary_row, bal_summary_cols)
+
+    elif active_sub == "notif_leaves":
+        if my_ids:
+            _seen_lv = _load_persisted_seen_notifs(user_id)
+            _lv_keys_now = _collect_employee_leave_notif_items(current_user, leave_requests)
+            _seen_lv.update(_lv_keys_now)
+            _save_persisted_seen_notifs(user_id, _seen_lv)
+            st.session_state[f"leave_only_notif_acked_len_{user_id}"] = len(_lv_keys_now)
+
+        my_decided_leaves = [
+            lr for lr in leave_requests
+            if (
+                str(lr.get("employee_id") or "").strip() in my_ids
+                or str(lr.get("employee_user_id") or "").strip() in my_ids
+            )
+            and (
+                str(lr.get("status") or "").strip().lower() == "approved"
+                or str(lr.get("status") or "").strip().lower().startswith("rejected")
+            )
+        ]
+
+        st.markdown('<div class="lv-center-heading">🔔 إشعارات قرارات طلبات الإجازة الخاصة بك</div>', unsafe_allow_html=True)
+        if not my_decided_leaves:
+            st.info("لا توجد إشعارات موافقة أو رفض على طلبات الإجازة الخاصة بك حالياً.")
+        else:
+            stage_reject_ar = {
+                "rejected_backup": "الموظف البديل",
+                "rejected_senior": "السينيور",
+                "rejected_manager": "المدير المباشر",
+                "rejected_gm": "المدير العام",
+                "rejected": "الإدارة",
+            }
+            for lr_item in my_decided_leaves:
+                st_low = str(lr_item.get("status") or "").strip().lower()
+                t_name_disp = str(lr_item.get("type_name") or lr_item.get("type_code") or "إجازة").strip()
+                s_p = parse_date_safe(lr_item.get("start_date"))
+                e_p = parse_date_safe(lr_item.get("end_date"))
+                period_str = (
+                    f"من {s_p.strftime('%d/%m/%Y') if s_p else str(lr_item.get('start_date') or '')[:10]} "
+                    f"إلى {e_p.strftime('%d/%m/%Y') if e_p else str(lr_item.get('end_date') or '')[:10]}"
+                )
+                days_v = lr_item.get("days") or 0
+                approvals_list = lr_item.get("approvals") if isinstance(lr_item.get("approvals"), list) else []
+                last_dec = approvals_list[-1] if approvals_list else {}
+                actor_name = str(last_dec.get("name") or "").strip()
+                dec_notes = str(last_dec.get("notes") or "").strip()
+
+                if st_low == "approved":
+                    by_txt = f" ({actor_name})" if actor_name else ""
+                    note_html = f"<br/><strong>ملاحظة:</strong> {dec_notes}" if dec_notes else ""
+                    st.markdown(
+                        f"""
+                        <div style="background:#f0fdf4;border:1.5px solid #86efac;border-right:6px solid #16a34a;border-radius:12px;padding:14px 18px;margin-bottom:12px;direction:rtl;text-align:right;">
+                            <div style="font-size:15.5px;font-weight:800;color:#14532d;margin-bottom:4px;">✅ تمت الموافقة النهائية على طلب الإجازة ({t_name_disp})</div>
+                            <div style="font-size:14.5px;font-weight:700;color:#1e293b;line-height:1.6;">
+                                تم اعتماد إجازتك <strong>{period_str}</strong> لمدة <strong>{days_v} يوم</strong> بواسطة <strong>المدير العام{by_txt}</strong>.
+                                {note_html}
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    rejector_role_ar = stage_reject_ar.get(st_low, "المسؤول")
+                    by_txt = f" ({actor_name})" if actor_name else ""
+                    note_html = f"<br/><strong>سبب / ملاحظة الرفض:</strong> {dec_notes}" if dec_notes else ""
+                    st.markdown(
+                        f"""
+                        <div style="background:#fef2f2;border:1.5px solid #fca5a5;border-right:6px solid #dc2626;border-radius:12px;padding:14px 18px;margin-bottom:12px;direction:rtl;text-align:right;">
+                            <div style="font-size:15.5px;font-weight:800;color:#991b1b;margin-bottom:4px;">❌ تم رفض طلب الإجازة ({t_name_disp})</div>
+                            <div style="font-size:14.5px;font-weight:700;color:#7f1d1d;line-height:1.6;">
+                                تم رفض طلب إجازتك <strong>{period_str}</strong> لمدة <strong>{days_v} يوم</strong> من قِبل <strong>{rejector_role_ar}{by_txt}</strong>.
+                                {note_html}
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
     elif active_sub == "all_bal" and can_manage_all_balances:
         admin_yr = str(org_settings.get("admin_year") or date.today().year)
@@ -7332,6 +7478,7 @@ def render_admin_and_staff(
                         ("sub_leaves_create", "➕ تقديم طلب إجازة", True),
                         ("sub_leaves_log", "📋 سجل الإجازات", True),
                         ("sub_leaves_bal", "⚖️ الرصيد", True),
+                        ("sub_leaves_notif", "🔔 إشعارات الإجازات", True),
                         ("sub_leaves_all_bal", "⚖️ أرصدة الإجازات", bool(raw_p_dict.get("sub_leaves_all_bal", False))),
                     ],
                 },
