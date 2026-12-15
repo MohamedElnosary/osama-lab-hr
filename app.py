@@ -1173,7 +1173,7 @@ def main() -> None:
                 "البيانات والإدارة",
                 [
                     ("screen_profile", "البيانات الأساسية للموظف", "🪪 البيانات الأساسية للموظف", "home_mod_btn_البيانات الأساسية للموظف", True, 0),
-                    ("screen_reports", "التقارير", "📑 التقارير", "home_mod_btn_التقارير", True, 0),
+                    ("screen_reports", "التقارير", "📑 التقارير", "home_mod_btn_التقارير", str(current_user.get("role") or "").lower() in ("general_manager", "chairman", "vice_chairman"), 0),
                     ("screen_complaints", "الشكاوى", "📩 الشكاوى والاقتراحات", "home_mod_btn_الشكاوى", True, int(complaints_notif_cnt or 0)),
                     (
                         "screen_admin",
@@ -1224,7 +1224,7 @@ def main() -> None:
         "السلف": ("screen_adv", True),
         "البصمة والـ Payroll": ("screen_att_pay", True),
         "الموافقات": ("screen_approvals", True),
-        "التقارير": ("screen_reports", True),
+        "التقارير": ("screen_reports", str(current_user.get("role") or "").lower() in ("general_manager", "chairman", "vice_chairman")),
         "اللوائح": ("screen_regulations", True),
         "الشكاوى": ("screen_complaints", True),
         "الـ KPIs": ("screen_kpis", True),
