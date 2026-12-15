@@ -493,7 +493,7 @@ def _get_subordinate_employees(
     my_ids = _emp_identifiers(current_user)
     my_dept = str(current_user.get("department_id") or "")
 
-    if user_role == "general_manager":
+    if user_role in ("general_manager", "vice_chairman"):
         return [
             e for e in employees
             if (e.get("status") or "active") == "active"
@@ -2987,7 +2987,7 @@ def render_penalties_rewards_module(
     emp_by_id = {str(e["id"]): e for e in employees if e.get("id")}
 
     raw_p_pr = _parse_raw_permissions(current_user)
-    if user_role == "general_manager":
+    if user_role in ("general_manager", "vice_chairman"):
         can_create_pr = True
         show_pr_track = True
     else:
@@ -4064,12 +4064,12 @@ def render_attendance_and_payroll(
     ot_requires_approval = bool(eff_org_att.get("overtime_requires_approval", True))
 
     raw_p_att = _parse_raw_permissions(current_user)
-    if user_role == "general_manager":
+    if user_role in ("general_manager", "vice_chairman"):
         show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
         can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", True)
-        can_view_ot_log = _perm_bool(raw_p_att, "sub_att_ot", True)
+        can_view_ot_log = (user_role == "general_manager") and _perm_bool(raw_p_att, "sub_att_ot", False)
         show_pay_my = _perm_bool(raw_p_att, "sub_pay_my", True)
-        can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", True)
+        can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", user_role == "general_manager")
     else:
         show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
         can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", user_role in ("hr", "manager") or bool(perms.get("manage_payroll")))
@@ -6522,7 +6522,7 @@ def render_admin_and_staff(
         return
 
     admin_tab_defs: List[Tuple[str, str]] = []
-    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_emp", True):
+    if user_role in ("general_manager", "vice_chairman") or _perm_bool(raw_p_adm, "sub_admin_emp", True):
         admin_tab_defs.append(("emp", "👤 الموظفون"))
     if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_org", True):
         admin_tab_defs.append(("org", "🏢 الفروع"))
