@@ -8449,16 +8449,90 @@ def render_admin_and_staff(
         render_kpi_settings_tab(eff_org)
 
 
+def _parse_complaint_audit_details(raw_det: str) -> Tuple[Optional[str], str, str, bool]:
+    """تحليل سطر audit_log الخاص بالشكاوى واستخراج (معرف_الشكوى، نص_نظيف_للمستخدم، العنوان، هل_داخلي)."""
+    txt = str(raw_det or "").strip()
+    if not txt:
+        return None, "تحديث جديد في الشكاوى والمقترحات", "تحديث في الشكاوى", False
+
+    # استخراج كائن JSON إن وجد داخل تفاصيل السجل (مثل save_complaint_json::: {...})
+    json_payload: Optional[Dict[str, Any]] = None
+    if ":::" in txt:
+        _, right_part = txt.split(":::", 1)
+        right_s = right_part.strip()
+        if right_s.startswith("{"):
+            try:
+                parsed = _notif_json.loads(right_s)
+                if isinstance(parsed, dict):
+                    json_payload = parsed
+            except Exception:
+                json_payload = None
+    elif txt.startswith("{"):
+        try:
+            parsed = _notif_json.loads(txt)
+            if isinstance(parsed, dict):
+                json_payload = parsed
+        except Exception:
+            json_payload = None
+
+    if isinstance(json_payload, dict):
+        cmp_uid = str(json_payload.get("cmp_uid") or json_payload.get("id") or "").strip() or None
+        scope = str(json_payload.get("complaint_scope") or "").strip()
+        is_internal = (scope == "internal") or ("داخلي" in scope) or ("اقتراح" in scope)
+        title_ar = str(json_payload.get("title_ar") or json_payload.get("complaint_type_") or "").strip()
+        branch_n = str(json_payload.get("branch_name") or "").strip()
+        target_emp = str(json_payload.get("target_employee_name") or "").strip()
+        visit_no = str(json_payload.get("visit_no") or "").strip()
+        status_ar = str(json_payload.get("status") or "").strip()
+        wf_stage = str(json_payload.get("workflow_stage") or "").strip().lower()
+        final_dec = str(json_payload.get("final_decision_summary") or "").strip()
+
+        parts_clean: List[str] = []
+        if title_ar:
+            parts_clean.append(title_ar)
+        if branch_n:
+            parts_clean.append(f"الفرع: {branch_n}")
+        if target_emp:
+            parts_clean.append(f"الموظف: {target_emp}")
+        if visit_no:
+            parts_clean.append(f"زيارة #{visit_no}")
+        if final_dec and final_dec != "—":
+            parts_clean.append(f"القرار: {final_dec}")
+        elif status_ar:
+            parts_clean.append(f"الحالة: {status_ar}")
+
+        clean_msg = " | ".join(parts_clean) if parts_clean else "تحديث في سجل الشكاوى والمقترحات"
+
+        if wf_stage == "completed" or (final_dec and final_dec != "—"):
+            hdr = "قرار نهائي في شكوى" if not is_internal else "قرار في اقتراح / شكوى داخلية"
+        elif "gm" in wf_stage or "decision" in wf_stage or "قرار" in status_ar:
+            hdr = "شكوى بانتظار القرار" if not is_internal else "رد / متابعة اقتراح داخلي"
+        elif json_payload.get("employee_reply") or json_payload.get("gm_reply") or json_payload.get("senior_reply") or json_payload.get("manager_reply"):
+            hdr = "رد جديد على شكوى" if not is_internal else "رد جديد على اقتراح / شكوى داخلية"
+        else:
+            hdr = "شكوى مريض جديدة" if not is_internal else "اقتراح / شكوى داخلية جديدة"
+
+        return cmp_uid, clean_msg, hdr, is_internal
+
+    # نصوص عادية بدون JSON
+    is_internal = ("داخلي" in txt) or ("اقتراح" in txt)
+    clean_plain = txt.split(":::", 1)[-1].strip() if ":::" in txt else txt
+    if len(clean_plain) > 180:
+        clean_plain = clean_plain[:177] + "..."
+    return None, clean_plain, ("اقتراح / شكوى داخلية" if is_internal else "تحديث في شكوى مريض"), is_internal
+
+
 def _build_complaint_notif_keys_and_items(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تجميع إشعارات الشكاوى والمقترحات (الجديدة، والردود، والقرارات) من سجل التدقيق والشكاوى."""
+    """تجميع إشعارات الشكاوى والمقترحات بصورة نظيفة ومرتبة بدون تكرار أو نصوص JSON خام."""
     items: List[Dict[str, Any]] = []
     uid = str(current_user.get("id") or "").strip()
     user_role = str(current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
     is_exec_or_mgr = user_role in ("general_manager", "chairman", "vice_chairman", "manager", "senior", "hr")
+    seen_cmp_uids = set()
     try:
         al_rows = _fetch_table_notif("audit_log", order_by="created_at", desc=True, limit=250)
         for row in al_rows:
@@ -8468,6 +8542,8 @@ def _build_complaint_notif_keys_and_items(
             act_name = str(row.get("action") or "").strip().lower()
             det_txt = str(row.get("details") or "").strip()
             by_uid = str(row.get("by_user_id") or "").strip()
+            if act_name == "mark_notif_seen":
+                continue
             is_cmp = (
                 "complaint" in mod_name
                 or "شكو" in act_name
@@ -8478,22 +8554,31 @@ def _build_complaint_notif_keys_and_items(
                 continue
             if not is_exec_or_mgr and by_uid and by_uid not in my_ids and uid not in det_txt:
                 continue
-            r_id = str(row.get("id") or "").strip() or f"{act_name}_{abs(hash(det_txt))}"
+
+            cmp_uid, clean_msg, parsed_hdr, is_internal = _parse_complaint_audit_details(det_txt)
+            # تجميع التحديثات المتكررة لنفس الشكوى في أحدث حالة فقط حتى لا تتكرر
+            if cmp_uid:
+                if cmp_uid in seen_cmp_uids:
+                    continue
+                seen_cmp_uids.add(cmp_uid)
+
+            r_id = str(row.get("id") or "").strip() or f"{cmp_uid or act_name}_{abs(hash(clean_msg))}"
             n_key = f"cmp_{r_id}"
-            is_internal = ("داخلي" in det_txt) or ("اقتراح" in det_txt)
             sub_k = "cmp_active_tab"
             sub_v = "internal" if is_internal else "patient"
-            if "رد" in act_name or "reply" in act_name or "رد" in det_txt:
-                lbl_t = "رد على شكوى / اقتراح"
-            elif "قرار" in act_name or "decision" in act_name or "قرار" in det_txt:
-                lbl_t = "قرار في شكوى"
+
+            if "رد" in act_name or "reply" in act_name:
+                lbl_t = parsed_hdr if "رد" in parsed_hdr else "رد على شكوى / اقتراح"
+            elif "قرار" in act_name or "decision" in act_name:
+                lbl_t = parsed_hdr if "قرار" in parsed_hdr else "قرار في شكوى"
             else:
-                lbl_t = "شكوى / اقتراح جديد"
+                lbl_t = parsed_hdr
+
             items.append({
                 "key": n_key,
-                "badge": "الشكاوى",
+                "badge": "الشكاوى والمقترحات",
                 "title": lbl_t,
-                "message": det_txt or "تحديث جديد في الشكاوى والمقترحات",
+                "message": clean_msg,
                 "target_page": "الشكاوى",
                 "target_sub_key": sub_k,
                 "target_sub_val": sub_v,
