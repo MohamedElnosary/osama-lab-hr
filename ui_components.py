@@ -712,6 +712,64 @@ from db import fetch_table as _fetch_table_notif
 _NOTIF_SEEN_PATH = "/tmp/osama_lab_seen_pr_adv_notifs.json"
 
 
+def build_default_permissions_for_role(role_str: str) -> Dict[str, Any]:
+    r_l = str(role_str or "employee").strip().lower()
+    is_gm = r_l == "general_manager"
+    is_exec = r_l in ("general_manager", "chairman", "vice_chairman")
+    eff_base = get_effective_permissions({"role": r_l})
+    perms_out: Dict[str, Any] = {
+        "screen_dashboard": True,
+        "screen_leaves": True,
+        "sub_leaves_create": True,
+        "sub_leaves_log": True,
+        "sub_leaves_bal": True,
+        "sub_leaves_all_bal": is_gm or r_l in ("chairman", "vice_chairman", "hr"),
+        "screen_pr": True,
+        "sub_pr_add": is_gm or r_l in ("manager", "senior"),
+        "sub_pr_track": True,
+        "screen_adv": True,
+        "sub_adv_req": True,
+        "sub_adv_track": True,
+        "sub_adv_notif": True,
+        "sub_adv_carryover": is_gm,
+        "screen_pr_adv": True,
+        "screen_att_pay": True,
+        "sub_att_sheet": True,
+        "sub_att_upload": is_gm or r_l in ("hr", "manager"),
+        "sub_att_ot": is_gm,
+        "sub_pay_my": True,
+        "sub_pay_all": is_gm or r_l in ("hr", "chairman"),
+        "screen_approvals": True,
+        "approve_leaves": bool(eff_base.get("approve_leaves")),
+        "approve_rewards": bool(eff_base.get("approve_rewards")),
+        "approve_penalties": bool(eff_base.get("approve_penalties")),
+        "approve_advances": r_l == "vice_chairman",
+        "approve_overtime": bool(eff_base.get("approve_overtime")),
+        "manage_payroll": bool(eff_base.get("manage_payroll")),
+        "screen_reports": is_exec,
+        "view_all_reports": is_exec,
+        "screen_regulations": True,
+        "screen_complaints": True,
+        "create_complaints": is_gm,
+        "sub_cmp_reply": True,
+        "sub_cmp_decision": is_gm or r_l in ("senior", "manager", "chairman"),
+        "sub_cmp_log": True,
+        "sub_cmp_int_create": (not is_gm) and r_l != "chairman",
+        "sub_cmp_int_reply": is_gm or r_l in ("chairman", "vice_chairman"),
+        "sub_cmp_int_log": True,
+        "screen_kpis": True,
+        "screen_profile": True,
+        "screen_admin": is_gm or r_l == "hr",
+        "sub_admin_emp": is_gm or r_l == "hr",
+        "sub_admin_org": is_gm or r_l == "hr",
+        "sub_admin_perms": is_gm or r_l == "hr",
+        "sub_admin_kpi_cfg": is_gm or r_l == "hr",
+        "manage_settings": is_gm or r_l == "hr",
+        "is_monitor_only": r_l == "chairman",
+    }
+    return perms_out
+
+
 def _parse_raw_permissions(emp_obj: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(emp_obj, dict):
         return {}
@@ -6485,6 +6543,7 @@ def render_admin_and_staff(
                         "base_salary": float(base_sal),
                         "fixed_allowances": clean_fa_payload,
                         "pin_code": pin_val.strip(),
+                        "permissions": build_default_permissions_for_role(role_val),
                         "status": "active",
                         "created_by": user_id,
                     }
@@ -6725,6 +6784,15 @@ def render_admin_and_staff(
                     }
                     if str(new_pin or "").strip():
                         upd_payload["pin_code"] = str(new_pin).strip()
+                    old_role_str = str(target_e.get("role") or "employee").strip().lower()
+                    new_role_str = str(new_role or "employee").strip().lower()
+                    existing_p_raw = _parse_raw_permissions(target_e)
+                    if old_role_str != new_role_str or not existing_p_raw:
+                        upd_payload["permissions"] = build_default_permissions_for_role(new_role_str)
+                    else:
+                        defaults_for_cur = build_default_permissions_for_role(new_role_str)
+                        merged_p = {**defaults_for_cur, **existing_p_raw}
+                        upd_payload["permissions"] = merged_p
                     update_record("employees", target_e["id"], upd_payload)
                     write_audit_log(
                         "employees",
@@ -7320,9 +7388,9 @@ def render_admin_and_staff(
                     "main_key": "screen_reports",
                     "main_label": "📑 التقارير",
                     "short_btn": "📑 التقارير",
-                    "default_main": True,
+                    "default_main": p_emp_role in ("general_manager", "chairman", "vice_chairman"),
                     "subs": [
-                        ("view_all_reports", "عرض كل التقارير / المتابعة", bool(eff.get("view_all_reports"))),
+                        ("view_all_reports", "عرض كل التقارير / المتابعة", p_emp_role in ("general_manager", "chairman", "vice_chairman")),
                     ],
                 },
                 {
@@ -7501,6 +7569,8 @@ def render_admin_and_staff(
 
                     update_record("employees", p_emp["id"], {"permissions": final_perm_payload})
                     p_emp["permissions"] = final_perm_payload
+                    if str(current_user.get("id") or "") == str(p_emp.get("id") or ""):
+                        st.session_state["current_user"] = {**current_user, "permissions": final_perm_payload}
                     try:
                         st.cache_data.clear()
                     except Exception:
