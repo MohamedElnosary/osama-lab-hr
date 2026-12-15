@@ -3851,15 +3851,15 @@ def render_attendance_and_payroll(
 
     raw_p_att = _parse_raw_permissions(current_user)
     if user_role == "general_manager":
-        show_att_sheet = True
-        can_upload_att = True
-        can_view_ot_log = True
-        show_pay_my = True
-        can_view_all_payroll_sheet = True
+        show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
+        can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", True)
+        can_view_ot_log = _perm_bool(raw_p_att, "sub_att_ot", True)
+        show_pay_my = _perm_bool(raw_p_att, "sub_pay_my", True)
+        can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", True)
     else:
         show_att_sheet = _perm_bool(raw_p_att, "sub_att_sheet", True)
         can_upload_att = _perm_bool(raw_p_att, "sub_att_upload", user_role in ("hr", "manager") or bool(perms.get("manage_payroll")))
-        can_view_ot_log = _perm_bool(raw_p_att, "sub_att_ot", user_role == "hr" or bool(perms.get("manage_payroll")))
+        can_view_ot_log = False
         show_pay_my = _perm_bool(raw_p_att, "sub_pay_my", True)
         can_view_all_payroll_sheet = _perm_bool(raw_p_att, "sub_pay_all", user_role in ("hr", "chairman"))
 
@@ -4909,97 +4909,110 @@ def render_attendance_and_payroll(
                     else:
                         st.info("لم يتم إدخال مواعيد جديدة لحفظها.")
 
-    elif active_sub == "ot" and can_view_ot_log:
-        st.markdown('<div class="att-lbl-bold-center">سجل الوقت الإضافي</div>', unsafe_allow_html=True)
+    elif active_sub == "ot" and user_role == "general_manager" and can_view_ot_log:
+        st.markdown('<div class="att-lbl-bold-center">🕒 سجل الوقت الإضافي التفصيلي (للمدير العام فقط)</div>', unsafe_allow_html=True)
 
-        ot_sub_emp_ids = None
-        if user_role == "senior":
-            ot_sub_emp_ids = set()
-            for _se_o in employees:
-                if str(_se_o.get("senior_id") or "").strip() in my_ids:
-                    ot_sub_emp_ids.update(_emp_identifiers(_se_o))
-        elif user_role == "manager":
-            ot_sub_emp_ids = set()
-            _my_d_ot = str(current_user.get("department_id") or "").strip()
-            for _se_o in employees:
-                if str(_se_o.get("role") or "").strip().lower() in ("general_manager", "chairman", "vice_chairman"):
-                    continue
-                if _emp_identifiers(_se_o) & my_ids:
-                    continue
-                if str(_se_o.get("direct_manager_id") or "").strip() in my_ids or (
-                    _my_d_ot and str(_se_o.get("department_id") or "").strip() == _my_d_ot
-                ):
-                    ot_sub_emp_ids.update(_emp_identifiers(_se_o))
+        emp_by_any_ot: Dict[str, Dict[str, Any]] = {}
+        for _eo in employees:
+            for _kid in _emp_identifiers(_eo):
+                emp_by_any_ot[_kid] = _eo
 
         ot_fc1, ot_fc2 = st.columns(2)
         with ot_fc1:
-            st.markdown('<div class="att-lbl-bold-center">فلتر بالشهر</div>', unsafe_allow_html=True)
-            ot_filter_ym = st.text_input("فلتر بالشهر", value=cur_cycle_ym, key="ot_f_ym", label_visibility="collapsed")
+            st.markdown('<div class="att-lbl-bold-center">فلتر بالشهر الإداري</div>', unsafe_allow_html=True)
+            ot_filter_ym = st.text_input("فلتر بالشهر الإداري", value=cur_cycle_ym, key="ot_f_ym", label_visibility="collapsed")
         with ot_fc2:
             st.markdown('<div class="att-lbl-bold-center">فلتر باسم الموظف</div>', unsafe_allow_html=True)
             ot_emp_opts = ["الكل"] + [
                 f"{e.get('name_ar')} (#{e.get('employee_no')})"
                 for e in employees
                 if (e.get("status") or "active") == "active"
-                and (ot_sub_emp_ids is None or bool(_emp_identifiers(e) & ot_sub_emp_ids))
             ]
             sel_ot_emp = st.selectbox("فلتر باسم الموظف", ot_emp_opts, key="ot_f_emp", label_visibility="collapsed")
 
-        ot_rows = []
+        ot_rows: List[Dict[str, Any]] = []
         ym_clean = ot_filter_ym.strip()[:7]
-        for rec in attendance_logs:
+        total_ot_mins_all = 0
+        total_ot_val_all = 0.0
+
+        def _format_ot_hours_ar(mins_int: int) -> str:
+            hrs_dec = round_half_up_2(mins_int / 60.0)
+            h_part = mins_int // 60
+            m_part = mins_int % 60
+            if m_part == 0:
+                return f"{hrs_dec:g} ساعة ({mins_int} د)"
+            return f"{hrs_dec:g} ساعة ({h_part} س و {m_part} د)"
+
+        sorted_att_logs = sorted(
+            attendance_logs,
+            key=lambda x: str(x.get("work_date") or ""),
+        )
+
+        for rec in sorted_att_logs:
             eid_ot_r = str(rec.get("employee_id") or "").strip()
-            emp_o = emp_by_id.get(eid_ot_r, {})
-            if ot_sub_emp_ids is not None:
-                emp_o_ids = _emp_identifiers(emp_o) | ({eid_ot_r} if eid_ot_r else set())
-                if not (emp_o_ids & ot_sub_emp_ids):
-                    continue
+            emp_o = emp_by_id.get(eid_ot_r) or emp_by_any_ot.get(eid_ot_r) or {}
 
             bd_ot = _compute_attendance_breakdown(rec, emp_o, grace_late, grace_early)
-            ot_mins_val = int(rec.get("overtime_minutes") or 0)
+            ot_mins_val = int(bd_ot.get("overtime_out") or 0)
             if ot_mins_val <= 0:
-                ot_mins_val = int(bd_ot.get("overtime_out") or 0)
+                ot_mins_val = int(rec.get("overtime_minutes") or 0)
             if ot_mins_val <= 0:
                 continue
 
             st_ot_r = str(rec.get("overtime_status") or "").strip().lower()
-            if ot_requires_approval:
-                # عند تفعيل الموافقات يظهر فقط ما انتهت موافقاته بالكامل
-                if st_ot_r != "approved":
-                    continue
-            else:
-                # عند اختيار بدون موافقات يظهر على طول ما لم يكن مرفوضاً صراحةً
-                if st_ot_r == "rejected":
-                    continue
+            if st_ot_r == "rejected":
+                continue
+
+            w_d = parse_date_safe(rec.get("work_date"))
+            rec_cycle_ym = get_payroll_cycle_key_for_date(w_d) if w_d else str(rec.get("work_date") or "")[:7]
+            if ym_clean and ym_clean.lower() not in ("الكل", "all") and rec_cycle_ym != ym_clean:
+                continue
 
             emp_lbl = f"{emp_o.get('name_ar', '')} (#{emp_o.get('employee_no', '')})"
-            rec_ym = str(rec.get("work_date") or "")[:7]
-            if ym_clean and ym_clean.lower() not in ("الكل", "all") and rec_ym != ym_clean:
-                continue
             if sel_ot_emp != "الكل" and emp_lbl != sel_ot_emp:
                 continue
-            w_d = parse_date_safe(rec.get("work_date"))
+
+            base_sal_o = float(emp_o.get("base_salary") or 0)
+            work_hrs_o = float(emp_o.get("work_hours") or 8.0)
+            if work_hrs_o <= 0:
+                work_hrs_o = 8.0
+            day_rate_o = base_sal_o / 30.0 if base_sal_o > 0 else 0.0
+            hour_rate_o = day_rate_o / work_hrs_o if day_rate_o > 0 else 0.0
+            ot_money_val = round_half_up_2((ot_mins_val / 60.0) * hour_rate_o)
+
+            total_ot_mins_all += ot_mins_val
+            total_ot_val_all = round_half_up_2(total_ot_val_all + ot_money_val)
+
             sched_end_disp = str(rec.get("scheduled_end") or emp_o.get("work_end_time") or "")[:5] or "—"
+            cout_disp = str(rec.get("check_out") or "")[:5] or "—"
+
             ot_rows.append({
-                "الموظف": emp_o.get("name_ar", ""),
-                "الشهر": rec_ym,
+                "الموظف": emp_o.get("name_ar") or "—",
+                "الشهر": rec_cycle_ym,
                 "التاريخ": w_d.strftime("%d/%m/%Y") if w_d else str(rec.get("work_date") or "")[:10],
-                "الانصراف": str(rec.get("check_out") or "")[:5] or "—",
-                "نهاية الدوام": sched_end_disp,
-                "الوقت الإضافي (دقيقة)": ot_mins_val,
-                "حالة الاعتماد": "معتمد" if ot_requires_approval else "بدون موافقات (محتسب تلقائياً)",
+                "من الساعة": sched_end_disp,
+                "إلى الساعة": cout_disp,
+                "عدد الساعات": _format_ot_hours_ar(ot_mins_val),
+                "قيمة الإضافي (ج)": f"{ot_money_val:,.2f} ج",
             })
 
         if ot_rows:
+            tot_hrs_summary = _format_ot_hours_ar(total_ot_mins_all)
+            ot_rows.append({
+                "الموظف": "الإجمالي",
+                "الشهر": ym_clean if ym_clean else "—",
+                "التاريخ": f"{len(ot_rows)} يوم",
+                "من الساعة": "—",
+                "إلى الساعة": "—",
+                "عدد الساعات": tot_hrs_summary,
+                "قيمة الإضافي (ج)": f"{total_ot_val_all:,.2f} ج",
+            })
             _render_centered_html_table(
                 ot_rows,
-                ["الموظف", "الشهر", "التاريخ", "الانصراف", "نهاية الدوام", "الوقت الإضافي (دقيقة)", "حالة الاعتماد"],
+                ["الموظف", "الشهر", "التاريخ", "من الساعة", "إلى الساعة", "عدد الساعات", "قيمة الإضافي (ج)"],
             )
         else:
-            if ot_requires_approval:
-                st.info("لا توجد سجلات وقت إضافي مكتملة الموافقات ضمن النطاق المحدد.")
-            else:
-                st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
+            st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
 
     elif active_sub == "my_pay":
         st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
@@ -7284,7 +7297,7 @@ def render_admin_and_staff(
                     "subs": [
                         ("sub_att_sheet", "📋 شيت البصمة", True),
                         ("sub_att_upload", "📥 رفع البصمة", is_gm_target or p_emp_role in ("hr", "manager") or bool(eff.get("manage_payroll"))),
-                        ("sub_att_ot", "🕒 سجل الوقت الإضافي", is_gm_target or p_emp_role == "hr" or bool(eff.get("manage_payroll"))),
+                        ("sub_att_ot", "🕒 سجل الوقت الإضافي (المدير العام فقط)", is_gm_target),
                         ("sub_pay_my", "💵 شيت المرتب", True),
                         ("sub_pay_all", "📊 شيت المرتبات", is_gm_target or p_emp_role in ("hr", "chairman")),
                     ],
