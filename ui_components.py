@@ -3300,7 +3300,7 @@ def render_advances_module(
     if show_adv_track:
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if show_adv_carryover and user_role == "general_manager":
-        tab_defs.append(("carry_adv", "📥 ترحيل سلف قديمة"))
+        tab_defs.append(("carry_adv", "➕ إنشاء سلفة"))
     if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -3791,46 +3791,58 @@ def render_advances_module(
 
 
     elif active_sub == "carry_adv" and user_role == "general_manager" and show_adv_carryover:
-        st.markdown('<div class="pr-adv-title-center">📥 ترحيل سلف الموظفين من السيستم القديم (للمدير العام فقط)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="pr-adv-title-center">➕ إنشاء سلفة</div>', unsafe_allow_html=True)
         st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
 
         carry_sample_rows: List[Dict[str, Any]] = []
-        _seen_eno_tmpl = set()
-        for _emp_t in employees:
+        _seen_emp_tmpl = set()
+        active_emps_for_tmpl = [
+            e for e in employees
+            if (e.get("status") or "active") == "active"
+        ] or list(employees)
+        for _emp_t in active_emps_for_tmpl:
+            _eid_t = str(_emp_t.get("id") or "").strip()
             _eno_t = str(_emp_t.get("employee_no") or "").strip()
             if _eno_t.endswith(".0"):
                 _eno_t = _eno_t[:-2]
-            if not _eno_t or _eno_t in _seen_eno_tmpl:
+            _ename_t = str(_emp_t.get("name_ar") or "").strip()
+            uniq_k_t = _eid_t or f"{_eno_t}_{_ename_t}"
+            if not uniq_k_t or uniq_k_t in _seen_emp_tmpl:
                 continue
-            _seen_eno_tmpl.add(_eno_t)
+            _seen_emp_tmpl.add(uniq_k_t)
             carry_sample_rows.append({
-                "employee_no": _eno_t,
-                "remaining_amount": 1000.0,
-                "installments_count": 1,
-                "monthly_installment": 1000.0,
-                "start_payroll_month": cur_cycle_ym,
-                "reason": "ترحيل سلفة من السيستم القديم",
+                "الرقم الوظيفي": _eno_t,
+                "اسم الموظف": _ename_t,
+                "إجمالي السلفة": 0.0,
+                "عدد الشهور": 1,
+                "القسط الشهري": 0.0,
+                "شهر بداية الخصم": cur_cycle_ym,
+                "السبب": "",
             })
         if not carry_sample_rows:
             carry_sample_rows = [
                 {
-                    "employee_no": "1",
-                    "remaining_amount": 1000.0,
-                    "installments_count": 1,
-                    "monthly_installment": 1000.0,
-                    "start_payroll_month": cur_cycle_ym,
-                    "reason": "ترحيل سلفة من السيستم القديم",
+                    "الرقم الوظيفي": "1",
+                    "اسم الموظف": "موظف",
+                    "إجمالي السلفة": 0.0,
+                    "عدد الشهور": 1,
+                    "القسط الشهري": 0.0,
+                    "شهر بداية الخصم": cur_cycle_ym,
+                    "السبب": "",
                 }
             ]
-        carry_sample_df = pd.DataFrame(carry_sample_rows)
+        carry_sample_df = pd.DataFrame(
+            carry_sample_rows,
+            columns=["الرقم الوظيفي", "اسم الموظف", "إجمالي السلفة", "عدد الشهور", "القسط الشهري", "شهر بداية الخصم", "السبب"],
+        )
         carry_xl_buf = io.BytesIO()
         with pd.ExcelWriter(carry_xl_buf, engine="openpyxl") as writer:
-            carry_sample_df.to_excel(writer, index=False, sheet_name="AdvancesCarryover")
+            carry_sample_df.to_excel(writer, index=False, sheet_name="Advances")
 
         c_up_col, c_dl_col = st.columns([4.0, 1.5])
         with c_up_col:
             carry_file = st.file_uploader(
-                "رفع ملف السلف المرحّلة (Excel / CSV)",
+                "رفع ملف السلف (Excel / CSV)",
                 type=["xlsx", "xls", "csv"],
                 key="adv_carryover_excel_uploader",
                 label_visibility="collapsed",
@@ -3840,7 +3852,7 @@ def render_advances_module(
             st.download_button(
                 "📄 نموذج (Excel)",
                 data=carry_xl_buf.getvalue(),
-                file_name="advances_carryover_template.xlsx",
+                file_name="advances_template.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key="download_adv_carryover_tmpl_btn",
                 use_container_width=True,
@@ -3858,38 +3870,41 @@ def render_advances_module(
 
             if df_carry is not None and not df_carry.empty:
                 col_map_c = {str(c).strip(): c for c in df_carry.columns}
-                eno_col = col_map_c.get("employee_no") or col_map_c.get("رقم") or col_map_c.get("الرقم الوظيفي")
+                eno_col = col_map_c.get("الرقم الوظيفي") or col_map_c.get("رقم") or col_map_c.get("employee_no")
+                name_col = col_map_c.get("اسم الموظف") or col_map_c.get("الاسم") or col_map_c.get("name_ar")
                 rem_col = (
-                    col_map_c.get("remaining_amount")
+                    col_map_c.get("إجمالي السلفة")
                     or col_map_c.get("المتبقي")
+                    or col_map_c.get("remaining_amount")
                     or col_map_c.get("total_amount")
                     or col_map_c.get("الإجمالي")
                 )
                 cnt_col = (
-                    col_map_c.get("installments_count")
-                    or col_map_c.get("عدد الشهور")
+                    col_map_c.get("عدد الشهور")
+                    or col_map_c.get("installments_count")
                     or col_map_c.get("الأقساط")
                 )
                 inst_col = (
-                    col_map_c.get("monthly_installment")
-                    or col_map_c.get("القسط الشهري")
+                    col_map_c.get("القسط الشهري")
+                    or col_map_c.get("monthly_installment")
                     or col_map_c.get("القسط")
                 )
                 start_col = (
-                    col_map_c.get("start_payroll_month")
-                    or col_map_c.get("شهر بداية الخصم")
+                    col_map_c.get("شهر بداية الخصم")
+                    or col_map_c.get("start_payroll_month")
                     or col_map_c.get("الشهر")
                 )
                 reason_col = (
-                    col_map_c.get("reason")
-                    or col_map_c.get("السبب")
+                    col_map_c.get("السبب")
+                    or col_map_c.get("reason")
                     or col_map_c.get("ملاحظات")
                 )
 
-                if not eno_col or not rem_col:
-                    st.error("❌ يجب أن يحتوي الملف على عمودي (employee_no) و(remaining_amount).")
+                if (not eno_col and not name_col) or not rem_col:
+                    st.error("❌ يجب أن يحتوي الملف على عمود (الرقم الوظيفي أو اسم الموظف) وعمود (إجمالي السلفة).")
                 else:
                     emp_by_eno_c: Dict[str, Dict[str, Any]] = {}
+                    emp_by_name_c: Dict[str, Dict[str, Any]] = {}
                     for _ec in employees:
                         _en_txt = str(_ec.get("employee_no") or "").strip()
                         if _en_txt.endswith(".0"):
@@ -3897,40 +3912,55 @@ def render_advances_module(
                         if _en_txt:
                             emp_by_eno_c[_en_txt] = _ec
                             emp_by_eno_c[_en_txt.lstrip("0") or "0"] = _ec
+                        _nm_txt = " ".join(str(_ec.get("name_ar") or "").strip().split())
+                        if _nm_txt:
+                            emp_by_name_c[_nm_txt] = _ec
 
                     preview_carry_rows: List[Dict[str, Any]] = []
                     ready_carry_payloads: List[Dict[str, Any]] = []
                     carry_errors: List[str] = []
 
                     for idx_row_c, r_c in df_carry.iterrows():
-                        raw_eno_c = str(r_c.get(eno_col) or "").strip()
+                        raw_eno_c = str(r_c.get(eno_col) or "").strip() if eno_col else ""
                         if raw_eno_c.endswith(".0"):
                             raw_eno_c = raw_eno_c[:-2]
+                        if raw_eno_c.lower() in ("nan", "none"):
+                            raw_eno_c = ""
+                        raw_name_c = " ".join(str(r_c.get(name_col) or "").strip().split()) if name_col else ""
+                        if raw_name_c.lower() in ("nan", "none"):
+                            raw_name_c = ""
                         raw_rem_c = r_c.get(rem_col)
 
-                        if not raw_eno_c and (raw_rem_c is None or str(raw_rem_c).strip() == ""):
+                        if not raw_eno_c and not raw_name_c and (raw_rem_c is None or str(raw_rem_c).strip() == ""):
                             continue
 
-                        matched_emp_c = emp_by_eno_c.get(raw_eno_c) or emp_by_eno_c.get(raw_eno_c.lstrip("0") or "0")
-                        if not matched_emp_c:
-                            carry_errors.append(f"سطر {idx_row_c + 2}: رقم موظف غير موجود ({raw_eno_c})")
+                        # تخطي الموظفين الذين لم يُدخل لهم سلفة (0 أو فارغ)
+                        if raw_rem_c is None or pd.isna(raw_rem_c) or str(raw_rem_c).strip() == "":
                             continue
-
                         try:
                             rem_val_c = round_half_up_2(float(raw_rem_c))
-                            if rem_val_c <= 0:
-                                raise ValueError("non-positive")
                         except Exception:
-                            carry_errors.append(f"سطر {idx_row_c + 2}: قيمة متبقي/سلفة غير صالحة ({raw_rem_c})")
+                            carry_errors.append(f"سطر {idx_row_c + 2}: قيمة سلفة غير صالحة ({raw_rem_c})")
+                            continue
+                        if rem_val_c <= 0:
+                            continue
+
+                        matched_emp_c = None
+                        if raw_eno_c:
+                            matched_emp_c = emp_by_eno_c.get(raw_eno_c) or emp_by_eno_c.get(raw_eno_c.lstrip("0") or "0")
+                        if not matched_emp_c and raw_name_c:
+                            matched_emp_c = emp_by_name_c.get(raw_name_c)
+                        if not matched_emp_c:
+                            carry_errors.append(f"سطر {idx_row_c + 2}: موظف غير موجود ({raw_name_c or raw_eno_c})")
                             continue
 
                         try:
-                            cnt_val_c = max(1, int(float(r_c.get(cnt_col)))) if (cnt_col and r_c.get(cnt_col) is not None and str(r_c.get(cnt_col)).strip() != "") else 1
+                            cnt_val_c = max(1, int(float(r_c.get(cnt_col)))) if (cnt_col and r_c.get(cnt_col) is not None and not pd.isna(r_c.get(cnt_col)) and str(r_c.get(cnt_col)).strip() != "") else 1
                         except Exception:
                             cnt_val_c = 1
 
                         man_inst_val = 0.0
-                        if inst_col and r_c.get(inst_col) is not None and str(r_c.get(inst_col)).strip() != "":
+                        if inst_col and r_c.get(inst_col) is not None and not pd.isna(r_c.get(inst_col)) and str(r_c.get(inst_col)).strip() != "":
                             try:
                                 man_inst_val = round_half_up_2(float(r_c.get(inst_col)))
                             except Exception:
@@ -3951,20 +3981,20 @@ def render_advances_module(
                             mode_c = "single_month" if cnt_val_c <= 1 else "installments_count"
                             sched_c = calculate_advance_schedule(rem_val_c, mode_c, cnt_val_c, 0.0)
 
-                        start_m_c = str(r_c.get(start_col) or cur_cycle_ym).strip()[:7]
-                        if len(start_m_c) != 7 or "-" not in start_m_c:
+                        start_m_c = str(r_c.get(start_col) or cur_cycle_ym).strip()[:7] if start_col else cur_cycle_ym
+                        if len(start_m_c) != 7 or "-" not in start_m_c or start_m_c.lower() in ("nan", "none"):
                             start_m_c = cur_cycle_ym
 
-                        reason_c = str(r_c.get(reason_col) or "ترحيل سلفة من السيستم القديم").strip()
+                        reason_c = str(r_c.get(reason_col) or "").strip() if reason_col else ""
                         if reason_c.lower() in ("nan", "none", ""):
-                            reason_c = "ترحيل سلفة من السيستم القديم"
+                            reason_c = "إنشاء سلفة معتمدة"
 
                         final_cnt_c = max(1, int(sched_c["installments_count"]))
                         rep_mode_c = "single_month" if final_cnt_c <= 1 else "installments_count"
 
                         preview_carry_rows.append({
                             "الموظف": matched_emp_c.get("name_ar") or "—",
-                            "المتبقي (ج)": f"{rem_val_c:,.2f}",
+                            "إجمالي السلفة (ج)": f"{rem_val_c:,.2f}",
                             "عدد الشهور": final_cnt_c,
                             "القسط الشهري": f"{float(sched_c['monthly_installment']):,.2f} ج",
                             "بداية الخصم": start_m_c,
@@ -3990,17 +4020,19 @@ def render_advances_module(
                         st.error("❌ توجد ملاحظات في الملف: " + " | ".join(carry_errors))
 
                     if preview_carry_rows:
-                        st.markdown('<div class="pr-adv-sec-bold">معاينة السلف المرحّلة قبل الاعتماد</div>', unsafe_allow_html=True)
+                        st.markdown('<div class="pr-adv-sec-bold">معاينة السلف قبل الحفظ والاعتماد</div>', unsafe_allow_html=True)
                         _render_centered_html_table(
                             preview_carry_rows,
-                            ["الموظف", "المتبقي (ج)", "عدد الشهور", "القسط الشهري", "بداية الخصم", "السبب"],
+                            ["الموظف", "إجمالي السلفة (ج)", "عدد الشهور", "القسط الشهري", "بداية الخصم", "السبب"],
                         )
+                    elif not carry_errors:
+                        st.info("لم يتم إدخال أي مبالغ سلف أكبر من صفر في الملف المرفوع.")
 
                     if ready_carry_payloads:
                         _, mid_commit_carry_col, _ = st.columns([1.3, 2.4, 1.3])
                         with mid_commit_carry_col:
                             if st.button(
-                                "✅ ترحيل وحفظ السلف المعتمدة",
+                                "✅ حفظ واعتماد السلف",
                                 type="primary",
                                 key="commit_adv_carryover_btn",
                                 use_container_width=True,
@@ -4010,13 +4042,13 @@ def render_advances_module(
                                 write_audit_log(
                                     "advances",
                                     "carryover_advances_gm",
-                                    "ترحيل",
-                                    f"ترحيل {len(ready_carry_payloads)} سلفة معتمدة من السيستم القديم بواسطة المدير العام",
+                                    "إضافة",
+                                    f"إنشاء وحفظ {len(ready_carry_payloads)} سلفة معتمدة بواسطة المدير العام",
                                     by_name=current_user.get("name_ar", ""),
                                     by_user_id=user_id,
                                 )
                                 st.session_state["adv_only_active_sub_btn"] = "track_adv"
-                                st.success(f"✅ تم ترحيل وحفظ ({len(ready_carry_payloads)}) سلفة معتمدة بنجاح.")
+                                st.success(f"✅ تم إنشاء وحفظ ({len(ready_carry_payloads)}) سلفة معتمدة بنجاح.")
                                 st.rerun()
 
         st.markdown("</div>", unsafe_allow_html=True)
@@ -7586,7 +7618,7 @@ def render_admin_and_staff(
                     "subs": [
                         ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
-                        ("sub_adv_carryover", "📥 ترحيل سلف قديمة (المدير العام فقط)", is_gm_target),
+                        ("sub_adv_carryover", "➕ إنشاء سلفة (المدير العام فقط)", is_gm_target),
                     ],
                 },
                 {
