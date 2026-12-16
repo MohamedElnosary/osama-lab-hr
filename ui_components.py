@@ -1876,24 +1876,111 @@ def render_approvals_inbox(
     ]
     if sel_type_inbox in ("الكل", "السلف") and filtered_adv:
         st.markdown('<div class="app-inbox-sec-center">موافقات السلف</div>', unsafe_allow_html=True)
+        emp_by_any_inbox: Dict[str, Dict[str, Any]] = {}
+        for _ei in employees:
+            for _ki in _emp_identifiers(_ei):
+                emp_by_any_inbox[_ki] = _ei
+
         for adv in filtered_adv:
-            emp_o = emp_by_id.get(str(adv.get("employee_id") or ""), {})
-            st_val = (adv.get("status") or "").strip().lower()
+            emp_id_adv = str(adv.get("employee_id") or "").strip()
+            emp_o = emp_by_id.get(emp_id_adv) or emp_by_any_inbox.get(emp_id_adv) or {}
+            emp_all_ids_adv = _emp_identifiers(emp_o) | ({emp_id_adv} if emp_id_adv else set())
+
+            base_sal_v = round_half_up_2(float(emp_o.get("base_salary") or 0))
+            fixed_allow_v = round_half_up_2(sum(extract_active_fixed_allowances(emp_o).values()))
+            emp_salary_total_v = round_half_up_2(base_sal_v + fixed_allow_v)
+
+            # السلف المتبقية على الموظف (المعتمدة وغير المسددة بالكامل قبل هذه السلفة)
+            emp_approved_advs = [
+                a_item for a_item in advances
+                if str(a_item.get("employee_id") or "").strip() in emp_all_ids_adv
+                and str(a_item.get("id") or "") != str(adv.get("id") or "")
+                and str(a_item.get("status") or "").strip().lower() in ("gm_approved", "approved")
+                and float(a_item.get("remaining_amount") or 0) > 0
+            ]
+            prev_remaining_total = round_half_up_2(
+                sum(float(a_item.get("remaining_amount") or 0) for a_item in emp_approved_advs)
+            )
+
+            # الشهر الإداري لبداية خصم السلفة المقدّمة
+            target_admin_ym = str(adv.get("start_payroll_month") or "").strip()[:7]
+            if len(target_admin_ym) != 7 or "-" not in target_admin_ym:
+                req_dt_p = parse_date_safe(adv.get("request_date")) or date.today()
+                target_admin_ym = get_payroll_cycle_key_for_date(req_dt_p)
+
+            # حساب آخر شهر لسداد السلفة (من السلف السابقة + السلفة الحالية)
+            end_months_candidates: List[str] = []
+            for a_prev in emp_approved_advs:
+                rem_p = round_half_up_2(float(a_prev.get("remaining_amount") or 0))
+                if rem_p <= 0:
+                    continue
+                cnt_p = max(1, int(a_prev.get("installments_count") or 1))
+                m_inst_p = round_half_up_2(float(a_prev.get("monthly_installment") or rem_p))
+                l_inst_p = round_half_up_2(float(a_prev.get("last_installment_amount") or m_inst_p))
+                s_m_p = str(a_prev.get("start_payroll_month") or target_admin_ym)[:7]
+                rem_left_p = rem_p
+                last_slot_p = s_m_p
+                for idx_p in range(cnt_p):
+                    if rem_left_p <= 0:
+                        break
+                    inst_a_p = l_inst_p if (idx_p == cnt_p - 1 and l_inst_p > 0) else m_inst_p
+                    inst_a_p = min(inst_a_p, rem_left_p)
+                    last_slot_p = _add_months_ym(s_m_p, idx_p)
+                    rem_left_p = round_half_up_2(rem_left_p - inst_a_p)
+                if last_slot_p:
+                    end_months_candidates.append(last_slot_p)
+
+            cur_cnt_adv = max(1, int(adv.get("installments_count") or 1))
+            cur_last_ym = _add_months_ym(target_admin_ym, cur_cnt_adv - 1)
+            end_months_candidates.append(cur_last_ym)
+            final_last_repayment_ym = max(end_months_candidates) if end_months_candidates else cur_last_ym
+
+            # مقدار الخصم المجمع في الشهر الإداري لبداية السلفة (أقساط السلف السابقة المستحقة في هذا الشهر + قسط السلفة الجديدة)
+            existing_due_in_target_ym = 0.0
+            for cid_a in emp_all_ids_adv:
+                s_info = get_employee_monthly_advances_summary(cid_a, target_admin_ym, emp_approved_advs)
+                existing_due_in_target_ym = round_half_up_2(existing_due_in_target_ym + float(s_info.get("total_due") or 0))
+            new_adv_first_inst = round_half_up_2(
+                float(adv.get("monthly_installment") or adv.get("total_amount") or 0)
+            )
+            combined_month_deduction = round_half_up_2(existing_due_in_target_ym + new_adv_first_inst)
+
             mode_ar = (
                 "خصم كامل في نفس الشهر"
                 if adv.get("repayment_mode") == "single_month"
-                else f"تقسيط على {adv.get('installments_count')} شهر"
+                else f"تقسيط على {cur_cnt_adv} شهر"
             )
             stage_adv_ar = "في انتظار اعتماد نائب رئيس مجلس الإدارة"
-            th_adv = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "الإجمالي (ج)", "نظام السداد", "القسط الشهري", "بداية الخصم", "الحالة"])
-            td_adv = "".join(f"<td>{v}</td>" for v in [
-                emp_o.get("name_ar") or "—",
-                f"{adv.get('total_amount')} ج",
-                mode_ar,
-                f"{adv.get('monthly_installment')} ج",
-                adv.get("start_payroll_month") or "—",
-                stage_adv_ar,
-            ])
+            th_adv = "".join(
+                f"<th>{c}</th>"
+                for c in [
+                    "اسم الموظف",
+                    "المرتب (ج)",
+                    "السلف المتبقية (ج)",
+                    "إجمالي السلفة المطلوبة (ج)",
+                    "نظام السداد",
+                    "القسط الشهري",
+                    "بداية الخصم",
+                    "آخر شهر للسداد",
+                    f"إجمالي خصم شهر ({target_admin_ym})",
+                    "الحالة",
+                ]
+            )
+            td_adv = "".join(
+                f"<td>{v}</td>"
+                for v in [
+                    emp_o.get("name_ar") or "—",
+                    f"{emp_salary_total_v:,.2f} ج",
+                    f"{prev_remaining_total:,.2f} ج",
+                    f"{float(adv.get('total_amount') or 0):,.2f} ج",
+                    mode_ar,
+                    f"{new_adv_first_inst:,.2f} ج",
+                    target_admin_ym,
+                    final_last_repayment_ym,
+                    f"{combined_month_deduction:,.2f} ج",
+                    stage_adv_ar,
+                ]
+            )
             st.markdown(
                 f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_adv}</tr></thead><tbody><tr>{td_adv}</tr></tbody></table></div>",
                 unsafe_allow_html=True,
