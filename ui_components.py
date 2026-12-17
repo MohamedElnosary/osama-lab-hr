@@ -455,14 +455,52 @@ def _build_remaining_schedule_for_employee(
             continue
 
         total_remaining_all = round_half_up_2(total_remaining_all + rem)
+        import json as _rem_json_p
+        raw_pm_r = adv.get("paid_by_month")
+        pm_r: Dict[str, float] = {}
+        if isinstance(raw_pm_r, dict):
+            pm_r = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm_r.items()}
+        elif isinstance(raw_pm_r, str) and raw_pm_r.strip():
+            try:
+                tmp_pm_r = _rem_json_p.loads(raw_pm_r)
+                if isinstance(tmp_pm_r, dict):
+                    pm_r = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in tmp_pm_r.items()}
+            except Exception:
+                pm_r = {}
+
         eff_slots = get_advance_effective_schedule(adv, fallback_ym=t_ym_clean)
+        rem_cr_r = round_half_up_2(sum(float(v or 0.0) for v in pm_r.values()))
+        for pm_k, pm_v in pm_r.items():
+            p_v_c = round_half_up_2(float(pm_v or 0.0))
+            if p_v_c <= 0:
+                continue
+            for sl in eff_slots:
+                if str(sl.get("ym") or "")[:7] == str(pm_k)[:7]:
+                    cur_a = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
+                    if cur_a > 0:
+                        d_c = round_half_up_2(min(cur_a, p_v_c))
+                        sl["_rem_av"] = round_half_up_2(cur_a - d_c)
+                        p_v_c = round_half_up_2(p_v_c - d_c)
+                        rem_cr_r = round_half_up_2(max(0.0, rem_cr_r - d_c))
+                        if p_v_c <= 0:
+                            break
+        if rem_cr_r > 0:
+            for sl in eff_slots:
+                if rem_cr_r <= 0:
+                    break
+                cur_a = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
+                if cur_a > 0:
+                    d_c = round_half_up_2(min(cur_a, rem_cr_r))
+                    sl["_rem_av"] = round_half_up_2(cur_a - d_c)
+                    rem_cr_r = round_half_up_2(rem_cr_r - d_c)
+
         for sl in eff_slots:
             ym_s = str(sl.get("ym") or "")[:7]
             if not ym_s:
                 continue
             if t_ym_clean and ym_s < t_ym_clean:
                 continue
-            amt_s = round_half_up_2(float(sl.get("amount") or 0))
+            amt_s = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
             if amt_s > 0:
                 monthly_totals[ym_s] = round_half_up_2(monthly_totals.get(ym_s, 0.0) + amt_s)
 
@@ -4444,6 +4482,35 @@ def render_advances_module(
                     st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
                     st.markdown('<div class="pr-adv-sec-bold">سداد السلفة (كلي أو جزئي — لا يُخصم في المرتب)</div>', unsafe_allow_html=True)
 
+                    raw_pm_ui = target_adv.get("paid_by_month")
+                    pm_dict_ui: Dict[str, float] = {}
+                    if isinstance(raw_pm_ui, dict):
+                        pm_dict_ui = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm_ui.items()}
+                    elif isinstance(raw_pm_ui, str) and raw_pm_ui.strip():
+                        try:
+                            parsed_pm_ui = _madv_json.loads(raw_pm_ui)
+                            if isinstance(parsed_pm_ui, dict):
+                                pm_dict_ui = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in parsed_pm_ui.items()}
+                        except Exception:
+                            pm_dict_ui = {}
+
+                    slots_for_pay_ui = get_advance_effective_schedule(target_adv, fallback_ym=cur_start_a)
+                    month_due_map_ui: Dict[str, float] = {}
+                    for sl_u in slots_for_pay_ui:
+                        ym_u = str(sl_u.get("ym") or "")[:7]
+                        amt_u = round_half_up_2(float(sl_u.get("amount") or 0))
+                        if ym_u and amt_u > 0:
+                            month_due_map_ui[ym_u] = round_half_up_2(month_due_map_ui.get(ym_u, 0.0) + amt_u)
+                    for p_k_u, p_v_u in pm_dict_ui.items():
+                        if str(p_k_u)[:7] in month_due_map_ui:
+                            month_due_map_ui[str(p_k_u)[:7]] = round_half_up_2(
+                                max(0.0, month_due_map_ui[str(p_k_u)[:7]] - float(p_v_u or 0))
+                            )
+
+                    avail_pay_months = [ym_k for ym_k, rem_m_v in sorted(month_due_map_ui.items()) if rem_m_v > 0]
+                    if not avail_pay_months:
+                        avail_pay_months = [str(madv_target_ym or cur_cycle_ym)[:7]]
+
                     pc1, pc2, pc3 = st.columns(3)
                     with pc1:
                         st.markdown('<div class="pr-adv-lbl-center">نوع السداد</div>', unsafe_allow_html=True)
@@ -4454,9 +4521,26 @@ def render_advances_module(
                             key="gm_madv_pay_kind",
                             label_visibility="collapsed",
                         )
+                    with pc3:
+                        st.markdown('<div class="pr-adv-lbl-center">الشهر المراد تسديده</div>', unsafe_allow_html=True)
+                        if pay_kind_m == "partial":
+                            pay_month_inp = st.selectbox(
+                                "الشهر المراد تسديده",
+                                avail_pay_months,
+                                key=f"gm_madv_pay_month_sel_{target_adv.get('id')}",
+                                label_visibility="collapsed",
+                            )
+                        else:
+                            pay_month_inp = st.text_input(
+                                "الشهر المراد تسديده",
+                                value=str(madv_target_ym or cur_cycle_ym)[:7],
+                                key="gm_madv_pay_month",
+                                label_visibility="collapsed",
+                            )
                     with pc2:
                         st.markdown('<div class="pr-adv-lbl-center">المبلغ المسدد (ج)</div>', unsafe_allow_html=True)
-                        default_pay_v = cur_rem_a if pay_kind_m == "full" else min(cur_inst_a if cur_inst_a > 0 else cur_rem_a, cur_rem_a)
+                        sel_m_due_v = round_half_up_2(float(month_due_map_ui.get(str(pay_month_inp)[:7], cur_inst_a if cur_inst_a > 0 else cur_rem_a)))
+                        default_pay_v = cur_rem_a if pay_kind_m == "full" else min(sel_m_due_v if sel_m_due_v > 0 else cur_rem_a, cur_rem_a)
                         pay_amt_inp = st.number_input(
                             "المبلغ المسدد (ج)",
                             min_value=0.01,
@@ -4464,15 +4548,7 @@ def render_advances_module(
                             value=float(default_pay_v if default_pay_v > 0 else cur_rem_a),
                             step=50.0,
                             disabled=(pay_kind_m == "full"),
-                            key=f"gm_madv_pay_amt_{pay_kind_m}_{target_adv.get('id')}",
-                            label_visibility="collapsed",
-                        )
-                    with pc3:
-                        st.markdown('<div class="pr-adv-lbl-center">شهر السداد</div>', unsafe_allow_html=True)
-                        pay_month_inp = st.text_input(
-                            "شهر السداد",
-                            value=str(madv_target_ym or cur_cycle_ym)[:7],
-                            key="gm_madv_pay_month",
+                            key=f"gm_madv_pay_amt_{pay_kind_m}_{target_adv.get('id')}_{pay_month_inp}",
                             label_visibility="collapsed",
                         )
 
@@ -4486,46 +4562,17 @@ def render_advances_module(
                                 paid_now_val = min(paid_now_val, cur_rem_a)
                                 new_rem_after_pay = round_half_up_2(max(0.0, cur_rem_a - paid_now_val))
 
-                                raw_pm = target_adv.get("paid_by_month")
-                                pm_dict: Dict[str, float] = {}
-                                if isinstance(raw_pm, dict):
-                                    pm_dict = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm.items()}
-                                elif isinstance(raw_pm, str) and raw_pm.strip():
-                                    try:
-                                        parsed_pm = _madv_json.loads(raw_pm)
-                                        if isinstance(parsed_pm, dict):
-                                            pm_dict = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in parsed_pm.items()}
-                                    except Exception:
-                                        pm_dict = {}
-
                                 p_ym_k = str(pay_month_inp or cur_cycle_ym).strip()[:7]
-                                pm_dict[p_ym_k] = round_half_up_2(float(pm_dict.get(p_ym_k) or 0) + paid_now_val)
+                                pm_dict_ui[p_ym_k] = round_half_up_2(float(pm_dict_ui.get(p_ym_k) or 0) + paid_now_val)
 
                                 upd_pay_fields: Dict[str, Any] = {
                                     "remaining_amount": float(new_rem_after_pay),
-                                    "paid_by_month": pm_dict,
+                                    "paid_by_month": pm_dict_ui,
                                 }
                                 if new_rem_after_pay <= 0:
                                     upd_pay_fields["status"] = "settled"
                                     upd_pay_fields["monthly_installment"] = 0.0
                                     upd_pay_fields["last_installment_amount"] = 0.0
-                                else:
-                                    cur_cnt_for_pay = max(1, int(target_adv.get("installments_count") or 1))
-                                    if cur_cnt_for_pay <= 1 or cur_inst_a > new_rem_after_pay:
-                                        upd_pay_fields["monthly_installment"] = float(new_rem_after_pay)
-                                        upd_pay_fields["last_installment_amount"] = float(new_rem_after_pay)
-                                        upd_pay_fields["installments_count"] = 1
-                                        upd_pay_fields["repayment_mode"] = "single_month"
-                                    else:
-                                        calc_after_pay = calculate_advance_schedule(
-                                            new_rem_after_pay,
-                                            "installments_count",
-                                            max(1, cur_cnt_for_pay - (1 if paid_now_val >= cur_inst_a - 0.001 else 0)),
-                                            0.0,
-                                        )
-                                        upd_pay_fields["monthly_installment"] = float(calc_after_pay["monthly_installment"])
-                                        upd_pay_fields["last_installment_amount"] = float(calc_after_pay["last_installment_amount"])
-                                        upd_pay_fields["installments_count"] = int(calc_after_pay["installments_count"])
 
                                 try:
                                     update_record("advances", target_adv["id"], upd_pay_fields)
@@ -4549,7 +4596,7 @@ def render_advances_module(
                                     by_name=current_user.get("name_ar", ""),
                                     by_user_id=user_id,
                                 )
-                                st.success(f"✅ تم تسجيل السداد ({paid_now_val:,.2f} ج) ولن يُخصم في المرتب؛ المتبقي: {new_rem_after_pay:,.2f} ج.")
+                                st.success(f"✅ تم تسجيل السداد ({paid_now_val:,.2f} ج) على شهر ({p_ym_k}) ولن يُخصم في المرتب؛ المتبقي: {new_rem_after_pay:,.2f} ج.")
                                 st.rerun()
                     st.markdown("</div>", unsafe_allow_html=True)
 
