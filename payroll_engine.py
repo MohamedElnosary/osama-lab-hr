@@ -178,6 +178,15 @@ def _month_diff(start_ym: str, target_ym: str) -> int:
         return 0
 
 
+def _add_ym_offset_pe(ym_str: str, offset_m: int) -> str:
+    try:
+        yr, mo = [int(x) for x in str(ym_str or "").strip()[:7].split("-")]
+    except Exception:
+        return str(ym_str or "")[:7]
+    tot = (yr * 12 + (mo - 1)) + int(offset_m)
+    return f"{tot // 12:04d}-{(tot % 12) + 1:02d}"
+
+
 def get_employee_monthly_advances_summary(
     employee_id: str,
     payroll_month: str,
@@ -185,41 +194,95 @@ def get_employee_monthly_advances_summary(
 ) -> Dict[str, Any]:
     """
     حساب السلف المستحقة للخصم في شهر محدد:
-    لا يتم احتساب أو خصم أي سلفة إلا بعد اعتمادها رسمياً (gm_approved / approved).
+    - لا يتم احتساب أو خصم أي سلفة إلا بعد اعتمادها رسمياً (gm_approved / approved).
+    - يراعي السداد النقدي/الكاش المسجل للشهر أو المخصوم من الرصيد المتبقي.
+    - يراعي الأشهر المرحّلة (deferred_months) بحيث لا تُخصم في الشهر المرحّل وتُرحّل إلى ما بعد آخر شهر فيه سلف.
     """
     total_due = 0.0
     items: List[Dict[str, Any]] = []
+    target_ym = str(payroll_month or "")[:7]
 
     for adv in advances:
         if str(adv.get("employee_id")) != str(employee_id):
             continue
         if not is_advance_approved(adv):
             continue
-        rem_amt = float(adv.get("remaining_amount") or 0)
+        rem_amt = round_half_up_2(float(adv.get("remaining_amount") or 0))
         if rem_amt <= 0:
             continue
 
-        start_m = str(adv.get("start_payroll_month") or payroll_month)[:7]
-        offset = _month_diff(start_m, payroll_month[:7])
+        start_m = str(adv.get("start_payroll_month") or target_ym)[:7]
         cnt = max(1, int(adv.get("installments_count") or 1))
+        m_inst = round_half_up_2(float(adv.get("monthly_installment") or rem_amt))
+        l_inst = round_half_up_2(float(adv.get("last_installment_amount") or m_inst))
 
-        if offset < 0 or offset >= cnt:
+        raw_def = adv.get("deferred_months")
+        deferred_set = set()
+        if isinstance(raw_def, list):
+            deferred_set = {str(x).strip()[:7] for x in raw_def if str(x).strip()}
+        elif isinstance(raw_def, str) and raw_def.strip():
+            import json as _pe_json
+            try:
+                parsed_d = _pe_json.loads(raw_def)
+                if isinstance(parsed_d, list):
+                    deferred_set = {str(x).strip()[:7] for x in parsed_d if str(x).strip()}
+            except Exception:
+                deferred_set = {p.strip()[:7] for p in raw_def.split(",") if p.strip()}
+
+        # إذا كان الشهر المستهدف ضمن الأشهر المرحّلة لهذه السلفة فلا يُخصم في هذا الشهر
+        if target_ym in deferred_set:
             continue
 
-        m_inst = float(adv.get("monthly_installment") or rem_amt)
-        l_inst = float(adv.get("last_installment_amount") or m_inst)
-        inst_amt = l_inst if offset == cnt - 1 else m_inst
-        due = round_half_up_2(min(rem_amt, inst_amt))
+        # بناء جدول الأشهر الفعلي بعد استبعاد الأشهر المرحّلة وإلحاقها بعد آخر شهر مجدول
+        active_slots: List[Tuple[str, int]] = []
+        deferred_slots: List[int] = []
+        for idx_s in range(cnt):
+            slot_ym = _add_ym_offset_pe(start_m, idx_s)
+            if slot_ym in deferred_set:
+                deferred_slots.append(idx_s)
+            else:
+                active_slots.append((slot_ym, idx_s))
 
-        if due > 0:
-            total_due = round_half_up_2(total_due + due)
-            items.append({
-                "advance_id": adv.get("id"),
-                "installment_no": offset + 1,
-                "installments_count": cnt,
-                "due_amount": due,
-                "remaining_after": round_half_up_2(rem_amt - due),
-            })
+        last_active_ym = active_slots[-1][0] if active_slots else start_m
+        for d_i, orig_idx in enumerate(deferred_slots):
+            pushed_ym = _add_ym_offset_pe(last_active_ym, d_i + 1)
+            active_slots.append((pushed_ym, orig_idx))
+
+        raw_paid_map = adv.get("paid_by_month")
+        paid_map: Dict[str, float] = {}
+        if isinstance(raw_paid_map, dict):
+            for pk, pv in raw_paid_map.items():
+                try:
+                    paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
+                except Exception:
+                    pass
+        elif isinstance(raw_paid_map, str) and raw_paid_map.strip():
+            import json as _pe_json2
+            try:
+                pm_d = _pe_json2.loads(raw_paid_map)
+                if isinstance(pm_d, dict):
+                    for pk, pv in pm_d.items():
+                        paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
+            except Exception:
+                pass
+
+        for slot_ym, orig_idx in active_slots:
+            if slot_ym != target_ym:
+                continue
+            inst_amt = l_inst if orig_idx == cnt - 1 else m_inst
+            paid_in_m = round_half_up_2(float(paid_map.get(target_ym) or 0.0))
+            net_inst_due = round_half_up_2(max(0.0, inst_amt - paid_in_m))
+            due = round_half_up_2(min(rem_amt, net_inst_due))
+
+            if due > 0:
+                total_due = round_half_up_2(total_due + due)
+                items.append({
+                    "advance_id": adv.get("id"),
+                    "installment_no": orig_idx + 1,
+                    "installments_count": cnt,
+                    "due_amount": due,
+                    "remaining_after": round_half_up_2(rem_amt - due),
+                })
 
     return {"total_due": total_due, "items": items}
 
