@@ -7331,25 +7331,18 @@ def render_admin_and_staff(
 
         st.markdown('<div class="emp-admin-sec-center">تحديث المرتبات</div>', unsafe_allow_html=True)
 
-        # في واجهة RTL العمود الأول هو أقصى اليمين والعمود الثاني هو أقصى اليسار
-        top_split_r, top_split_l = st.columns([1.2, 1.8])
-        with top_split_r:
-            st.markdown('<div class="emp-admin-sec-center">الزيادة السنوية</div>', unsafe_allow_html=True)
-            st.markdown('<div class="sal-annual-compact-btn">', unsafe_allow_html=True)
-            st.download_button(
-                "الزيادة السنوية",
-                data=_build_annual_raise_sheet_excel_bytes(),
-                file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="download_annual_raise_sheet_btn",
-            )
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        with top_split_l:
-            st.markdown('<div class="emp-admin-sec-center">تحديث المرتبات</div>', unsafe_allow_html=True)
-            st.markdown('<div class="sal-three-btns-row">', unsafe_allow_html=True)
-            b3_1, b3_2, b3_3 = st.columns(3)
-            with b3_1:
+        # شريط 3 أزرار متناسقة في المنتصف بنفس شكل التبويبات العلوية (subtabs_pill_*)
+        with st.container(key="subtabs_pill_salary_update"):
+            sal_tab_c1, sal_tab_c2, sal_tab_c3 = st.columns(3)
+            with sal_tab_c1:
+                st.download_button(
+                    "📈 الزيادة السنوية",
+                    data=_build_annual_raise_sheet_excel_bytes(),
+                    file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_annual_raise_sheet_btn",
+                )
+            with sal_tab_c2:
                 st.download_button(
                     "📄 نموذج تحديث المرتبات",
                     data=sal_tmpl_buf.getvalue(),
@@ -7357,25 +7350,16 @@ def render_admin_and_staff(
                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     key="download_bulk_salary_template_btn",
                 )
-            with b3_2:
+            with sal_tab_c3:
                 if st.button(
                     "📤 رفع المرتبات",
-                    type="primary",
+                    type="primary" if st.session_state.get("show_bulk_salary_uploader_box", False) else "secondary",
                     key="toggle_bulk_salary_uploader_btn",
                 ):
                     st.session_state["show_bulk_salary_uploader_box"] = not bool(
                         st.session_state.get("show_bulk_salary_uploader_box", False)
                     )
                     st.rerun()
-            with b3_3:
-                st.download_button(
-                    "📈 الزيادة السنوية",
-                    data=_build_annual_raise_sheet_excel_bytes(),
-                    file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key="download_annual_raise_sheet_btn_side",
-                )
-            st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
 
