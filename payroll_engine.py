@@ -245,30 +245,53 @@ def _parse_deferrals_pe(adv: Dict[str, Any], default_target_ym: str = "") -> Tup
 
 def get_advance_effective_schedule(adv: Dict[str, Any], fallback_ym: str = "") -> List[Dict[str, Any]]:
     """
-    بناء الجدول الفعلي للأقساط بالترتيب الزمني بعد تطبيق أي ترحيل:
+    بناء الجدول الفعلي للأقساط بالترتيب الزمني بعد تطبيق أي ترحيل أو سداد شهري:
+    - يتم بناء الأقساط الأصلية من إجمالي السلفة (total_amount) عند وجود سداد شهري في paid_by_month،
+      حتى لا يُحذف آخر شهر عند سداد شهر معين (مثل شهر 12).
     - القسط المرحّل من شهر (from) يُزال من (from) ويُوضع في الشهر المرحّل إليه (to).
-    - إذا تم ترحيل قسط (2026-12) إلى (2027-01)، يصبح شهر السداد الفعلي (2027-01) ولا يوجد شيء في (2026-12).
     """
+    import json as _pe_json_s
+
     rem_amt = round_half_up_2(float(adv.get("remaining_amount") or 0))
+    tot_amt = round_half_up_2(float(adv.get("total_amount") or rem_amt))
     if rem_amt <= 0 or str(adv.get("status") or "").strip().lower() == "settled":
         return []
 
+    raw_paid_map = adv.get("paid_by_month")
+    paid_map: Dict[str, float] = {}
+    if isinstance(raw_paid_map, dict):
+        for pk, pv in raw_paid_map.items():
+            try:
+                paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
+            except Exception:
+                pass
+    elif isinstance(raw_paid_map, str) and raw_paid_map.strip():
+        try:
+            pm_d = _pe_json_s.loads(raw_paid_map)
+            if isinstance(pm_d, dict):
+                for pk, pv in pm_d.items():
+                    paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
+        except Exception:
+            pass
+
     start_m = str(adv.get("start_payroll_month") or fallback_ym)[:7]
     cnt = max(1, int(adv.get("installments_count") or 1))
-    m_inst = round_half_up_2(float(adv.get("monthly_installment") or rem_amt))
+    m_inst = round_half_up_2(float(adv.get("monthly_installment") or (tot_amt / cnt)))
     l_inst = round_half_up_2(float(adv.get("last_installment_amount") or m_inst))
 
     def_pairs, deferred_from_set = _parse_deferrals_pe(adv)
 
-    # بناء الأقساط الأصلية المجدولة
+    # نستخدم total_amount إذا كان هناك سجل paid_by_month حتى لا يُحذف آخر شهر عند سداد شهر أول/أوسط
+    base_build_amt = tot_amt if (paid_map and tot_amt > 0) else rem_amt
+
     raw_slots: List[Dict[str, Any]] = []
-    rem_left = rem_amt
+    left_to_build = base_build_amt
     for idx_s in range(cnt):
-        if rem_left <= 0:
+        if left_to_build <= 0:
             break
         slot_ym = _add_ym_offset_pe(start_m, idx_s)
         inst_amt = l_inst if idx_s == cnt - 1 else m_inst
-        inst_amt = round_half_up_2(min(rem_left, inst_amt))
+        inst_amt = round_half_up_2(min(left_to_build, inst_amt))
         if inst_amt <= 0:
             continue
         raw_slots.append({
@@ -277,22 +300,25 @@ def get_advance_effective_schedule(adv: Dict[str, Any], fallback_ym: str = "") -
             "installments_count": cnt,
             "amount": inst_amt,
         })
-        rem_left = round_half_up_2(rem_left - inst_amt)
+        left_to_build = round_half_up_2(left_to_build - inst_amt)
 
-    # نقل الأقساط التي تم ترحيلها من شهرها إلى الشهر المرحّل إليه
+    # نقل الأقساط المرحّلة من شهرها إلى الشهر المرحّل إليه
     moved_slots: List[Dict[str, Any]] = []
     kept_slots: List[Dict[str, Any]] = []
 
     pair_by_from: Dict[str, str] = {}
     for dp in def_pairs:
-        if dp.get("from") and dp.get("to"):
-            pair_by_from[dp["from"]] = dp["to"]
+        f_k = str(dp.get("from") or "").strip()[:7]
+        t_k = str(dp.get("to") or "").strip()[:7]
+        if f_k and t_k:
+            pair_by_from[f_k] = t_k
 
     for sl in raw_slots:
-        if sl["ym"] in deferred_from_set:
-            dest_ym = pair_by_from.get(sl["ym"])
+        s_ym = str(sl["ym"])[:7]
+        if s_ym in deferred_from_set:
+            dest_ym = pair_by_from.get(s_ym)
             if not dest_ym:
-                base_last = max([s["ym"] for s in raw_slots] or [sl["ym"]])
+                base_last = max([s["ym"] for s in raw_slots] or [s_ym])
                 dest_ym = _add_ym_offset_pe(base_last, 1)
             moved_slots.append({
                 "ym": dest_ym,
@@ -303,11 +329,9 @@ def get_advance_effective_schedule(adv: Dict[str, Any], fallback_ym: str = "") -
         else:
             kept_slots.append(dict(sl))
 
-    # إذا لم يكن هناك قسط أصلي مسجل في الشهر المرحّل منه (مثلاً سلفة مستوردة)، ننقل قسطاً من المتبقي إلى شهر الترحيل
     if not moved_slots and def_pairs:
         for dp in def_pairs:
-            f_ym = dp.get("from") or ""
-            t_ym = dp.get("to") or ""
+            t_ym = str(dp.get("to") or "").strip()[:7]
             if t_ym and rem_amt > 0:
                 amt_m = round_half_up_2(min(rem_amt, m_inst if m_inst > 0 else rem_amt))
                 moved_slots.append({
@@ -319,6 +343,32 @@ def get_advance_effective_schedule(adv: Dict[str, Any], fallback_ym: str = "") -
 
     combined = kept_slots + moved_slots
     combined.sort(key=lambda x: str(x.get("ym") or ""))
+
+    # طرح المدفوع لكل شهر من نفس الشهر تحديداً
+    if paid_map:
+        for sl in combined:
+            sl["_avail_amt"] = round_half_up_2(float(sl.get("amount") or 0))
+        for pm_k, pm_v in paid_map.items():
+            pm_amt_c = round_half_up_2(float(pm_v or 0.0))
+            if pm_amt_c <= 0:
+                continue
+            for sl in combined:
+                if str(sl.get("ym") or "")[:7] == str(pm_k)[:7]:
+                    cur_av = round_half_up_2(float(sl.get("_avail_amt") or 0))
+                    if cur_av > 0:
+                        ded_now = round_half_up_2(min(cur_av, pm_amt_c))
+                        sl["_avail_amt"] = round_half_up_2(cur_av - ded_now)
+                        pm_amt_c = round_half_up_2(pm_amt_c - ded_now)
+                        if pm_amt_c <= 0:
+                            break
+        filtered = []
+        for sl in combined:
+            av = round_half_up_2(float(sl.get("_avail_amt") or 0))
+            if av > 0:
+                sl["amount"] = av
+                filtered.append(sl)
+        return filtered
+
     return combined
 
 
@@ -328,13 +378,8 @@ def get_employee_monthly_advances_summary(
     advances: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    حساب السلف المستحقة للخصم في شهر محدد:
-    - لا يتم احتساب أو خصم أي سلفة إلا بعد اعتمادها رسمياً (gm_approved / approved).
-    - يراعي السداد النقدي/الكاش المسجل للشهر أو المخصوم من الرصيد المتبقي.
-    - يراعي الترحيل بحيث لا تُخصم من الشهر المرحّل منه وتُخصم من الشهر المرحّل إليه.
+    حساب السلف المستحقة للخصم في شهر محدد بدقة بعد تطبيق السداد الشهري والترحيل.
     """
-    import json as _pe_json2
-
     total_due = 0.0
     items: List[Dict[str, Any]] = []
     target_ym = str(payroll_month or "")[:7]
@@ -350,57 +395,11 @@ def get_employee_monthly_advances_summary(
         if rem_amt <= 0:
             continue
 
-        raw_paid_map = adv.get("paid_by_month")
-        paid_map: Dict[str, float] = {}
-        if isinstance(raw_paid_map, dict):
-            for pk, pv in raw_paid_map.items():
-                try:
-                    paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
-                except Exception:
-                    pass
-        elif isinstance(raw_paid_map, str) and raw_paid_map.strip():
-            try:
-                pm_d = _pe_json2.loads(raw_paid_map)
-                if isinstance(pm_d, dict):
-                    for pk, pv in pm_d.items():
-                        paid_map[str(pk).strip()[:7]] = round_half_up_2(float(pv or 0))
-            except Exception:
-                pass
-
         eff_sched = get_advance_effective_schedule(adv, fallback_ym=target_ym)
-        # حساب إجمالي المسدد والمخصوم مسبقاً من الجدول الفعلي بحيث يخصم السداد من الشهر المراد تسديده بدقة
-        paid_total_map = round_half_up_2(sum(float(v or 0.0) for v in paid_map.values()))
-        # نطرح المسدد من الأقساط المطابقة للشهر المحدد في paid_map أولاً، ثم أي فائض إضافي من أول الأقساط
-        rem_paid_credit = paid_total_map
-        for pm_k, pm_v in paid_map.items():
-            pm_amt_c = round_half_up_2(float(pm_v or 0.0))
-            if pm_amt_c <= 0:
-                continue
-            for sl in eff_sched:
-                if str(sl.get("ym") or "")[:7] == str(pm_k)[:7] and float(sl.get("_avail_amt", sl.get("amount") or 0)) > 0:
-                    cur_av = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
-                    ded_now = round_half_up_2(min(cur_av, pm_amt_c))
-                    sl["_avail_amt"] = round_half_up_2(cur_av - ded_now)
-                    pm_amt_c = round_half_up_2(pm_amt_c - ded_now)
-                    rem_paid_credit = round_half_up_2(max(0.0, rem_paid_credit - ded_now))
-                    if pm_amt_c <= 0:
-                        break
-        if rem_paid_credit > 0:
-            for sl in eff_sched:
-                if rem_paid_credit <= 0:
-                    break
-                cur_av = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
-                if cur_av > 0:
-                    ded_now = round_half_up_2(min(cur_av, rem_paid_credit))
-                    sl["_avail_amt"] = round_half_up_2(cur_av - ded_now)
-                    rem_paid_credit = round_half_up_2(rem_paid_credit - ded_now)
-
         for sl in eff_sched:
             if str(sl.get("ym") or "")[:7] != target_ym:
                 continue
-            net_inst_due = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
-            due = round_half_up_2(min(rem_amt, net_inst_due))
-
+            due = round_half_up_2(min(rem_amt, float(sl.get("amount") or 0)))
             if due > 0:
                 total_due = round_half_up_2(total_due + due)
                 items.append({
