@@ -520,6 +520,101 @@ def _build_remaining_schedule_for_employee(
     }
 
 
+
+
+def _hydrate_advances_from_audit_log(advances: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """دمج بيانات السداد الشهري (paid_by_month) والترحيلات (deferrals) من audit_log لضمان عدم ضياعها حتى لو لم تكن الأعمدة موجودة في جدول advances."""
+    if not advances:
+        return advances
+    import json as _h_json
+
+    paid_extra: Dict[str, Dict[str, float]] = {}
+    defer_extra: Dict[str, List[Dict[str, str]]] = {}
+
+    try:
+        rows = _fetch_table_notif("audit_log", order_by="created_at", desc=False, limit=1500)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            act = str(row.get("action") or "").strip()
+            det = str(row.get("details") or "").strip()
+            if "META::" not in det:
+                continue
+            meta_str = det.split("META::", 1)[1].strip()
+            try:
+                meta = _h_json.loads(meta_str)
+            except Exception:
+                continue
+            if not isinstance(meta, dict):
+                continue
+            adv_id = str(meta.get("advance_id") or "").strip()
+            if not adv_id:
+                continue
+            if act == "pay_advance_month_cash":
+                ym_k = str(meta.get("ym") or "")[:7]
+                amt_v = round_half_up_2(float(meta.get("amount") or 0))
+                if ym_k and amt_v > 0:
+                    paid_extra.setdefault(adv_id, {})
+                    paid_extra[adv_id][ym_k] = round_half_up_2(paid_extra[adv_id].get(ym_k, 0.0) + amt_v)
+            elif act == "defer_advance_month":
+                f_ym = str(meta.get("from") or "")[:7]
+                t_ym = str(meta.get("to") or "")[:7]
+                if f_ym and t_ym:
+                    defer_extra.setdefault(adv_id, [])
+                    defer_extra[adv_id] = [p for p in defer_extra[adv_id] if str(p.get("from") or "")[:7] != f_ym]
+                    defer_extra[adv_id].append({"from": f_ym, "to": t_ym})
+    except Exception:
+        return advances
+
+    out_advs: List[Dict[str, Any]] = []
+    for adv in advances:
+        aid = str(adv.get("id") or "").strip()
+        if aid not in paid_extra and aid not in defer_extra:
+            out_advs.append(adv)
+            continue
+        a_copy = dict(adv)
+        if aid in paid_extra:
+            raw_pm = a_copy.get("paid_by_month")
+            cur_pm: Dict[str, float] = {}
+            if isinstance(raw_pm, dict):
+                cur_pm = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm.items()}
+            elif isinstance(raw_pm, str) and raw_pm.strip():
+                try:
+                    p_d = _h_json.loads(raw_pm)
+                    if isinstance(p_d, dict):
+                        cur_pm = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in p_d.items()}
+                except Exception:
+                    pass
+            # نستخدم الأعلى بين الجدول و audit_log لكل شهر حتى لا يتضاعف المبلغ
+            for ym_k, amt_v in paid_extra[aid].items():
+                cur_pm[ym_k] = max(round_half_up_2(float(cur_pm.get(ym_k) or 0)), round_half_up_2(amt_v))
+            a_copy["paid_by_month"] = cur_pm
+        if aid in defer_extra:
+            raw_df = a_copy.get("deferrals")
+            cur_df: List[Dict[str, str]] = []
+            if isinstance(raw_df, list):
+                cur_df = [dict(x) for x in raw_df if isinstance(x, dict)]
+            elif isinstance(raw_df, str) and raw_df.strip():
+                try:
+                    p_l = _h_json.loads(raw_df)
+                    if isinstance(p_l, list):
+                        cur_df = [dict(x) for x in p_l if isinstance(x, dict)]
+                except Exception:
+                    pass
+            for dp in defer_extra[aid]:
+                f_k = str(dp.get("from") or "")[:7]
+                cur_df = [p for p in cur_df if str(p.get("from") or "")[:7] != f_k]
+                cur_df.append(dp)
+            a_copy["deferrals"] = cur_df
+            dm_set = {str(p.get("from") or "")[:7] for p in cur_df if str(p.get("from") or "").strip()}
+            raw_dm = a_copy.get("deferred_months")
+            if isinstance(raw_dm, list):
+                dm_set.update(str(x)[:7] for x in raw_dm if str(x).strip())
+            a_copy["deferred_months"] = sorted(dm_set)
+        out_advs.append(a_copy)
+    return out_advs
+
+
 def _get_subordinate_employees(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -3391,6 +3486,7 @@ def render_advances_module(
     advances: List[Dict[str, Any]],
 ) -> None:
     apply_full_rtl_styles()
+    advances = _hydrate_advances_from_audit_log(advances)
     _uid_mark = str(current_user.get("id") or "")
     _my_ids_mark = _emp_identifiers(current_user)
     _sub_ids_mark = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
@@ -4570,14 +4666,14 @@ def render_advances_module(
                                     except Exception:
                                         upd_p.pop("paid_by_month", None)
                                         update_record("advances", a_o["id"], upd_p)
-                                write_audit_log(
-                                    "advances",
-                                    "pay_advance_month_cash",
-                                    "سداد",
-                                    f"سداد قسط شهر {ym_row} بقيمة {slot_amt:,.2f} ج للموظف {madv_emp.get('name_ar')}",
-                                    by_name=current_user.get("name_ar", ""),
-                                    by_user_id=user_id,
-                                )
+                                    write_audit_log(
+                                        "advances",
+                                        "pay_advance_month_cash",
+                                        "سداد",
+                                        f"سداد قسط شهر {ym_row} بقيمة {pay_v:,.2f} ج للموظف {madv_emp.get('name_ar')} | META::{_madv_json.dumps({'advance_id': str(a_o['id']), 'ym': ym_row, 'amount': float(pay_v)}, ensure_ascii=False)}",
+                                        by_name=current_user.get("name_ar", ""),
+                                        by_user_id=user_id,
+                                    )
                                 st.success(f"✅ تم سداد سلفة شهر ({ym_row}) بقيمة {slot_amt:,.2f} ج وإزالتها من الشاشة وتتبع السلف والمرتب.")
                                 st.rerun()
                         with rc4:
@@ -4665,14 +4761,14 @@ def render_advances_module(
                                         except Exception:
                                             upd_d.pop("deferrals", None)
                                             update_record("advances", a_o["id"], upd_d)
-                                    write_audit_log(
-                                        "advances",
-                                        "defer_advance_month",
-                                        "ترحيل",
-                                        f"ترحيل سلفة شهر {defer_open_ym} إلى شهر {dst_clean} للموظف {madv_emp.get('name_ar')}",
-                                        by_name=current_user.get("name_ar", ""),
-                                        by_user_id=user_id,
-                                    )
+                                        write_audit_log(
+                                            "advances",
+                                            "defer_advance_month",
+                                            "ترحيل",
+                                            f"ترحيل سلفة شهر {defer_open_ym} إلى شهر {dst_clean} للموظف {madv_emp.get('name_ar')} | META::{_madv_json.dumps({'advance_id': str(a_o['id']), 'from': defer_open_ym, 'to': dst_clean}, ensure_ascii=False)}",
+                                            by_name=current_user.get("name_ar", ""),
+                                            by_user_id=user_id,
+                                        )
                                     st.session_state.pop("gm_madv_defer_open_ym", None)
                                     st.success(f"✅ تم ترحيل سلفة شهر ({defer_open_ym}) إلى شهر ({dst_clean}) بنجاح.")
                                     st.rerun()
@@ -4708,6 +4804,7 @@ def render_attendance_and_payroll(
     leave_requests: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
+    advances = _hydrate_advances_from_audit_log(advances)
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id"))
     my_ids = _emp_identifiers(current_user)
