@@ -4152,7 +4152,6 @@ def render_advances_module(
                                 st.rerun()
 
         st.divider()
-        st.markdown('<div class="pr-adv-sec-bold">إنشاء سلفة يدوياً</div>', unsafe_allow_html=True)
         man_adv_emps = {
             f"{e.get('name_ar')} (#{e.get('employee_no')})": e
             for e in active_emps_for_tmpl
@@ -4160,7 +4159,39 @@ def render_advances_module(
         if not man_adv_emps:
             st.info("لا يوجد موظفون نشطون حالياً.")
         else:
-            mc_e, mc_t, mc_c, mc_s = st.columns(4)
+            st.markdown(
+                """
+                <style>
+                    .gm-man-adv-compact-row [data-testid="stHorizontalBlock"] {
+                        gap: 8px !important;
+                        align-items: flex-end !important;
+                    }
+                    .gm-man-adv-btn-compact {
+                        display: flex !important;
+                        justify-content: center !important;
+                        margin-top: 10px !important;
+                    }
+                    .gm-man-adv-btn-compact .stButton {
+                        width: auto !important;
+                        margin: 0 auto !important;
+                    }
+                    .gm-man-adv-btn-compact .stButton > button {
+                        width: auto !important;
+                        min-width: 140px !important;
+                        min-height: 36px !important;
+                        padding: 0.3rem 1.0rem !important;
+                        font-size: 14px !important;
+                        font-weight: 800 !important;
+                        border-radius: 9px !important;
+                        white-space: nowrap !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            st.markdown('<div class="gm-man-adv-compact-row">', unsafe_allow_html=True)
+            mc_e, mc_t, mc_c, mc_s, mc_inst_col, mc_rsn_col = st.columns([1.8, 1.1, 0.9, 1.0, 1.0, 1.6])
             with mc_e:
                 st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
                 sel_man_adv_emp_lbl = st.selectbox(
@@ -4202,7 +4233,6 @@ def render_advances_module(
             man_mode = "single_month" if int(man_inst_cnt) <= 1 else "installments_count"
             man_sched = calculate_advance_schedule(float(man_tot_amt), man_mode, int(man_inst_cnt), 0.0)
 
-            mc_inst_col, mc_rsn_col = st.columns([1.2, 2.8])
             with mc_inst_col:
                 st.markdown('<div class="pr-adv-lbl-center">القسط الشهري</div>', unsafe_allow_html=True)
                 st.text_input(
@@ -4220,14 +4250,15 @@ def render_advances_module(
                     key="gm_man_adv_reason_inp",
                     label_visibility="collapsed",
                 )
+            st.markdown("</div>", unsafe_allow_html=True)
 
-            _, mid_man_save_col, _ = st.columns([1.3, 2.4, 1.3])
+            st.markdown('<div class="gm-man-adv-btn-compact">', unsafe_allow_html=True)
+            _, mid_man_save_col, _ = st.columns([2.0, 1.2, 2.0])
             with mid_man_save_col:
                 if st.button(
                     "➕ إنشاء سلفة",
                     type="primary",
                     key="gm_man_adv_save_btn",
-                    use_container_width=True,
                 ):
                     chosen_man_emp = man_adv_emps[sel_man_adv_emp_lbl]
                     clean_m_ym = str(man_start_ym or cur_cycle_ym).strip()[:7]
@@ -4260,6 +4291,7 @@ def render_advances_module(
                         )
                         st.success(f"✅ تم إنشاء واعتماد سلفة الموظف ({chosen_man_emp.get('name_ar')}) بنجاح.")
                         st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown("</div>", unsafe_allow_html=True)
 
