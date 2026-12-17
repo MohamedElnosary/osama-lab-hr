@@ -1312,6 +1312,9 @@ def render_basic_employee_profile(
     emp_name_disp = str(current_user.get("name_ar") or "—").strip()
     job_title_disp = str(current_user.get("job_title") or current_user.get("role") or "—").strip()
 
+    h_dt_obj = parse_date_safe(current_user.get("hire_date"))
+    hire_date_disp = h_dt_obj.strftime("%d/%m/%Y") if h_dt_obj else (str(current_user.get("hire_date") or "—")[:10] or "—")
+
     st.markdown(
         """
         <style>
@@ -1335,7 +1338,7 @@ def render_basic_employee_profile(
                 background: #dbeafe;
                 color: #0f172a;
                 font-weight: 800 !important;
-                font-size: 16.5px !important;
+                font-size: 16px !important;
                 padding: 12px 14px;
                 border: 1px solid #cbd5e1;
                 text-align: center !important;
@@ -1346,38 +1349,49 @@ def render_basic_employee_profile(
                 background: #ffffff;
                 color: #0f172a;
                 font-weight: 700 !important;
-                font-size: 16.5px !important;
+                font-size: 16px !important;
                 padding: 12px 14px;
                 border: 1px solid #cbd5e1;
                 text-align: center !important;
                 width: 28%;
             }
             .emp-prof-tbl td.emp-name-big {
-                font-size: 18px !important;
+                font-size: 17.5px !important;
                 font-weight: 800 !important;
                 color: #0f4c5c !important;
             }
+            .pwd-actions-bar {
+                display: flex !important;
+                justify-content: center !important;
+                align-items: center !important;
+                gap: 10px !important;
+                margin: 8px auto 12px auto !important;
+            }
             .pwd-sec-heading {
-                font-size: 17px !important;
+                font-size: 16.5px !important;
                 font-weight: 800 !important;
                 color: #0f4c5c !important;
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 6px 0 12px 0 !important;
+                margin: 4px 0 10px 0 !important;
             }
             .pwd-compact-wrap {
-                max-width: 460px !important;
+                max-width: 440px !important;
                 margin: 0 auto !important;
+                background: #f8fafc !important;
+                border: 1.5px solid #cbd5e1 !important;
+                border-radius: 12px !important;
+                padding: 14px 18px !important;
             }
             .pwd-lbl-center {
-                font-size: 14.5px !important;
+                font-size: 14px !important;
                 font-weight: 800 !important;
                 color: #0f172a !important;
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 8px 0 4px 0 !important;
+                margin: 6px 0 3px 0 !important;
             }
             .pwd-compact-wrap [data-testid="stTextInput"] {
                 max-width: 340px !important;
@@ -1386,7 +1400,7 @@ def render_basic_employee_profile(
             .pwd-compact-wrap input {
                 text-align: center !important;
                 font-weight: 700 !important;
-                font-size: 15px !important;
+                font-size: 14.5px !important;
             }
         </style>
         """,
@@ -1404,6 +1418,12 @@ def render_basic_employee_profile(
         f"<td>{job_title_disp}</td>"
         "</tr>"
         "<tr>"
+        "<th>تاريخ التعيين</th>"
+        f"<td>{hire_date_disp}</td>"
+        "<th>المرتب الأساسي</th>"
+        f"<td>{base_sal_val:,.2f} جنيه</td>"
+        "</tr>"
+        "<tr>"
         "<th>السينيور</th>"
         f"<td>{senior_name}</td>"
         "<th>المدير المباشر</th>"
@@ -1415,10 +1435,6 @@ def render_basic_employee_profile(
         "<th>عدد ساعات العمل</th>"
         f"<td>{hrs_text}</td>"
         "</tr>"
-        "<tr>"
-        "<th>المرتب الأساسي</th>"
-        f"<td colspan='3'>{base_sal_val:,.2f} جنيه</td>"
-        "</tr>"
         "</tbody>"
         "</table>"
         "</div>"
@@ -1426,26 +1442,21 @@ def render_basic_employee_profile(
     st.markdown(profile_table_html, unsafe_allow_html=True)
 
     st.divider()
-    st.markdown('<div class="pwd-sec-heading">🔑 تغيير الباسورد</div>', unsafe_allow_html=True)
-    st.markdown('<div class="pwd-compact-wrap">', unsafe_allow_html=True)
-    with st.form("profile_pwd_update_form", clear_on_submit=True):
-        st.markdown('<div class="pwd-lbl-center">الباسورد الحالي</div>', unsafe_allow_html=True)
-        old_p = st.text_input("الباسورد الحالي", type="password", label_visibility="collapsed")
 
-        st.markdown('<div class="pwd-lbl-center">الباسورد الجديد</div>', unsafe_allow_html=True)
-        new_p = st.text_input("الباسورد الجديد", type="password", label_visibility="collapsed")
-
-        st.markdown('<div class="pwd-lbl-center">تأكيد الباسورد الجديد</div>', unsafe_allow_html=True)
-        conf_p = st.text_input("تأكيد الباسورد الجديد", type="password", label_visibility="collapsed")
-
-        st.write("")
-        b_save, b_ref = st.columns(2)
-        with b_save:
-            do_save_pwd_btn = st.form_submit_button("💾 تغيير الباسورد", type="primary", use_container_width=True)
-        with b_ref:
-            do_refresh_btn = st.form_submit_button("🔄 تحديث البيانات", use_container_width=True)
-
-        if do_refresh_btn:
+    # مقترح 3: طيّ نموذج تغيير الباسورد افتراضياً مع إتاحة زر تحديث البيانات بجانبه
+    show_pwd_form = bool(st.session_state.get("profile_show_pwd_form", False))
+    _, mid_b1, mid_b2, _ = st.columns([1.4, 1.4, 1.4, 1.4])
+    with mid_b1:
+        if st.button(
+            "🔑 تغيير الباسورد",
+            type="primary" if show_pwd_form else "secondary",
+            key="toggle_profile_pwd_form_btn",
+            use_container_width=True,
+        ):
+            st.session_state["profile_show_pwd_form"] = not show_pwd_form
+            st.rerun()
+    with mid_b2:
+        if st.button("🔄 تحديث البيانات", key="profile_refresh_data_btn", use_container_width=True):
             for k in [
                 "live_org_patch",
                 "local_regulations_store",
@@ -1459,28 +1470,56 @@ def render_basic_employee_profile(
             st.success("✅ تم تحديث البيانات.")
             st.rerun()
 
-        if do_save_pwd_btn:
-            cur_saved = str(current_user.get("pin_code") or "").strip()
-            if cur_saved and old_p.strip() != cur_saved:
-                st.error("❌ الباسورد الحالي غير صحيح.")
-            elif len(new_p.strip()) < 3:
-                st.error("❌ يرجى إدخال باسورد جديد لا يقل عن 3 أحرف/أرقام.")
-            elif new_p.strip() != conf_p.strip():
-                st.error("❌ الباسورد الجديد غير متطابق مع التأكيد.")
-            else:
-                update_record("employees", current_user["id"], {"pin_code": new_p.strip()})
-                st.session_state["current_user"] = {**current_user, "pin_code": new_p.strip()}
-                write_audit_log(
-                    "employees",
-                    "change_password",
-                    "تعديل",
-                    f"تغيير الباسورد للموظف {current_user.get('name_ar')}",
-                    by_name=current_user.get("name_ar", ""),
-                    by_user_id=str(current_user.get("id") or ""),
-                )
-                st.success("✅ تم تغيير الباسورد بنجاح.")
+    if st.session_state.get("profile_pwd_success_flash"):
+        st.success(st.session_state.pop("profile_pwd_success_flash"))
+
+    if show_pwd_form:
+        st.markdown('<div class="pwd-compact-wrap">', unsafe_allow_html=True)
+        st.markdown('<div class="pwd-sec-heading">🔑 تغيير كلمة المرور</div>', unsafe_allow_html=True)
+        with st.form("profile_pwd_update_form", clear_on_submit=True):
+            st.markdown('<div class="pwd-lbl-center">الباسورد الحالي</div>', unsafe_allow_html=True)
+            old_p = st.text_input("الباسورد الحالي", type="password", label_visibility="collapsed")
+
+            st.markdown('<div class="pwd-lbl-center">الباسورد الجديد</div>', unsafe_allow_html=True)
+            new_p = st.text_input("الباسورد الجديد", type="password", label_visibility="collapsed")
+
+            st.markdown('<div class="pwd-lbl-center">تأكيد الباسورد الجديد</div>', unsafe_allow_html=True)
+            conf_p = st.text_input("تأكيد الباسورد الجديد", type="password", label_visibility="collapsed")
+
+            st.write("")
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                do_save_pwd_btn = st.form_submit_button("💾 حفظ الباسورد", type="primary", use_container_width=True)
+            with fc2:
+                do_cancel_pwd_btn = st.form_submit_button("✖️ إلغاء", use_container_width=True)
+
+            if do_cancel_pwd_btn:
+                st.session_state["profile_show_pwd_form"] = False
                 st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
+
+            if do_save_pwd_btn:
+                cur_saved = str(current_user.get("pin_code") or "").strip()
+                if cur_saved and old_p.strip() != cur_saved:
+                    st.error("❌ الباسورد الحالي غير صحيح.")
+                elif len(new_p.strip()) < 3:
+                    st.error("❌ يرجى إدخال باسورد جديد لا يقل عن 3 أحرف/أرقام.")
+                elif new_p.strip() != conf_p.strip():
+                    st.error("❌ الباسورد الجديد غير متطابق مع التأكيد.")
+                else:
+                    update_record("employees", current_user["id"], {"pin_code": new_p.strip()})
+                    st.session_state["current_user"] = {**current_user, "pin_code": new_p.strip()}
+                    write_audit_log(
+                        "employees",
+                        "change_password",
+                        "تعديل",
+                        f"تغيير الباسورد للموظف {current_user.get('name_ar')}",
+                        by_name=current_user.get("name_ar", ""),
+                        by_user_id=str(current_user.get("id") or ""),
+                    )
+                    st.session_state["profile_show_pwd_form"] = False
+                    st.session_state["profile_pwd_success_flash"] = "✅ تم تغيير الباسورد بنجاح."
+                    st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
 
 
 # =====================================================================
