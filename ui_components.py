@@ -4412,11 +4412,11 @@ def render_advances_module(
                 cur_cnt_a = max(1, int(target_adv.get("installments_count") or 1))
                 cur_start_a = str(target_adv.get("start_payroll_month") or cur_cycle_ym)[:7]
 
-                if st.session_state.get("gm_madv_active_op") not in ("pay", "defer", "edit"):
+                if st.session_state.get("gm_madv_active_op") not in ("pay", "defer"):
                     st.session_state["gm_madv_active_op"] = "pay"
 
                 st.markdown('<div class="madv-act-row">', unsafe_allow_html=True)
-                op_c1, op_c2, op_c3 = st.columns(3)
+                op_c1, op_c2 = st.columns(2)
                 with op_c1:
                     if st.button(
                         "💵 سداد",
@@ -4434,15 +4434,6 @@ def render_advances_module(
                         use_container_width=True,
                     ):
                         st.session_state["gm_madv_active_op"] = "defer"
-                        st.rerun()
-                with op_c3:
-                    if st.button(
-                        "✏️ تعديل",
-                        type="primary" if st.session_state["gm_madv_active_op"] == "edit" else "secondary",
-                        key="gm_madv_op_btn_edit",
-                        use_container_width=True,
-                    ):
-                        st.session_state["gm_madv_active_op"] = "edit"
                         st.rerun()
                 st.markdown("</div>", unsafe_allow_html=True)
 
@@ -4562,11 +4553,11 @@ def render_advances_module(
                                 st.rerun()
                     st.markdown("</div>", unsafe_allow_html=True)
 
-                # 2) ترحيل السلفة (قسط شهر واحد أو عدة أشهر)
-                elif active_op == "defer":
+                # 2) ترحيل السلفة
+                else:
                     rem_sched_info = _build_remaining_schedule_for_employee(
                         str(madv_emp.get("id") or ""),
-                        str(madv_target_ym or cur_cycle_ym)[:7],
+                        str(cur_cycle_ym)[:7],
                         emp_madv_list,
                     )
                     last_adv_month_now = (
@@ -4574,156 +4565,83 @@ def render_advances_module(
                         if rem_sched_info.get("end_month") not in (None, "", "—")
                         else _add_months_ym(cur_start_a, cur_cnt_a - 1)
                     )
-                    next_defer_month = _add_months_ym(last_adv_month_now, 1)
+                    default_defer_to_ym = _add_months_ym(last_adv_month_now, 1)
 
                     st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
                     st.markdown('<div class="pr-adv-sec-bold">ترحيل السلفة</div>', unsafe_allow_html=True)
 
-                    info_d1, info_d2 = st.columns(2)
-                    info_d1.info(f"📅 **آخر شهر فيه سلف حالياً:** `{last_adv_month_now}`")
-                    info_d2.success(f"⏭️ **الشهر الذي سيتم الترحيل إليه:** `{next_defer_month}`")
-
-                    dc_m1, dc_m2 = st.columns(2)
+                    dc_m1, dc_m2, dc_m3 = st.columns(3)
                     with dc_m1:
-                        st.markdown('<div class="pr-adv-lbl-center">عدد الأشهر المراد ترحيلها</div>', unsafe_allow_html=True)
-                        defer_months_cnt = st.number_input(
-                            "عدد الأشهر المراد ترحيلها",
-                            min_value=1,
-                            max_value=24,
-                            value=1,
-                            step=1,
-                            key="gm_madv_defer_cnt",
+                        st.markdown('<div class="pr-adv-lbl-center">آخر شهر فيه سلفة</div>', unsafe_allow_html=True)
+                        st.text_input(
+                            "آخر شهر فيه سلفة",
+                            value=str(last_adv_month_now),
+                            disabled=True,
+                            key=f"gm_madv_last_adv_box_{target_adv.get('id')}_{last_adv_month_now}",
                             label_visibility="collapsed",
                         )
                     with dc_m2:
-                        st.markdown('<div class="pr-adv-lbl-center">شهر الترحيل المقترح</div>', unsafe_allow_html=True)
-                        st.text_input(
-                            "شهر الترحيل المقترح",
-                            value=_add_months_ym(last_adv_month_now, int(defer_months_cnt)),
-                            disabled=True,
-                            key=f"gm_madv_defer_target_prev_{last_adv_month_now}_{defer_months_cnt}",
+                        st.markdown('<div class="pr-adv-lbl-center">الشهر المراد ترحيله</div>', unsafe_allow_html=True)
+                        source_defer_ym = st.text_input(
+                            "الشهر المراد ترحيله",
+                            value=str(cur_cycle_ym)[:7],
+                            key=f"gm_madv_source_defer_ym_{target_adv.get('id')}",
+                            label_visibility="collapsed",
+                        )
+                    with dc_m3:
+                        st.markdown('<div class="pr-adv-lbl-center">شهر الترحيل</div>', unsafe_allow_html=True)
+                        target_defer_ym = st.text_input(
+                            "شهر الترحيل",
+                            value=str(default_defer_to_ym),
+                            key=f"gm_madv_target_defer_ym_{target_adv.get('id')}",
                             label_visibility="collapsed",
                         )
 
                     _, mid_def_btn_c, _ = st.columns([1.5, 2.0, 1.5])
                     with mid_def_btn_c:
                         if st.button("⏭️ تأكيد الترحيل", type="primary", key="gm_madv_confirm_defer_btn", use_container_width=True):
-                            d_cnt_int = max(1, int(defer_months_cnt))
-                            base_d_ym = str(madv_target_ym or cur_cycle_ym).strip()[:7]
-                            raw_def_list = target_adv.get("deferred_months")
-                            def_months_list: List[str] = []
-                            if isinstance(raw_def_list, list):
-                                def_months_list = [str(x)[:7] for x in raw_def_list if str(x).strip()]
-                            elif isinstance(raw_def_list, str) and raw_def_list.strip():
-                                try:
-                                    parsed_dl = _madv_json.loads(raw_def_list)
-                                    if isinstance(parsed_dl, list):
-                                        def_months_list = [str(x)[:7] for x in parsed_dl if str(x).strip()]
-                                except Exception:
-                                    def_months_list = [p.strip()[:7] for p in raw_def_list.split(",") if p.strip()]
-
-                            for off_d in range(d_cnt_int):
-                                ym_d = _add_months_ym(base_d_ym, off_d)
-                                if ym_d not in def_months_list:
-                                    def_months_list.append(ym_d)
-
-                            new_installments_total = cur_cnt_a + d_cnt_int
-                            final_shifted_to = _add_months_ym(last_adv_month_now, d_cnt_int)
-
-                            update_record("advances", target_adv["id"], {
-                                "deferred_months": def_months_list,
-                                "installments_count": int(new_installments_total),
-                                "repayment_mode": "installments_count" if new_installments_total > 1 else "single_month",
-                            })
-                            write_audit_log(
-                                "advances",
-                                "defer_advance_installments",
-                                "ترحيل",
-                                f"ترحيل {d_cnt_int} شهر لسلفة {madv_emp.get('name_ar')} من {base_d_ym} إلى ما بعد {last_adv_month_now} (حتى {final_shifted_to})",
-                                by_name=current_user.get("name_ar", ""),
-                                by_user_id=user_id,
-                            )
-                            st.success(f"✅ تم ترحيل ({d_cnt_int}) شهر بنجاح؛ آخر شهر سداد بعد الترحيل: {final_shifted_to}.")
-                            st.rerun()
-                    st.markdown("</div>", unsafe_allow_html=True)
-
-                # 3) تعديل السلفة (المتبقي والقسط فقط دون المساس بإجمالي السلفة)
-                else:
-                    st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
-                    st.markdown('<div class="pr-adv-sec-bold">تعديل السلفة (المتبقي والقسط الشهري فقط — إجمالي السلفة ثابت)</div>', unsafe_allow_html=True)
-
-                    ec_m1, ec_m2, ec_m3 = st.columns(3)
-                    with ec_m1:
-                        st.markdown('<div class="pr-adv-lbl-center">إجمالي السلفة (ثابت)</div>', unsafe_allow_html=True)
-                        st.text_input(
-                            "إجمالي السلفة (ثابت)",
-                            value=f"{cur_tot_a:,.2f} ج",
-                            disabled=True,
-                            key=f"gm_madv_fixed_tot_{target_adv.get('id')}_{cur_tot_a}",
-                            label_visibility="collapsed",
-                        )
-                    with ec_m2:
-                        st.markdown('<div class="pr-adv-lbl-center">المتبقي الجديد (ج)</div>', unsafe_allow_html=True)
-                        upd_rem_val = st.number_input(
-                            "المتبقي الجديد (ج)",
-                            min_value=0.0,
-                            value=float(cur_rem_a),
-                            step=50.0,
-                            key=f"gm_madv_upd_rem_{target_adv.get('id')}",
-                            label_visibility="collapsed",
-                        )
-                    with ec_m3:
-                        st.markdown('<div class="pr-adv-lbl-center">القسط الشهري الجديد (ج)</div>', unsafe_allow_html=True)
-                        upd_inst_val = st.number_input(
-                            "القسط الشهري الجديد (ج)",
-                            min_value=0.0,
-                            value=float(cur_inst_a if cur_inst_a > 0 else cur_rem_a),
-                            step=50.0,
-                            key=f"gm_madv_upd_inst_{target_adv.get('id')}",
-                            label_visibility="collapsed",
-                        )
-
-                    _, mid_edit_btn_c, _ = st.columns([1.5, 2.0, 1.5])
-                    with mid_edit_btn_c:
-                        if st.button("💾 حفظ تعديل السلفة", type="primary", key="gm_madv_confirm_edit_btn", use_container_width=True):
-                            rem_clean_e = round_half_up_2(float(upd_rem_val or 0))
-                            inst_clean_e = round_half_up_2(float(upd_inst_val or 0))
-                            if rem_clean_e <= 0:
-                                update_record("advances", target_adv["id"], {
-                                    "remaining_amount": 0.0,
-                                    "monthly_installment": 0.0,
-                                    "last_installment_amount": 0.0,
-                                    "status": "settled",
-                                })
-                                write_audit_log(
-                                    "advances",
-                                    "edit_advance_remaining_settled",
-                                    "تعديل",
-                                    f"تعديل المتبقي إلى 0.00 ج وإغلاق سلفة {madv_emp.get('name_ar')} (الإجمالي ثابت: {cur_tot_a:,.2f} ج)",
-                                    by_name=current_user.get("name_ar", ""),
-                                    by_user_id=user_id,
-                                )
-                                st.success("✅ تم تحديث المتبقي إلى 0.00 ج وإغلاق السلفة.")
-                                st.rerun()
+                            src_d_ym = str(source_defer_ym or cur_cycle_ym).strip()[:7]
+                            dst_d_ym = str(target_defer_ym or default_defer_to_ym).strip()[:7]
+                            if len(src_d_ym) != 7 or "-" not in src_d_ym or len(dst_d_ym) != 7 or "-" not in dst_d_ym:
+                                st.error("❌ يرجى إدخال (الشهر المراد ترحيله) و(شهر الترحيل) بصيغة صحيحة (YYYY-MM).")
                             else:
-                                eff_inst_e = inst_clean_e if inst_clean_e > 0 else rem_clean_e
-                                calc_e = calculate_advance_schedule(rem_clean_e, "manual_installment", 1, eff_inst_e)
+                                raw_def_list = target_adv.get("deferred_months")
+                                def_months_list: List[str] = []
+                                if isinstance(raw_def_list, list):
+                                    def_months_list = [str(x)[:7] for x in raw_def_list if str(x).strip()]
+                                elif isinstance(raw_def_list, str) and raw_def_list.strip():
+                                    try:
+                                        parsed_dl = _madv_json.loads(raw_def_list)
+                                        if isinstance(parsed_dl, list):
+                                            def_months_list = [str(x)[:7] for x in parsed_dl if str(x).strip()]
+                                    except Exception:
+                                        def_months_list = [p.strip()[:7] for p in raw_def_list.split(",") if p.strip()]
+
+                                if src_d_ym not in def_months_list:
+                                    def_months_list.append(src_d_ym)
+
+                                # حساب عدد الأشهر الإضافية ليصل الجدول إلى شهر الترحيل المختار
+                                base_end_calc = max(last_adv_month_now, src_d_ym)
+                                by_y, by_m = [int(x) for x in base_end_calc.split("-")]
+                                ty_y, ty_m = [int(x) for x in dst_d_ym.split("-")]
+                                month_span = (ty_y * 12 + (ty_m - 1)) - (by_y * 12 + (by_m - 1))
+                                extra_slots = max(1, month_span)
+                                new_installments_total = max(cur_cnt_a + 1, cur_cnt_a + extra_slots)
+
                                 update_record("advances", target_adv["id"], {
-                                    "remaining_amount": float(rem_clean_e),
-                                    "monthly_installment": float(calc_e["monthly_installment"]),
-                                    "last_installment_amount": float(calc_e["last_installment_amount"]),
-                                    "installments_count": int(calc_e["installments_count"]),
-                                    "repayment_mode": "single_month" if int(calc_e["installments_count"]) <= 1 else "installments_count",
+                                    "deferred_months": def_months_list,
+                                    "installments_count": int(new_installments_total),
+                                    "repayment_mode": "installments_count" if new_installments_total > 1 else "single_month",
                                 })
                                 write_audit_log(
                                     "advances",
-                                    "edit_advance_rem_and_inst",
-                                    "تعديل",
-                                    f"تعديل سلفة {madv_emp.get('name_ar')} -> المتبقي: {rem_clean_e:,.2f} ج، القسط الشهري: {calc_e['monthly_installment']:,.2f} ج (الإجمالي ثابت: {cur_tot_a:,.2f} ج)",
+                                    "defer_advance_installments",
+                                    "ترحيل",
+                                    f"ترحيل سلفة {madv_emp.get('name_ar')} من شهر {src_d_ym} إلى شهر الترحيل {dst_d_ym} (آخر شهر سابق: {last_adv_month_now})",
                                     by_name=current_user.get("name_ar", ""),
                                     by_user_id=user_id,
                                 )
-                                st.success("✅ تم حفظ التعديل في المتبقي والقسط الشهري وسيظهر مباشرة في المرتب.")
+                                st.success(f"✅ تم ترحيل قسط شهر ({src_d_ym}) إلى شهر ({dst_d_ym}) بنجاح.")
                                 st.rerun()
                     st.markdown("</div>", unsafe_allow_html=True)
 
