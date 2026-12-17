@@ -207,6 +207,8 @@ def get_employee_monthly_advances_summary(
             continue
         if not is_advance_approved(adv):
             continue
+        if str(adv.get("status") or "").strip().lower() == "settled":
+            continue
         rem_amt = round_half_up_2(float(adv.get("remaining_amount") or 0))
         if rem_amt <= 0:
             continue
