@@ -1318,89 +1318,75 @@ def render_basic_employee_profile(
     st.markdown(
         """
         <style>
-            .emp-prof-tbl-wrap {
+            .emp-prof-3d-wrap {
+                max-width: 720px;
                 width: 100%;
-                overflow-x: auto;
+                margin: 8px auto 16px auto;
+                padding: 4px;
                 direction: rtl;
-                margin: 10px 0 18px 0;
+                overflow-x: auto;
+            }
+            .emp-prof-3d-card {
+                border-radius: 14px;
+                background: #ffffff;
+                box-shadow: 0 10px 24px rgba(15, 76, 92, 0.14), 0 4px 0 #cbd5e1, inset 0 1px 0 #ffffff;
+                border: 1.5px solid #cbd5e1;
+                overflow: hidden;
             }
             .emp-prof-tbl {
                 width: 100%;
                 border-collapse: collapse;
                 direction: rtl;
                 font-family: 'Cairo', sans-serif;
-                background: #ffffff;
-                border-radius: 10px;
-                overflow: hidden;
-                box-shadow: 0 2px 8px rgba(15, 76, 92, 0.06);
             }
             .emp-prof-tbl th {
-                background: #dbeafe;
+                background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
                 color: #0f172a;
                 font-weight: 800 !important;
-                font-size: 16px !important;
-                padding: 12px 14px;
+                font-size: 14.5px !important;
+                padding: 10px 10px;
                 border: 1px solid #cbd5e1;
                 text-align: center !important;
-                width: 22%;
+                width: 21%;
                 white-space: nowrap;
             }
             .emp-prof-tbl td {
-                background: #ffffff;
+                background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
                 color: #0f172a;
                 font-weight: 700 !important;
-                font-size: 16px !important;
-                padding: 12px 14px;
-                border: 1px solid #cbd5e1;
+                font-size: 14.5px !important;
+                padding: 10px 10px;
+                border: 1px solid #e2e8f0;
                 text-align: center !important;
-                width: 28%;
+                width: 29%;
             }
             .emp-prof-tbl td.emp-name-big {
-                font-size: 17.5px !important;
+                font-size: 15.5px !important;
                 font-weight: 800 !important;
                 color: #0f4c5c !important;
-            }
-            .pwd-actions-bar {
-                display: flex !important;
-                justify-content: center !important;
-                align-items: center !important;
-                gap: 10px !important;
-                margin: 8px auto 12px auto !important;
-            }
-            .pwd-sec-heading {
-                font-size: 16.5px !important;
-                font-weight: 800 !important;
-                color: #0f4c5c !important;
-                text-align: center !important;
-                width: 100% !important;
-                display: block !important;
-                margin: 4px 0 10px 0 !important;
             }
             .pwd-compact-wrap {
-                max-width: 440px !important;
-                margin: 0 auto !important;
+                max-width: 720px !important;
+                margin: 8px auto 0 auto !important;
                 background: #f8fafc !important;
                 border: 1.5px solid #cbd5e1 !important;
                 border-radius: 12px !important;
-                padding: 14px 18px !important;
+                padding: 12px 14px !important;
+                box-shadow: 0 6px 16px rgba(15, 76, 92, 0.08), 0 2px 0 #cbd5e1 !important;
             }
             .pwd-lbl-center {
-                font-size: 14px !important;
+                font-size: 13.5px !important;
                 font-weight: 800 !important;
                 color: #0f172a !important;
                 text-align: center !important;
                 width: 100% !important;
                 display: block !important;
-                margin: 6px 0 3px 0 !important;
-            }
-            .pwd-compact-wrap [data-testid="stTextInput"] {
-                max-width: 340px !important;
-                margin: 0 auto 6px auto !important;
+                margin: 2px 0 4px 0 !important;
             }
             .pwd-compact-wrap input {
                 text-align: center !important;
                 font-weight: 700 !important;
-                font-size: 14.5px !important;
+                font-size: 14px !important;
             }
         </style>
         """,
@@ -1408,7 +1394,8 @@ def render_basic_employee_profile(
     )
 
     profile_table_html = (
-        "<div class='emp-prof-tbl-wrap'>"
+        "<div class='emp-prof-3d-wrap'>"
+        "<div class='emp-prof-3d-card'>"
         "<table class='emp-prof-tbl'>"
         "<tbody>"
         "<tr>"
@@ -1438,14 +1425,13 @@ def render_basic_employee_profile(
         "</tbody>"
         "</table>"
         "</div>"
+        "</div>"
     )
     st.markdown(profile_table_html, unsafe_allow_html=True)
 
-    st.divider()
-
-    # مقترح 3: طيّ نموذج تغيير الباسورد افتراضياً مع إتاحة زر تحديث البيانات بجانبه
+    # أزرار صغيرة في المنتصف: تغيير الباسورد | تحديث البيانات
     show_pwd_form = bool(st.session_state.get("profile_show_pwd_form", False))
-    _, mid_b1, mid_b2, _ = st.columns([1.4, 1.4, 1.4, 1.4])
+    _, mid_b1, mid_b2, _ = st.columns([1.8, 1.3, 1.3, 1.8])
     with mid_b1:
         if st.button(
             "🔑 تغيير الباسورد",
@@ -1475,19 +1461,20 @@ def render_basic_employee_profile(
 
     if show_pwd_form:
         st.markdown('<div class="pwd-compact-wrap">', unsafe_allow_html=True)
-        st.markdown('<div class="pwd-sec-heading">🔑 تغيير كلمة المرور</div>', unsafe_allow_html=True)
         with st.form("profile_pwd_update_form", clear_on_submit=True):
-            st.markdown('<div class="pwd-lbl-center">الباسورد الحالي</div>', unsafe_allow_html=True)
-            old_p = st.text_input("الباسورد الحالي", type="password", label_visibility="collapsed")
-
-            st.markdown('<div class="pwd-lbl-center">الباسورد الجديد</div>', unsafe_allow_html=True)
-            new_p = st.text_input("الباسورد الجديد", type="password", label_visibility="collapsed")
-
-            st.markdown('<div class="pwd-lbl-center">تأكيد الباسورد الجديد</div>', unsafe_allow_html=True)
-            conf_p = st.text_input("تأكيد الباسورد الجديد", type="password", label_visibility="collapsed")
+            p_c1, p_c2, p_c3 = st.columns(3)
+            with p_c1:
+                st.markdown('<div class="pwd-lbl-center">الباسورد الحالي</div>', unsafe_allow_html=True)
+                old_p = st.text_input("الباسورد الحالي", type="password", label_visibility="collapsed")
+            with p_c2:
+                st.markdown('<div class="pwd-lbl-center">الباسورد الجديد</div>', unsafe_allow_html=True)
+                new_p = st.text_input("الباسورد الجديد", type="password", label_visibility="collapsed")
+            with p_c3:
+                st.markdown('<div class="pwd-lbl-center">تأكيد الباسورد الجديد</div>', unsafe_allow_html=True)
+                conf_p = st.text_input("تأكيد الباسورد الجديد", type="password", label_visibility="collapsed")
 
             st.write("")
-            fc1, fc2 = st.columns(2)
+            _, fc1, fc2, _ = st.columns([1.4, 1.3, 1.1, 1.4])
             with fc1:
                 do_save_pwd_btn = st.form_submit_button("💾 حفظ الباسورد", type="primary", use_container_width=True)
             with fc2:
