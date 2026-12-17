@@ -455,52 +455,14 @@ def _build_remaining_schedule_for_employee(
             continue
 
         total_remaining_all = round_half_up_2(total_remaining_all + rem)
-        import json as _rem_json_p
-        raw_pm_r = adv.get("paid_by_month")
-        pm_r: Dict[str, float] = {}
-        if isinstance(raw_pm_r, dict):
-            pm_r = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm_r.items()}
-        elif isinstance(raw_pm_r, str) and raw_pm_r.strip():
-            try:
-                tmp_pm_r = _rem_json_p.loads(raw_pm_r)
-                if isinstance(tmp_pm_r, dict):
-                    pm_r = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in tmp_pm_r.items()}
-            except Exception:
-                pm_r = {}
-
         eff_slots = get_advance_effective_schedule(adv, fallback_ym=t_ym_clean)
-        rem_cr_r = round_half_up_2(sum(float(v or 0.0) for v in pm_r.values()))
-        for pm_k, pm_v in pm_r.items():
-            p_v_c = round_half_up_2(float(pm_v or 0.0))
-            if p_v_c <= 0:
-                continue
-            for sl in eff_slots:
-                if str(sl.get("ym") or "")[:7] == str(pm_k)[:7]:
-                    cur_a = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
-                    if cur_a > 0:
-                        d_c = round_half_up_2(min(cur_a, p_v_c))
-                        sl["_rem_av"] = round_half_up_2(cur_a - d_c)
-                        p_v_c = round_half_up_2(p_v_c - d_c)
-                        rem_cr_r = round_half_up_2(max(0.0, rem_cr_r - d_c))
-                        if p_v_c <= 0:
-                            break
-        if rem_cr_r > 0:
-            for sl in eff_slots:
-                if rem_cr_r <= 0:
-                    break
-                cur_a = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
-                if cur_a > 0:
-                    d_c = round_half_up_2(min(cur_a, rem_cr_r))
-                    sl["_rem_av"] = round_half_up_2(cur_a - d_c)
-                    rem_cr_r = round_half_up_2(rem_cr_r - d_c)
-
         for sl in eff_slots:
             ym_s = str(sl.get("ym") or "")[:7]
             if not ym_s:
                 continue
             if t_ym_clean and ym_s < t_ym_clean:
                 continue
-            amt_s = round_half_up_2(float(sl.get("_rem_av", sl.get("amount") or 0)))
+            amt_s = round_half_up_2(float(sl.get("amount") or 0))
             if amt_s > 0:
                 monthly_totals[ym_s] = round_half_up_2(monthly_totals.get(ym_s, 0.0) + amt_s)
 
@@ -4584,37 +4546,10 @@ def render_advances_module(
                     if rem_a_item <= 0:
                         continue
                     total_rem_all_madv = round_half_up_2(total_rem_all_madv + rem_a_item)
-                    pm_item = _load_pm_dict_local(a_item)
                     eff_sl_item = get_advance_effective_schedule(a_item, fallback_ym=cur_cycle_ym)
-
-                    rem_cr = round_half_up_2(sum(float(v or 0.0) for v in pm_item.values()))
-                    for pk_i, pv_i in pm_item.items():
-                        pv_c = round_half_up_2(float(pv_i or 0.0))
-                        if pv_c <= 0:
-                            continue
-                        for sl in eff_sl_item:
-                            if str(sl.get("ym") or "")[:7] == str(pk_i)[:7]:
-                                cur_av = round_half_up_2(float(sl.get("_av", sl.get("amount") or 0)))
-                                if cur_av > 0:
-                                    d_c = round_half_up_2(min(cur_av, pv_c))
-                                    sl["_av"] = round_half_up_2(cur_av - d_c)
-                                    pv_c = round_half_up_2(pv_c - d_c)
-                                    rem_cr = round_half_up_2(max(0.0, rem_cr - d_c))
-                                    if pv_c <= 0:
-                                        break
-                    if rem_cr > 0:
-                        for sl in eff_sl_item:
-                            if rem_cr <= 0:
-                                break
-                            cur_av = round_half_up_2(float(sl.get("_av", sl.get("amount") or 0)))
-                            if cur_av > 0:
-                                d_c = round_half_up_2(min(cur_av, rem_cr))
-                                sl["_av"] = round_half_up_2(cur_av - d_c)
-                                rem_cr = round_half_up_2(rem_cr - d_c)
-
                     for sl in eff_sl_item:
                         ym_s = str(sl.get("ym") or "")[:7]
-                        amt_s = round_half_up_2(float(sl.get("_av", sl.get("amount") or 0)))
+                        amt_s = round_half_up_2(float(sl.get("amount") or 0))
                         if not ym_s or amt_s <= 0:
                             continue
                         if ym_s not in monthly_slots_agg:
