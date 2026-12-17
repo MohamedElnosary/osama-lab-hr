@@ -368,12 +368,37 @@ def get_employee_monthly_advances_summary(
                 pass
 
         eff_sched = get_advance_effective_schedule(adv, fallback_ym=target_ym)
+        # حساب إجمالي المسدد والمخصوم مسبقاً من الجدول الفعلي بحيث يخصم السداد من الشهر المراد تسديده بدقة
+        paid_total_map = round_half_up_2(sum(float(v or 0.0) for v in paid_map.values()))
+        # نطرح المسدد من الأقساط المطابقة للشهر المحدد في paid_map أولاً، ثم أي فائض إضافي من أول الأقساط
+        rem_paid_credit = paid_total_map
+        for pm_k, pm_v in paid_map.items():
+            pm_amt_c = round_half_up_2(float(pm_v or 0.0))
+            if pm_amt_c <= 0:
+                continue
+            for sl in eff_sched:
+                if str(sl.get("ym") or "")[:7] == str(pm_k)[:7] and float(sl.get("_avail_amt", sl.get("amount") or 0)) > 0:
+                    cur_av = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
+                    ded_now = round_half_up_2(min(cur_av, pm_amt_c))
+                    sl["_avail_amt"] = round_half_up_2(cur_av - ded_now)
+                    pm_amt_c = round_half_up_2(pm_amt_c - ded_now)
+                    rem_paid_credit = round_half_up_2(max(0.0, rem_paid_credit - ded_now))
+                    if pm_amt_c <= 0:
+                        break
+        if rem_paid_credit > 0:
+            for sl in eff_sched:
+                if rem_paid_credit <= 0:
+                    break
+                cur_av = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
+                if cur_av > 0:
+                    ded_now = round_half_up_2(min(cur_av, rem_paid_credit))
+                    sl["_avail_amt"] = round_half_up_2(cur_av - ded_now)
+                    rem_paid_credit = round_half_up_2(rem_paid_credit - ded_now)
+
         for sl in eff_sched:
             if str(sl.get("ym") or "")[:7] != target_ym:
                 continue
-            inst_amt = round_half_up_2(float(sl.get("amount") or 0))
-            paid_in_m = round_half_up_2(float(paid_map.get(target_ym) or 0.0))
-            net_inst_due = round_half_up_2(max(0.0, inst_amt - paid_in_m))
+            net_inst_due = round_half_up_2(float(sl.get("_avail_amt", sl.get("amount") or 0)))
             due = round_half_up_2(min(rem_amt, net_inst_due))
 
             if due > 0:
