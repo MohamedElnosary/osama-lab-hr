@@ -3878,9 +3878,6 @@ def render_advances_module(
 
 
     elif active_sub == "carry_adv" and user_role == "general_manager" and show_adv_carryover:
-        st.markdown('<div class="pr-adv-title-center">➕ إنشاء سلفة</div>', unsafe_allow_html=True)
-        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
-
         carry_sample_rows: List[Dict[str, Any]] = []
         _seen_emp_tmpl = set()
         active_emps_for_tmpl = [
@@ -3926,24 +3923,40 @@ def render_advances_module(
         with pd.ExcelWriter(carry_xl_buf, engine="openpyxl") as writer:
             carry_sample_df.to_excel(writer, index=False, sheet_name="Advances")
 
-        c_up_col, c_dl_col = st.columns([4.0, 1.5])
-        with c_up_col:
+        # شريط زرارين منسقين في المنتصف (نموذج Excel + رفع السلف) بدون تكرار عنوان إنشاء سلفة
+        with st.container(key="subtabs_pill_carry_adv"):
+            c_btn_tmpl, c_btn_up = st.columns(2)
+            with c_btn_tmpl:
+                st.download_button(
+                    "📄 نموذج (Excel)",
+                    data=carry_xl_buf.getvalue(),
+                    file_name="advances_template.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_adv_carryover_tmpl_btn",
+                )
+            with c_btn_up:
+                if st.button(
+                    "📤 رفع السلف",
+                    type="primary" if st.session_state.get("show_adv_carry_uploader_box", False) else "secondary",
+                    key="toggle_adv_carry_uploader_btn",
+                ):
+                    st.session_state["show_adv_carry_uploader_box"] = not bool(
+                        st.session_state.get("show_adv_carry_uploader_box", False)
+                    )
+                    st.rerun()
+
+        st.markdown('<div class="pr-adv-form-wrap">', unsafe_allow_html=True)
+
+        if st.session_state.get("show_adv_carry_uploader_box", False):
+            st.markdown('<div class="pr-adv-lbl-center">رفع ملف السلف (Excel / CSV)</div>', unsafe_allow_html=True)
             carry_file = st.file_uploader(
                 "رفع ملف السلف (Excel / CSV)",
                 type=["xlsx", "xls", "csv"],
                 key="adv_carryover_excel_uploader",
                 label_visibility="collapsed",
             )
-        with c_dl_col:
-            st.write("")
-            st.download_button(
-                "📄 نموذج (Excel)",
-                data=carry_xl_buf.getvalue(),
-                file_name="advances_template.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="download_adv_carryover_tmpl_btn",
-                use_container_width=True,
-            )
+        else:
+            carry_file = None
 
         if carry_file is not None:
             try:
@@ -4137,6 +4150,116 @@ def render_advances_module(
                                 st.session_state["adv_only_active_sub_btn"] = "track_adv"
                                 st.success(f"✅ تم إنشاء وحفظ ({len(ready_carry_payloads)}) سلفة معتمدة بنجاح.")
                                 st.rerun()
+
+        st.divider()
+        st.markdown('<div class="pr-adv-sec-bold">إنشاء سلفة يدوياً</div>', unsafe_allow_html=True)
+        man_adv_emps = {
+            f"{e.get('name_ar')} (#{e.get('employee_no')})": e
+            for e in active_emps_for_tmpl
+        }
+        if not man_adv_emps:
+            st.info("لا يوجد موظفون نشطون حالياً.")
+        else:
+            mc_e, mc_t, mc_c, mc_s = st.columns(4)
+            with mc_e:
+                st.markdown('<div class="pr-adv-lbl-center">اسم الموظف</div>', unsafe_allow_html=True)
+                sel_man_adv_emp_lbl = st.selectbox(
+                    "اسم الموظف",
+                    list(man_adv_emps.keys()),
+                    key="gm_man_adv_emp_sel",
+                    label_visibility="collapsed",
+                )
+            with mc_t:
+                st.markdown('<div class="pr-adv-lbl-center">إجمالي السلفة (ج)</div>', unsafe_allow_html=True)
+                man_tot_amt = st.number_input(
+                    "إجمالي السلفة (ج)",
+                    min_value=50.0,
+                    value=1000.0,
+                    step=50.0,
+                    key="gm_man_adv_tot_amt",
+                    label_visibility="collapsed",
+                )
+            with mc_c:
+                st.markdown('<div class="pr-adv-lbl-center">عدد الشهور</div>', unsafe_allow_html=True)
+                man_inst_cnt = st.number_input(
+                    "عدد الشهور",
+                    min_value=1,
+                    max_value=36,
+                    value=1,
+                    step=1,
+                    key="gm_man_adv_inst_cnt",
+                    label_visibility="collapsed",
+                )
+            with mc_s:
+                st.markdown('<div class="pr-adv-lbl-center">شهر بداية الخصم</div>', unsafe_allow_html=True)
+                man_start_ym = st.text_input(
+                    "شهر بداية الخصم",
+                    value=cur_cycle_ym,
+                    key="gm_man_adv_start_ym",
+                    label_visibility="collapsed",
+                )
+
+            man_mode = "single_month" if int(man_inst_cnt) <= 1 else "installments_count"
+            man_sched = calculate_advance_schedule(float(man_tot_amt), man_mode, int(man_inst_cnt), 0.0)
+
+            mc_inst_col, mc_rsn_col = st.columns([1.2, 2.8])
+            with mc_inst_col:
+                st.markdown('<div class="pr-adv-lbl-center">القسط الشهري</div>', unsafe_allow_html=True)
+                st.text_input(
+                    "القسط الشهري",
+                    value=f"{float(man_sched['monthly_installment']):,.2f} ج",
+                    disabled=True,
+                    key=f"gm_man_adv_inst_prev_{man_sched['monthly_installment']}_{man_inst_cnt}",
+                    label_visibility="collapsed",
+                )
+            with mc_rsn_col:
+                st.markdown('<div class="pr-adv-lbl-center">السبب</div>', unsafe_allow_html=True)
+                man_adv_reason = st.text_input(
+                    "السبب",
+                    placeholder="اكتب السبب (اختياري)",
+                    key="gm_man_adv_reason_inp",
+                    label_visibility="collapsed",
+                )
+
+            _, mid_man_save_col, _ = st.columns([1.3, 2.4, 1.3])
+            with mid_man_save_col:
+                if st.button(
+                    "➕ إنشاء سلفة",
+                    type="primary",
+                    key="gm_man_adv_save_btn",
+                    use_container_width=True,
+                ):
+                    chosen_man_emp = man_adv_emps[sel_man_adv_emp_lbl]
+                    clean_m_ym = str(man_start_ym or cur_cycle_ym).strip()[:7]
+                    if len(clean_m_ym) != 7 or "-" not in clean_m_ym:
+                        st.error("❌ يرجى إدخال شهر بداية الخصم بصيغة صحيحة (YYYY-MM).")
+                    else:
+                        final_man_cnt = max(1, int(man_sched["installments_count"]))
+                        insert_record("advances", {
+                            "employee_id": chosen_man_emp["id"],
+                            "request_date": date.today().isoformat(),
+                            "total_amount": float(man_tot_amt),
+                            "repayment_mode": "single_month" if final_man_cnt <= 1 else "installments_count",
+                            "installments_count": final_man_cnt,
+                            "monthly_installment": float(man_sched["monthly_installment"]),
+                            "last_installment_amount": float(man_sched["last_installment_amount"]),
+                            "remaining_amount": float(man_tot_amt),
+                            "start_payroll_month": clean_m_ym,
+                            "reason": (man_adv_reason or "").strip() or "إنشاء سلفة معتمدة",
+                            "status": "gm_approved",
+                            "gm_approved_at": datetime.utcnow().isoformat() + "Z",
+                            "created_by": user_id,
+                        })
+                        write_audit_log(
+                            "advances",
+                            "manual_create_advance_gm",
+                            "إضافة",
+                            f"إنشاء سلفة معتمدة يدوياً بقيمة {man_tot_amt} ج ({final_man_cnt} شهر) للموظف {chosen_man_emp.get('name_ar')}",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                        st.success(f"✅ تم إنشاء واعتماد سلفة الموظف ({chosen_man_emp.get('name_ar')}) بنجاح.")
+                        st.rerun()
 
         st.markdown("</div>", unsafe_allow_html=True)
 
