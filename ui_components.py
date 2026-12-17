@@ -4405,10 +4405,15 @@ def render_advances_module(
                     color: #0f172a;
                     font-weight: 800;
                     font-size: 14px;
-                    padding: 10px 6px;
+                    padding: 8px 6px;
                     border: 1px solid #cbd5e1;
                     border-radius: 6px;
-                    text-align: center;
+                    text-align: center !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: center !important;
+                    width: 100% !important;
+                    min-height: 38px !important;
                 }
                 .madv-row-cell {
                     background: #ffffff;
@@ -4617,12 +4622,41 @@ def render_advances_module(
                                 st.rerun()
                     st.markdown("</div>", unsafe_allow_html=True)
 
-                    # شريط إجمالي السلف المتبقية + زر واحد "سداد السلف بالكامل"
+                    # شريط إجمالي السلف المتبقية + زر واحد "سداد السلف بالكامل" مصغر وفي منتصف عمودَي السداد والترحيل
+                    st.markdown(
+                        """
+                        <style>
+                            .madv-settle-all-wrap {
+                                display: flex !important;
+                                align-items: center !important;
+                                justify-content: center !important;
+                                width: 100% !important;
+                                min-height: 38px !important;
+                            }
+                            .madv-settle-all-wrap .stButton {
+                                width: auto !important;
+                                margin: 0 auto !important;
+                            }
+                            .madv-settle-all-wrap .stButton > button {
+                                font-size: 13px !important;
+                                font-weight: 800 !important;
+                                padding: 0.28rem 1.1rem !important;
+                                min-height: 36px !important;
+                                height: 36px !important;
+                                border-radius: 8px !important;
+                                white-space: nowrap !important;
+                                margin: 0 auto !important;
+                            }
+                        </style>
+                        """,
+                        unsafe_allow_html=True,
+                    )
                     tc1, tc2, tc3 = st.columns([1.4, 1.8, 2.2])
                     tc1.markdown("<div class='madv-row-hdr'>إجمالي السلف المتبقية</div>", unsafe_allow_html=True)
                     tc2.markdown(f"<div class='madv-row-hdr'>{total_rem_all_madv:,.2f}</div>", unsafe_allow_html=True)
                     with tc3:
-                        if st.button("💰 سداد السلف بالكامل", type="primary", key=f"madv_settle_all_{madv_emp.get('id')}", use_container_width=True):
+                        st.markdown('<div class="madv-settle-all-wrap">', unsafe_allow_html=True)
+                        if st.button("💰 سداد السلف بالكامل", type="primary", key=f"madv_settle_all_{madv_emp.get('id')}", use_container_width=False):
                             for a_all in emp_madv_list:
                                 rem_all_i = round_half_up_2(float(a_all.get("remaining_amount") or 0))
                                 pm_all = _load_pm_dict_local(a_all)
@@ -4650,6 +4684,7 @@ def render_advances_module(
                             st.session_state.pop("gm_madv_defer_open_ym", None)
                             st.success(f"✅ تم سداد كامل السلف المتبقية ({total_rem_all_madv:,.2f} ج) وإزالتها من الشاشة وتتبع السلف والمرتب.")
                             st.rerun()
+                        st.markdown("</div>", unsafe_allow_html=True)
 
                     # لوحة "ترحيل السلفة" عند الضغط على زر ترحيل قصاد أي شهر
                     defer_open_ym = str(st.session_state.get("gm_madv_defer_open_ym") or "").strip()[:7]
