@@ -7375,7 +7375,7 @@ def render_admin_and_staff(
                 job_title = st.selectbox("المسمى الوظيفي", EMPLOYEE_JOB_TITLES, label_visibility="collapsed")
             with c2:
                 st.markdown('<div class="emp-admin-lbl-bold-center">تاريخ التعيين</div>', unsafe_allow_html=True)
-                hire_dt = st.date_input("تاريخ التعيين", value=date.today(), label_visibility="collapsed")
+                hire_dt = st.date_input("تاريخ التعيين", value=date.today(), min_value=date(1980, 1, 1), max_value=date(2035, 12, 31), label_visibility="collapsed")
                 st.markdown('<div class="emp-admin-lbl-bold-center">الدور الوظيفي</div>', unsafe_allow_html=True)
                 role_val = st.selectbox(
                     "الدور الوظيفي",
@@ -7637,7 +7637,7 @@ def render_admin_and_staff(
                 ec4, ec5, ec6 = st.columns(3)
                 with ec4:
                     st.markdown('<div class="emp-admin-lbl-bold-center">تاريخ التعيين</div>', unsafe_allow_html=True)
-                    new_hire = st.date_input("تاريخ التعيين", value=parse_date_safe(target_e.get("hire_date")) or date.today(), label_visibility="collapsed")
+                    new_hire = st.date_input("تاريخ التعيين", value=parse_date_safe(target_e.get("hire_date")) or date.today(), min_value=date(1980, 1, 1), max_value=date(2035, 12, 31), label_visibility="collapsed")
                 with ec5:
                     st.markdown('<div class="emp-admin-lbl-bold-center">الحالة</div>', unsafe_allow_html=True)
                     new_status = st.selectbox("الحالة", ["active", "inactive"], index=0 if (target_e.get("status") or "active") == "active" else 1, label_visibility="collapsed")
