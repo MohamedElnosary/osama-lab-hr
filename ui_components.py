@@ -736,6 +736,7 @@ def build_default_permissions_for_role(role_str: str) -> Dict[str, Any]:
         "sub_adv_track": True,
         "sub_adv_notif": True,
         "sub_adv_carryover": is_gm,
+        "sub_adv_manage": is_gm,
         "screen_pr_adv": True,
         "screen_att_pay": True,
         "sub_att_sheet": True,
@@ -3375,11 +3376,13 @@ def render_advances_module(
         show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
         show_adv_notif = _perm_bool(raw_p_pr, "sub_adv_notif", True)
         show_adv_carryover = _perm_bool(raw_p_pr, "sub_adv_carryover", True)
+        show_adv_manage = _perm_bool(raw_p_pr, "sub_adv_manage", True)
     else:
         show_adv_req = _perm_bool(raw_p_pr, "sub_adv_req", True)
         show_adv_track = _perm_bool(raw_p_pr, "sub_adv_track", True)
         show_adv_notif = _perm_bool(raw_p_pr, "sub_adv_notif", True)
         show_adv_carryover = False
+        show_adv_manage = False
 
     tab_defs: List[Tuple[str, str]] = []
     if show_adv_req:
@@ -3388,6 +3391,8 @@ def render_advances_module(
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
     if show_adv_carryover and user_role == "general_manager":
         tab_defs.append(("carry_adv", "➕ إنشاء سلفة"))
+    if show_adv_manage and user_role == "general_manager":
+        tab_defs.append(("manage_adv", "🛠️ إدارة السلف"))
     if not tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -4294,6 +4299,412 @@ def render_advances_module(
             st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown("</div>", unsafe_allow_html=True)
+
+
+    elif active_sub == "manage_adv" and user_role == "general_manager" and show_adv_manage:
+        import json as _madv_json
+
+        st.markdown(
+            """
+            <style>
+                .madv-act-row [data-testid="stHorizontalBlock"] {
+                    gap: 8px !important;
+                    justify-content: center !important;
+                    margin: 6px 0 12px 0 !important;
+                }
+                .madv-act-row .stButton > button {
+                    font-weight: 800 !important;
+                    font-size: 14px !important;
+                    min-height: 36px !important;
+                    padding: 0.3rem 0.9rem !important;
+                    border-radius: 9px !important;
+                }
+                .madv-panel-box {
+                    background: #ffffff;
+                    border: 1.5px solid #cbd5e1;
+                    border-radius: 12px;
+                    padding: 14px 16px;
+                    margin: 8px 0 14px 0;
+                    box-shadow: 0 2px 8px rgba(15, 76, 92, 0.06);
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        active_emps_madv = [
+            e for e in employees
+            if (e.get("status") or "active") == "active"
+        ] or list(employees)
+
+        if not active_emps_madv:
+            st.info("لا يوجد موظفون نشطون حالياً.")
+        else:
+            madv_emp_map = {
+                f"{e.get('name_ar')} (#{e.get('employee_no')})": e
+                for e in active_emps_madv
+            }
+
+            f_top1, f_top2 = st.columns([2.0, 1.2])
+            with f_top1:
+                st.markdown('<div class="pr-adv-lbl-center">اختر الموظف</div>', unsafe_allow_html=True)
+                sel_madv_emp_lbl = st.selectbox(
+                    "اختر الموظف",
+                    list(madv_emp_map.keys()),
+                    key="gm_madv_emp_picker",
+                    label_visibility="collapsed",
+                )
+            with f_top2:
+                st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
+                madv_target_ym = st.text_input(
+                    "الشهر المستهدف",
+                    value=cur_cycle_ym,
+                    key="gm_madv_target_ym",
+                    label_visibility="collapsed",
+                )
+
+            madv_emp = madv_emp_map[sel_madv_emp_lbl]
+            madv_emp_ids = _emp_identifiers(madv_emp)
+
+            emp_madv_list = [
+                a for a in advances
+                if str(a.get("employee_id") or "").strip() in madv_emp_ids
+                and str(a.get("status") or "").strip().lower() in ("gm_approved", "approved")
+                and round_half_up_2(float(a.get("remaining_amount") or 0)) > 0
+            ]
+
+            if not emp_madv_list:
+                st.info(f"لا توجد سلف نشطة متبقية للموظف ({madv_emp.get('name_ar')}).")
+            else:
+                adv_pick_map: Dict[str, Dict[str, Any]] = {}
+                adv_summary_rows: List[Dict[str, Any]] = []
+
+                for idx_a, a_item in enumerate(emp_madv_list, 1):
+                    a_tot = round_half_up_2(float(a_item.get("total_amount") or 0))
+                    a_rem = round_half_up_2(float(a_item.get("remaining_amount") or 0))
+                    a_inst = round_half_up_2(float(a_item.get("monthly_installment") or a_rem))
+                    a_cnt = max(1, int(a_item.get("installments_count") or 1))
+                    a_start = str(a_item.get("start_payroll_month") or cur_cycle_ym)[:7]
+                    a_end = _add_months_ym(a_start, a_cnt - 1)
+                    lbl_a = f"سلفة #{idx_a} — إجمالي: {a_tot:,.2f} ج | متبقي: {a_rem:,.2f} ج | قسط: {a_inst:,.2f} ج"
+                    adv_pick_map[lbl_a] = a_item
+                    adv_summary_rows.append({
+                        "السلفة": f"#{idx_a}",
+                        "الإجمالي (ج)": f"{a_tot:,.2f}",
+                        "المتبقي (ج)": f"{a_rem:,.2f}",
+                        "القسط الشهري (ج)": f"{a_inst:,.2f}",
+                        "بداية الخصم": a_start,
+                        "آخر شهر سداد": a_end,
+                    })
+
+                _render_centered_html_table(
+                    adv_summary_rows,
+                    ["السلفة", "الإجمالي (ج)", "المتبقي (ج)", "القسط الشهري (ج)", "بداية الخصم", "آخر شهر سداد"],
+                )
+
+                _, mid_adv_sel_c, _ = st.columns([1.0, 2.6, 1.0])
+                with mid_adv_sel_c:
+                    st.markdown('<div class="pr-adv-lbl-center">اختر السلفة المراد إدارتها</div>', unsafe_allow_html=True)
+                    sel_madv_lbl = st.selectbox(
+                        "اختر السلفة المراد إدارتها",
+                        list(adv_pick_map.keys()),
+                        key="gm_madv_specific_adv_sel",
+                        label_visibility="collapsed",
+                    )
+
+                target_adv = adv_pick_map[sel_madv_lbl]
+                cur_tot_a = round_half_up_2(float(target_adv.get("total_amount") or 0))
+                cur_rem_a = round_half_up_2(float(target_adv.get("remaining_amount") or 0))
+                cur_inst_a = round_half_up_2(float(target_adv.get("monthly_installment") or cur_rem_a))
+                cur_cnt_a = max(1, int(target_adv.get("installments_count") or 1))
+                cur_start_a = str(target_adv.get("start_payroll_month") or cur_cycle_ym)[:7]
+
+                if st.session_state.get("gm_madv_active_op") not in ("pay", "defer", "edit"):
+                    st.session_state["gm_madv_active_op"] = "pay"
+
+                st.markdown('<div class="madv-act-row">', unsafe_allow_html=True)
+                op_c1, op_c2, op_c3 = st.columns(3)
+                with op_c1:
+                    if st.button(
+                        "💵 سداد",
+                        type="primary" if st.session_state["gm_madv_active_op"] == "pay" else "secondary",
+                        key="gm_madv_op_btn_pay",
+                        use_container_width=True,
+                    ):
+                        st.session_state["gm_madv_active_op"] = "pay"
+                        st.rerun()
+                with op_c2:
+                    if st.button(
+                        "⏭️ ترحيل",
+                        type="primary" if st.session_state["gm_madv_active_op"] == "defer" else "secondary",
+                        key="gm_madv_op_btn_defer",
+                        use_container_width=True,
+                    ):
+                        st.session_state["gm_madv_active_op"] = "defer"
+                        st.rerun()
+                with op_c3:
+                    if st.button(
+                        "✏️ تعديل",
+                        type="primary" if st.session_state["gm_madv_active_op"] == "edit" else "secondary",
+                        key="gm_madv_op_btn_edit",
+                        use_container_width=True,
+                    ):
+                        st.session_state["gm_madv_active_op"] = "edit"
+                        st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+
+                active_op = st.session_state["gm_madv_active_op"]
+
+                # 1) السداد (كلي أو جزئي / كاش)
+                if active_op == "pay":
+                    st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
+                    st.markdown('<div class="pr-adv-sec-bold">سداد السلفة (كلي أو جزئي — لا يُخصم في المرتب)</div>', unsafe_allow_html=True)
+
+                    pc1, pc2, pc3 = st.columns(3)
+                    with pc1:
+                        st.markdown('<div class="pr-adv-lbl-center">نوع السداد</div>', unsafe_allow_html=True)
+                        pay_kind_m = st.selectbox(
+                            "نوع السداد",
+                            ["full", "partial"],
+                            format_func=lambda x: "سداد كلي (إغلاق المتبقي)" if x == "full" else "سداد جزئي (كاش)",
+                            key="gm_madv_pay_kind",
+                            label_visibility="collapsed",
+                        )
+                    with pc2:
+                        st.markdown('<div class="pr-adv-lbl-center">المبلغ المسدد (ج)</div>', unsafe_allow_html=True)
+                        default_pay_v = cur_rem_a if pay_kind_m == "full" else min(cur_inst_a if cur_inst_a > 0 else cur_rem_a, cur_rem_a)
+                        pay_amt_inp = st.number_input(
+                            "المبلغ المسدد (ج)",
+                            min_value=0.01,
+                            max_value=max(0.01, float(cur_rem_a)),
+                            value=float(default_pay_v if default_pay_v > 0 else cur_rem_a),
+                            step=50.0,
+                            disabled=(pay_kind_m == "full"),
+                            key=f"gm_madv_pay_amt_{pay_kind_m}_{target_adv.get('id')}",
+                            label_visibility="collapsed",
+                        )
+                    with pc3:
+                        st.markdown('<div class="pr-adv-lbl-center">شهر السداد</div>', unsafe_allow_html=True)
+                        pay_month_inp = st.text_input(
+                            "شهر السداد",
+                            value=str(madv_target_ym or cur_cycle_ym)[:7],
+                            key="gm_madv_pay_month",
+                            label_visibility="collapsed",
+                        )
+
+                    _, mid_pay_btn_c, _ = st.columns([1.5, 2.0, 1.5])
+                    with mid_pay_btn_c:
+                        if st.button("✅ تأكيد السداد", type="primary", key="gm_madv_confirm_pay_btn", use_container_width=True):
+                            paid_now_val = cur_rem_a if pay_kind_m == "full" else round_half_up_2(float(pay_amt_inp or 0))
+                            if paid_now_val <= 0 or paid_now_val > cur_rem_a + 0.001:
+                                st.error("❌ يرجى إدخال مبلغ سداد صحيح لا يتجاوز المتبقي على السلفة.")
+                            else:
+                                paid_now_val = min(paid_now_val, cur_rem_a)
+                                new_rem_after_pay = round_half_up_2(max(0.0, cur_rem_a - paid_now_val))
+
+                                raw_pm = target_adv.get("paid_by_month")
+                                pm_dict: Dict[str, float] = {}
+                                if isinstance(raw_pm, dict):
+                                    pm_dict = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in raw_pm.items()}
+                                elif isinstance(raw_pm, str) and raw_pm.strip():
+                                    try:
+                                        parsed_pm = _madv_json.loads(raw_pm)
+                                        if isinstance(parsed_pm, dict):
+                                            pm_dict = {str(k)[:7]: round_half_up_2(float(v or 0)) for k, v in parsed_pm.items()}
+                                    except Exception:
+                                        pm_dict = {}
+
+                                p_ym_k = str(pay_month_inp or cur_cycle_ym).strip()[:7]
+                                pm_dict[p_ym_k] = round_half_up_2(float(pm_dict.get(p_ym_k) or 0) + paid_now_val)
+
+                                upd_pay_fields: Dict[str, Any] = {
+                                    "remaining_amount": float(new_rem_after_pay),
+                                    "paid_by_month": pm_dict,
+                                }
+                                if new_rem_after_pay <= 0:
+                                    upd_pay_fields["status"] = "settled"
+                                elif cur_inst_a > new_rem_after_pay:
+                                    upd_pay_fields["monthly_installment"] = float(new_rem_after_pay)
+                                    upd_pay_fields["last_installment_amount"] = float(new_rem_after_pay)
+                                    upd_pay_fields["installments_count"] = 1
+
+                                update_record("advances", target_adv["id"], upd_pay_fields)
+                                write_audit_log(
+                                    "advances",
+                                    "pay_advance_cash",
+                                    "سداد",
+                                    f"سداد {'كلي' if pay_kind_m == 'full' else 'جزئي'} بقيمة {paid_now_val:,.2f} ج لسلفة {madv_emp.get('name_ar')} (المتبقي: {new_rem_after_pay:,.2f} ج)",
+                                    by_name=current_user.get("name_ar", ""),
+                                    by_user_id=user_id,
+                                )
+                                st.success(f"✅ تم تسجيل السداد ({paid_now_val:,.2f} ج) ولن يُخصم في المرتب؛ المتبقي: {new_rem_after_pay:,.2f} ج.")
+                                st.rerun()
+                    st.markdown("</div>", unsafe_allow_html=True)
+
+                # 2) ترحيل السلفة (قسط شهر واحد أو عدة أشهر)
+                elif active_op == "defer":
+                    rem_sched_info = _build_remaining_schedule_for_employee(
+                        str(madv_emp.get("id") or ""),
+                        str(madv_target_ym or cur_cycle_ym)[:7],
+                        emp_madv_list,
+                    )
+                    last_adv_month_now = (
+                        rem_sched_info["end_month"]
+                        if rem_sched_info.get("end_month") not in (None, "", "—")
+                        else _add_months_ym(cur_start_a, cur_cnt_a - 1)
+                    )
+                    next_defer_month = _add_months_ym(last_adv_month_now, 1)
+
+                    st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
+                    st.markdown('<div class="pr-adv-sec-bold">ترحيل السلفة</div>', unsafe_allow_html=True)
+
+                    info_d1, info_d2 = st.columns(2)
+                    info_d1.info(f"📅 **آخر شهر فيه سلف حالياً:** `{last_adv_month_now}`")
+                    info_d2.success(f"⏭️ **الشهر الذي سيتم الترحيل إليه:** `{next_defer_month}`")
+
+                    dc_m1, dc_m2 = st.columns(2)
+                    with dc_m1:
+                        st.markdown('<div class="pr-adv-lbl-center">عدد الأشهر المراد ترحيلها</div>', unsafe_allow_html=True)
+                        defer_months_cnt = st.number_input(
+                            "عدد الأشهر المراد ترحيلها",
+                            min_value=1,
+                            max_value=24,
+                            value=1,
+                            step=1,
+                            key="gm_madv_defer_cnt",
+                            label_visibility="collapsed",
+                        )
+                    with dc_m2:
+                        st.markdown('<div class="pr-adv-lbl-center">شهر الترحيل المقترح</div>', unsafe_allow_html=True)
+                        st.text_input(
+                            "شهر الترحيل المقترح",
+                            value=_add_months_ym(last_adv_month_now, int(defer_months_cnt)),
+                            disabled=True,
+                            key=f"gm_madv_defer_target_prev_{last_adv_month_now}_{defer_months_cnt}",
+                            label_visibility="collapsed",
+                        )
+
+                    _, mid_def_btn_c, _ = st.columns([1.5, 2.0, 1.5])
+                    with mid_def_btn_c:
+                        if st.button("⏭️ تأكيد الترحيل", type="primary", key="gm_madv_confirm_defer_btn", use_container_width=True):
+                            d_cnt_int = max(1, int(defer_months_cnt))
+                            base_d_ym = str(madv_target_ym or cur_cycle_ym).strip()[:7]
+                            raw_def_list = target_adv.get("deferred_months")
+                            def_months_list: List[str] = []
+                            if isinstance(raw_def_list, list):
+                                def_months_list = [str(x)[:7] for x in raw_def_list if str(x).strip()]
+                            elif isinstance(raw_def_list, str) and raw_def_list.strip():
+                                try:
+                                    parsed_dl = _madv_json.loads(raw_def_list)
+                                    if isinstance(parsed_dl, list):
+                                        def_months_list = [str(x)[:7] for x in parsed_dl if str(x).strip()]
+                                except Exception:
+                                    def_months_list = [p.strip()[:7] for p in raw_def_list.split(",") if p.strip()]
+
+                            for off_d in range(d_cnt_int):
+                                ym_d = _add_months_ym(base_d_ym, off_d)
+                                if ym_d not in def_months_list:
+                                    def_months_list.append(ym_d)
+
+                            new_installments_total = cur_cnt_a + d_cnt_int
+                            final_shifted_to = _add_months_ym(last_adv_month_now, d_cnt_int)
+
+                            update_record("advances", target_adv["id"], {
+                                "deferred_months": def_months_list,
+                                "installments_count": int(new_installments_total),
+                                "repayment_mode": "installments_count" if new_installments_total > 1 else "single_month",
+                            })
+                            write_audit_log(
+                                "advances",
+                                "defer_advance_installments",
+                                "ترحيل",
+                                f"ترحيل {d_cnt_int} شهر لسلفة {madv_emp.get('name_ar')} من {base_d_ym} إلى ما بعد {last_adv_month_now} (حتى {final_shifted_to})",
+                                by_name=current_user.get("name_ar", ""),
+                                by_user_id=user_id,
+                            )
+                            st.success(f"✅ تم ترحيل ({d_cnt_int}) شهر بنجاح؛ آخر شهر سداد بعد الترحيل: {final_shifted_to}.")
+                            st.rerun()
+                    st.markdown("</div>", unsafe_allow_html=True)
+
+                # 3) تعديل السلفة (المتبقي والقسط فقط دون المساس بإجمالي السلفة)
+                else:
+                    st.markdown('<div class="madv-panel-box">', unsafe_allow_html=True)
+                    st.markdown('<div class="pr-adv-sec-bold">تعديل السلفة (المتبقي والقسط الشهري فقط — إجمالي السلفة ثابت)</div>', unsafe_allow_html=True)
+
+                    ec_m1, ec_m2, ec_m3 = st.columns(3)
+                    with ec_m1:
+                        st.markdown('<div class="pr-adv-lbl-center">إجمالي السلفة (ثابت)</div>', unsafe_allow_html=True)
+                        st.text_input(
+                            "إجمالي السلفة (ثابت)",
+                            value=f"{cur_tot_a:,.2f} ج",
+                            disabled=True,
+                            key=f"gm_madv_fixed_tot_{target_adv.get('id')}_{cur_tot_a}",
+                            label_visibility="collapsed",
+                        )
+                    with ec_m2:
+                        st.markdown('<div class="pr-adv-lbl-center">المتبقي الجديد (ج)</div>', unsafe_allow_html=True)
+                        upd_rem_val = st.number_input(
+                            "المتبقي الجديد (ج)",
+                            min_value=0.0,
+                            value=float(cur_rem_a),
+                            step=50.0,
+                            key=f"gm_madv_upd_rem_{target_adv.get('id')}",
+                            label_visibility="collapsed",
+                        )
+                    with ec_m3:
+                        st.markdown('<div class="pr-adv-lbl-center">القسط الشهري الجديد (ج)</div>', unsafe_allow_html=True)
+                        upd_inst_val = st.number_input(
+                            "القسط الشهري الجديد (ج)",
+                            min_value=0.0,
+                            value=float(cur_inst_a if cur_inst_a > 0 else cur_rem_a),
+                            step=50.0,
+                            key=f"gm_madv_upd_inst_{target_adv.get('id')}",
+                            label_visibility="collapsed",
+                        )
+
+                    _, mid_edit_btn_c, _ = st.columns([1.5, 2.0, 1.5])
+                    with mid_edit_btn_c:
+                        if st.button("💾 حفظ تعديل السلفة", type="primary", key="gm_madv_confirm_edit_btn", use_container_width=True):
+                            rem_clean_e = round_half_up_2(float(upd_rem_val or 0))
+                            inst_clean_e = round_half_up_2(float(upd_inst_val or 0))
+                            if rem_clean_e <= 0:
+                                update_record("advances", target_adv["id"], {
+                                    "remaining_amount": 0.0,
+                                    "monthly_installment": 0.0,
+                                    "last_installment_amount": 0.0,
+                                    "status": "settled",
+                                })
+                                write_audit_log(
+                                    "advances",
+                                    "edit_advance_remaining_settled",
+                                    "تعديل",
+                                    f"تعديل المتبقي إلى 0.00 ج وإغلاق سلفة {madv_emp.get('name_ar')} (الإجمالي ثابت: {cur_tot_a:,.2f} ج)",
+                                    by_name=current_user.get("name_ar", ""),
+                                    by_user_id=user_id,
+                                )
+                                st.success("✅ تم تحديث المتبقي إلى 0.00 ج وإغلاق السلفة.")
+                                st.rerun()
+                            else:
+                                eff_inst_e = inst_clean_e if inst_clean_e > 0 else rem_clean_e
+                                calc_e = calculate_advance_schedule(rem_clean_e, "manual_installment", 1, eff_inst_e)
+                                update_record("advances", target_adv["id"], {
+                                    "remaining_amount": float(rem_clean_e),
+                                    "monthly_installment": float(calc_e["monthly_installment"]),
+                                    "last_installment_amount": float(calc_e["last_installment_amount"]),
+                                    "installments_count": int(calc_e["installments_count"]),
+                                    "repayment_mode": "single_month" if int(calc_e["installments_count"]) <= 1 else "installments_count",
+                                })
+                                write_audit_log(
+                                    "advances",
+                                    "edit_advance_rem_and_inst",
+                                    "تعديل",
+                                    f"تعديل سلفة {madv_emp.get('name_ar')} -> المتبقي: {rem_clean_e:,.2f} ج، القسط الشهري: {calc_e['monthly_installment']:,.2f} ج (الإجمالي ثابت: {cur_tot_a:,.2f} ج)",
+                                    by_name=current_user.get("name_ar", ""),
+                                    by_user_id=user_id,
+                                )
+                                st.success("✅ تم حفظ التعديل في المتبقي والقسط الشهري وسيظهر مباشرة في المرتب.")
+                                st.rerun()
+                    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_penalties_rewards_advances(
@@ -7985,6 +8396,7 @@ def render_admin_and_staff(
                         ("sub_adv_req", "💳 طلب سلفة", True),
                         ("sub_adv_track", "📌 تتبع السلف", True),
                         ("sub_adv_carryover", "➕ إنشاء سلفة (المدير العام فقط)", is_gm_target),
+                        ("sub_adv_manage", "🛠️ إدارة السلف (المدير العام فقط)", is_gm_target),
                     ],
                 },
                 {
