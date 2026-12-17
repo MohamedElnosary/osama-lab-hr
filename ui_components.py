@@ -30,6 +30,7 @@ from payroll_engine import (
     compute_employee_monthly_payroll as _raw_compute_employee_monthly_payroll,
     evaluate_attendance_record as _raw_evaluate_attendance_record,
     extract_active_fixed_allowances,
+    get_advance_effective_schedule,
     get_employee_monthly_advances_summary,
 )
 
@@ -440,6 +441,7 @@ def _build_remaining_schedule_for_employee(
 ) -> Dict[str, Any]:
     monthly_totals: Dict[str, float] = {}
     total_remaining_all = 0.0
+    t_ym_clean = str(target_ym or "")[:7]
 
     for adv in advances:
         if str(adv.get("employee_id") or "") != str(emp_id):
@@ -453,21 +455,16 @@ def _build_remaining_schedule_for_employee(
             continue
 
         total_remaining_all = round_half_up_2(total_remaining_all + rem)
-        cnt = max(1, int(adv.get("installments_count") or 1))
-        m_inst = round_half_up_2(float(adv.get("monthly_installment") or rem))
-        l_inst = round_half_up_2(float(adv.get("last_installment_amount") or m_inst))
-        start_m = str(adv.get("start_payroll_month") or target_ym)[:7]
-
-        base_m = max(start_m, target_ym[:7])
-        rem_left = rem
-        for idx in range(cnt):
-            if rem_left <= 0:
-                break
-            inst_amt = l_inst if (idx == cnt - 1 and l_inst > 0) else m_inst
-            inst_amt = min(inst_amt, rem_left)
-            ym_slot = _add_months_ym(base_m, idx)
-            monthly_totals[ym_slot] = round_half_up_2(monthly_totals.get(ym_slot, 0.0) + inst_amt)
-            rem_left = round_half_up_2(rem_left - inst_amt)
+        eff_slots = get_advance_effective_schedule(adv, fallback_ym=t_ym_clean)
+        for sl in eff_slots:
+            ym_s = str(sl.get("ym") or "")[:7]
+            if not ym_s:
+                continue
+            if t_ym_clean and ym_s < t_ym_clean:
+                continue
+            amt_s = round_half_up_2(float(sl.get("amount") or 0))
+            if amt_s > 0:
+                monthly_totals[ym_s] = round_half_up_2(monthly_totals.get(ym_s, 0.0) + amt_s)
 
     sorted_months = sorted(monthly_totals.keys())
     schedule_rows = [
@@ -4377,8 +4374,11 @@ def render_advances_module(
                     a_rem = round_half_up_2(float(a_item.get("remaining_amount") or 0))
                     a_inst = round_half_up_2(float(a_item.get("monthly_installment") or a_rem))
                     a_cnt = max(1, int(a_item.get("installments_count") or 1))
-                    a_start = str(a_item.get("start_payroll_month") or cur_cycle_ym)[:7]
-                    a_end = _add_months_ym(a_start, a_cnt - 1)
+                    a_start_raw = str(a_item.get("start_payroll_month") or cur_cycle_ym)[:7]
+                    eff_sl_a = get_advance_effective_schedule(a_item, fallback_ym=a_start_raw)
+                    eff_yms_a = [str(s.get("ym") or "")[:7] for s in eff_sl_a if str(s.get("ym") or "").strip()]
+                    a_start = eff_yms_a[0] if eff_yms_a else a_start_raw
+                    a_end = eff_yms_a[-1] if eff_yms_a else _add_months_ym(a_start_raw, a_cnt - 1)
                     lbl_a = f"سلفة #{idx_a} — إجمالي: {a_tot:,.2f} ج | متبقي: {a_rem:,.2f} ج | قسط: {a_inst:,.2f} ج"
                     adv_pick_map[lbl_a] = a_item
                     adv_summary_rows.append({
@@ -4620,28 +4620,45 @@ def render_advances_module(
                                 if src_d_ym not in def_months_list:
                                     def_months_list.append(src_d_ym)
 
-                                # حساب عدد الأشهر الإضافية ليصل الجدول إلى شهر الترحيل المختار
-                                base_end_calc = max(last_adv_month_now, src_d_ym)
-                                by_y, by_m = [int(x) for x in base_end_calc.split("-")]
-                                ty_y, ty_m = [int(x) for x in dst_d_ym.split("-")]
-                                month_span = (ty_y * 12 + (ty_m - 1)) - (by_y * 12 + (by_m - 1))
-                                extra_slots = max(1, month_span)
-                                new_installments_total = max(cur_cnt_a + 1, cur_cnt_a + extra_slots)
+                                raw_pairs_now = target_adv.get("deferrals")
+                                pairs_list: List[Dict[str, str]] = []
+                                if isinstance(raw_pairs_now, list):
+                                    pairs_list = [dict(x) for x in raw_pairs_now if isinstance(x, dict)]
+                                elif isinstance(raw_pairs_now, str) and raw_pairs_now.strip():
+                                    try:
+                                        tmp_pl = _madv_json.loads(raw_pairs_now)
+                                        if isinstance(tmp_pl, list):
+                                            pairs_list = [dict(x) for x in tmp_pl if isinstance(x, dict)]
+                                    except Exception:
+                                        pairs_list = []
 
-                                update_record("advances", target_adv["id"], {
+                                pairs_list = [p for p in pairs_list if str(p.get("from") or "")[:7] != src_d_ym]
+                                pairs_list.append({"from": src_d_ym, "to": dst_d_ym})
+
+                                upd_defer_payload: Dict[str, Any] = {
                                     "deferred_months": def_months_list,
-                                    "installments_count": int(new_installments_total),
-                                    "repayment_mode": "installments_count" if new_installments_total > 1 else "single_month",
-                                })
+                                    "deferrals": pairs_list,
+                                    "installments_count": max(1, int(cur_cnt_a)),
+                                    "repayment_mode": "installments_count" if max(1, int(cur_cnt_a)) > 1 else "single_month",
+                                }
+                                if cur_start_a == src_d_ym and cur_cnt_a == 1:
+                                    upd_defer_payload["start_payroll_month"] = dst_d_ym
+
+                                try:
+                                    update_record("advances", target_adv["id"], upd_defer_payload)
+                                except Exception:
+                                    upd_defer_payload.pop("deferrals", None)
+                                    update_record("advances", target_adv["id"], upd_defer_payload)
+
                                 write_audit_log(
                                     "advances",
                                     "defer_advance_installments",
                                     "ترحيل",
-                                    f"ترحيل سلفة {madv_emp.get('name_ar')} من شهر {src_d_ym} إلى شهر الترحيل {dst_d_ym} (آخر شهر سابق: {last_adv_month_now})",
+                                    f"ترحيل سلفة {madv_emp.get('name_ar')} من شهر {src_d_ym} إلى شهر الترحيل {dst_d_ym}",
                                     by_name=current_user.get("name_ar", ""),
                                     by_user_id=user_id,
                                 )
-                                st.success(f"✅ تم ترحيل قسط شهر ({src_d_ym}) إلى شهر ({dst_d_ym}) بنجاح.")
+                                st.success(f"✅ تم ترحيل قسط شهر ({src_d_ym}) إلى شهر ({dst_d_ym}) بنجاح وسيظهر في المرتب وتتبع السلف.")
                                 st.rerun()
                     st.markdown("</div>", unsafe_allow_html=True)
 
