@@ -7215,7 +7215,83 @@ def render_admin_and_staff(
         )
 
         st.divider()
-        st.markdown('<div class="emp-admin-sec-center">📥 تحديث المرتبات الأساسي عبر ملف Excel</div>', unsafe_allow_html=True)
+
+        def _compute_tenure_years_at_download(hire_val: Any, ref_d: Optional[date] = None) -> float:
+            h_d = parse_date_safe(hire_val)
+            if not h_d:
+                return 0.0
+            end_d = ref_d or date.today()
+            if end_d <= h_d:
+                return 0.0
+            yrs = (end_d - h_d).days / 365.25
+            return round_half_up_2(yrs)
+
+        def _build_annual_raise_sheet_excel_bytes() -> bytes:
+            dl_today = date.today()
+            admin_yr_txt = str(eff_org.get("admin_year") or dl_today.year).strip()[:4] or str(dl_today.year)
+            sal_col_name = f"مرتب {admin_yr_txt}"
+            rows_raise: List[Dict[str, Any]] = []
+            for emp_r in employees:
+                w_st_t = _parse_time_safe(emp_r.get("work_start_time"), time(9, 0))
+                w_en_t = _parse_time_safe(emp_r.get("work_end_time"), time(17, 0))
+                w_hrs_v = (
+                    float(emp_r.get("work_hours"))
+                    if emp_r.get("work_hours") is not None and float(emp_r.get("work_hours") or 0) > 0
+                    else _calculate_work_hours(w_st_t, w_en_t)
+                )
+                if w_hrs_v <= 0:
+                    w_hrs_v = 8.0
+                sal_v = round_half_up_2(float(emp_r.get("base_salary") or 0.0))
+                day_rate_v = round_half_up_2(sal_v / 30.0) if sal_v > 0 else 0.0
+                hour_rate_v = round_half_up_2(day_rate_v / w_hrs_v) if day_rate_v > 0 else 0.0
+                exp_yrs_v = _compute_tenure_years_at_download(emp_r.get("hire_date"), dl_today)
+                rows_raise.append({
+                    "الرقم الوظيفي": str(emp_r.get("employee_no") or "").strip(),
+                    "اسم الموظف": str(emp_r.get("name_ar") or "").strip(),
+                    sal_col_name: sal_v,
+                    "قيمة اليوم": day_rate_v,
+                    "قيمة الساعة": hour_rate_v,
+                    "من الساعة": w_st_t.strftime("%H:%M"),
+                    "إلى الساعة": w_en_t.strftime("%H:%M"),
+                    "عدد ساعات العمل": w_hrs_v,
+                    "سنوات الخبرة": exp_yrs_v,
+                })
+            cols_order = [
+                "الرقم الوظيفي",
+                "اسم الموظف",
+                sal_col_name,
+                "قيمة اليوم",
+                "قيمة الساعة",
+                "من الساعة",
+                "إلى الساعة",
+                "عدد ساعات العمل",
+                "سنوات الخبرة",
+            ]
+            df_raise = pd.DataFrame(rows_raise, columns=cols_order)
+            buf_r = io.BytesIO()
+            with pd.ExcelWriter(buf_r, engine="openpyxl") as writer:
+                df_raise.to_excel(writer, index=False, sheet_name="الزيادة السنوية")
+            return buf_r.getvalue()
+
+        sh_hdr_c1, sh_hdr_c2 = st.columns(2)
+        with sh_hdr_c1:
+            st.markdown('<div class="emp-admin-sec-center">📥 تحديث المرتبات الأساسي عبر ملف Excel</div>', unsafe_allow_html=True)
+        with sh_hdr_c2:
+            st.markdown('<div class="emp-admin-sec-center">📈 شيت الزيادة السنوية</div>', unsafe_allow_html=True)
+
+        _, mid_raise_dl_col = st.columns([1.0, 1.0])
+        with mid_raise_dl_col:
+            _, raise_btn_inner, _ = st.columns([0.4, 2.2, 0.4])
+            with raise_btn_inner:
+                st.download_button(
+                    "📥 تحميل شيت الزيادة السنوية (Excel)",
+                    data=_build_annual_raise_sheet_excel_bytes(),
+                    file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_annual_raise_sheet_btn",
+                    use_container_width=True,
+                )
+
         st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
 
         sal_tmpl_rows = [
