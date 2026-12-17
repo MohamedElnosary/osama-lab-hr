@@ -4345,8 +4345,8 @@ def render_advances_module(
                 for e in active_emps_madv
             }
 
-            f_top1, f_top2 = st.columns([2.0, 1.2])
-            with f_top1:
+            _, mid_madv_emp_c, _ = st.columns([1.0, 2.6, 1.0])
+            with mid_madv_emp_c:
                 st.markdown('<div class="pr-adv-lbl-center">اختر الموظف</div>', unsafe_allow_html=True)
                 sel_madv_emp_lbl = st.selectbox(
                     "اختر الموظف",
@@ -4354,14 +4354,7 @@ def render_advances_module(
                     key="gm_madv_emp_picker",
                     label_visibility="collapsed",
                 )
-            with f_top2:
-                st.markdown('<div class="pr-adv-lbl-center">الشهر المستهدف</div>', unsafe_allow_html=True)
-                madv_target_ym = st.text_input(
-                    "الشهر المستهدف",
-                    value=cur_cycle_ym,
-                    key="gm_madv_target_ym",
-                    label_visibility="collapsed",
-                )
+            madv_target_ym = cur_cycle_ym
 
             madv_emp = madv_emp_map[sel_madv_emp_lbl]
             madv_emp_ids = _emp_identifiers(madv_emp)
@@ -4523,17 +4516,45 @@ def render_advances_module(
                                 }
                                 if new_rem_after_pay <= 0:
                                     upd_pay_fields["status"] = "settled"
-                                elif cur_inst_a > new_rem_after_pay:
-                                    upd_pay_fields["monthly_installment"] = float(new_rem_after_pay)
-                                    upd_pay_fields["last_installment_amount"] = float(new_rem_after_pay)
-                                    upd_pay_fields["installments_count"] = 1
+                                    upd_pay_fields["monthly_installment"] = 0.0
+                                    upd_pay_fields["last_installment_amount"] = 0.0
+                                else:
+                                    cur_cnt_for_pay = max(1, int(target_adv.get("installments_count") or 1))
+                                    if cur_cnt_for_pay <= 1 or cur_inst_a > new_rem_after_pay:
+                                        upd_pay_fields["monthly_installment"] = float(new_rem_after_pay)
+                                        upd_pay_fields["last_installment_amount"] = float(new_rem_after_pay)
+                                        upd_pay_fields["installments_count"] = 1
+                                        upd_pay_fields["repayment_mode"] = "single_month"
+                                    else:
+                                        calc_after_pay = calculate_advance_schedule(
+                                            new_rem_after_pay,
+                                            "installments_count",
+                                            max(1, cur_cnt_for_pay - (1 if paid_now_val >= cur_inst_a - 0.001 else 0)),
+                                            0.0,
+                                        )
+                                        upd_pay_fields["monthly_installment"] = float(calc_after_pay["monthly_installment"])
+                                        upd_pay_fields["last_installment_amount"] = float(calc_after_pay["last_installment_amount"])
+                                        upd_pay_fields["installments_count"] = int(calc_after_pay["installments_count"])
 
-                                update_record("advances", target_adv["id"], upd_pay_fields)
+                                try:
+                                    update_record("advances", target_adv["id"], upd_pay_fields)
+                                except Exception:
+                                    upd_pay_fields.pop("paid_by_month", None)
+                                    update_record("advances", target_adv["id"], upd_pay_fields)
+
+                                _cash_audit_meta = _madv_json.dumps({
+                                    "advance_id": str(target_adv.get("id") or ""),
+                                    "employee_id": str(madv_emp.get("id") or ""),
+                                    "payroll_month": p_ym_k,
+                                    "paid_amount": float(paid_now_val),
+                                    "remaining_after": float(new_rem_after_pay),
+                                    "pay_kind": pay_kind_m,
+                                }, ensure_ascii=False)
                                 write_audit_log(
                                     "advances",
                                     "pay_advance_cash",
                                     "سداد",
-                                    f"سداد {'كلي' if pay_kind_m == 'full' else 'جزئي'} بقيمة {paid_now_val:,.2f} ج لسلفة {madv_emp.get('name_ar')} (المتبقي: {new_rem_after_pay:,.2f} ج)",
+                                    f"سداد {'كلي' if pay_kind_m == 'full' else 'جزئي'} بقيمة {paid_now_val:,.2f} ج لسلفة {madv_emp.get('name_ar')} لشهر {p_ym_k} (المتبقي: {new_rem_after_pay:,.2f} ج) | META::{_cash_audit_meta}",
                                     by_name=current_user.get("name_ar", ""),
                                     by_user_id=user_id,
                                 )
