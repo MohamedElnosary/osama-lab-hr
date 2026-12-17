@@ -7273,27 +7273,6 @@ def render_admin_and_staff(
                 df_raise.to_excel(writer, index=False, sheet_name="الزيادة السنوية")
             return buf_r.getvalue()
 
-        sh_hdr_c1, sh_hdr_c2 = st.columns(2)
-        with sh_hdr_c1:
-            st.markdown('<div class="emp-admin-sec-center">📥 تحديث المرتبات الأساسي عبر ملف Excel</div>', unsafe_allow_html=True)
-        with sh_hdr_c2:
-            st.markdown('<div class="emp-admin-sec-center">📈 شيت الزيادة السنوية</div>', unsafe_allow_html=True)
-
-        _, mid_raise_dl_col = st.columns([1.0, 1.0])
-        with mid_raise_dl_col:
-            _, raise_btn_inner, _ = st.columns([0.4, 2.2, 0.4])
-            with raise_btn_inner:
-                st.download_button(
-                    "📥 تحميل شيت الزيادة السنوية (Excel)",
-                    data=_build_annual_raise_sheet_excel_bytes(),
-                    file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key="download_annual_raise_sheet_btn",
-                    use_container_width=True,
-                )
-
-        st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
-
         sal_tmpl_rows = [
             {
                 "رقم": str(e.get("employee_no") or "").strip(),
@@ -7307,24 +7286,109 @@ def render_admin_and_staff(
         with pd.ExcelWriter(sal_tmpl_buf, engine="openpyxl") as writer:
             sal_tmpl_df.to_excel(writer, index=False, sheet_name="Salaries")
 
-        _, mid_dl_sal_col, _ = st.columns([1.4, 2.2, 1.4])
-        with mid_dl_sal_col:
-            st.download_button(
-                "📄 تحميل نموذج تحديث المرتبات (Excel)",
-                data=sal_tmpl_buf.getvalue(),
-                file_name="base_salaries_template.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key="download_bulk_salary_template_btn",
-                use_container_width=True,
-            )
-
-        st.markdown('<div class="emp-admin-lbl-bold-center">رفع ملف المرتبات الأساسي (Excel / CSV)</div>', unsafe_allow_html=True)
-        sal_up_file = st.file_uploader(
-            "رفع ملف المرتبات الأساسي (Excel / CSV)",
-            type=["xlsx", "xls", "csv"],
-            key="bulk_salary_excel_uploader",
-            label_visibility="collapsed",
+        st.markdown(
+            """
+            <style>
+                .sal-annual-compact-btn .stDownloadButton > button {
+                    max-width: 210px !important;
+                    min-height: 36px !important;
+                    padding: 0.3rem 0.75rem !important;
+                    font-size: 13.5px !important;
+                    font-weight: 800 !important;
+                    border-radius: 9px !important;
+                    margin: 0 auto !important;
+                    display: flex !important;
+                    justify-content: center !important;
+                }
+                .sal-three-btns-row [data-testid="stHorizontalBlock"] {
+                    display: flex !important;
+                    justify-content: center !important;
+                    align-items: center !important;
+                    gap: 10px !important;
+                    flex-wrap: wrap !important;
+                    margin: 6px auto 12px auto !important;
+                }
+                .sal-three-btns-row [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                    flex: 0 0 auto !important;
+                    width: auto !important;
+                    min-width: fit-content !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                }
+                .sal-three-btns-row .stDownloadButton > button,
+                .sal-three-btns-row .stButton > button {
+                    min-height: 36px !important;
+                    padding: 0.3rem 0.85rem !important;
+                    font-size: 13.5px !important;
+                    font-weight: 800 !important;
+                    border-radius: 9px !important;
+                    white-space: nowrap !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
         )
+
+        st.markdown('<div class="emp-admin-sec-center">تحديث المرتبات</div>', unsafe_allow_html=True)
+
+        # في واجهة RTL العمود الأول هو أقصى اليمين والعمود الثاني هو أقصى اليسار
+        top_split_r, top_split_l = st.columns([1.2, 1.8])
+        with top_split_r:
+            st.markdown('<div class="emp-admin-sec-center">الزيادة السنوية</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sal-annual-compact-btn">', unsafe_allow_html=True)
+            st.download_button(
+                "الزيادة السنوية",
+                data=_build_annual_raise_sheet_excel_bytes(),
+                file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="download_annual_raise_sheet_btn",
+            )
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        with top_split_l:
+            st.markdown('<div class="emp-admin-sec-center">تحديث المرتبات</div>', unsafe_allow_html=True)
+            st.markdown('<div class="sal-three-btns-row">', unsafe_allow_html=True)
+            b3_1, b3_2, b3_3 = st.columns(3)
+            with b3_1:
+                st.download_button(
+                    "📄 نموذج تحديث المرتبات",
+                    data=sal_tmpl_buf.getvalue(),
+                    file_name="base_salaries_template.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_bulk_salary_template_btn",
+                )
+            with b3_2:
+                if st.button(
+                    "📤 رفع المرتبات",
+                    type="primary",
+                    key="toggle_bulk_salary_uploader_btn",
+                ):
+                    st.session_state["show_bulk_salary_uploader_box"] = not bool(
+                        st.session_state.get("show_bulk_salary_uploader_box", False)
+                    )
+                    st.rerun()
+            with b3_3:
+                st.download_button(
+                    "📈 الزيادة السنوية",
+                    data=_build_annual_raise_sheet_excel_bytes(),
+                    file_name=f"annual_raise_{str(eff_org.get('admin_year') or date.today().year)[:4]}_{date.today().isoformat()}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_annual_raise_sheet_btn_side",
+                )
+            st.markdown("</div>", unsafe_allow_html=True)
+
+        st.markdown('<div class="emp-admin-form-wrap">', unsafe_allow_html=True)
+
+        if st.session_state.get("show_bulk_salary_uploader_box", False):
+            st.markdown('<div class="emp-admin-lbl-bold-center">رفع ملف المرتبات الأساسي (Excel / CSV)</div>', unsafe_allow_html=True)
+            sal_up_file = st.file_uploader(
+                "رفع ملف المرتبات الأساسي (Excel / CSV)",
+                type=["xlsx", "xls", "csv"],
+                key="bulk_salary_excel_uploader",
+                label_visibility="collapsed",
+            )
+        else:
+            sal_up_file = None
 
         if sal_up_file is not None:
             try:
@@ -7432,7 +7496,7 @@ def render_admin_and_staff(
                                 st.success(f"✅ تم تحديث المرتب الأساسي لعدد ({updated_sal_cnt}) موظف بنجاح.")
                                 st.rerun()
 
-        st.markdown("</div>", unsafe_allow_html=True)
+                st.markdown("</div>", unsafe_allow_html=True)
 
     elif active_admin_tab == "org":
         st.markdown(
