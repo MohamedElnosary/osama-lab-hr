@@ -7283,8 +7283,10 @@ def render_admin_and_staff(
         admin_tab_defs.append(("org", "🏢 الفروع"))
     if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_perms", True):
         admin_tab_defs.append(("perms", "🔐 الصلاحيات"))
+    if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_perms", True):
+        admin_tab_defs.append(("settings", "⚙️ الإعدادات"))
     if user_role == "general_manager" or _perm_bool(raw_p_adm, "sub_admin_kpi_cfg", True):
-        admin_tab_defs.append(("kpi_cfg", "🎯 KPIs"))
+        admin_tab_defs.append(("kpi_cfg", "🎯 تقييم الأداء"))
     if not admin_tab_defs:
         st.info("الشاشة مفعّلة بدون أي صلاحيات فرعية حالياً.")
         return
@@ -8705,7 +8707,7 @@ def render_admin_and_staff(
                     st.success("✅ تم حفظ الصلاحيات بنجاح.")
                     st.rerun()
 
-        st.divider()
+    elif active_admin_tab == "settings":
         st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات وصلاحياتها</div>', unsafe_allow_html=True)
         st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
 
