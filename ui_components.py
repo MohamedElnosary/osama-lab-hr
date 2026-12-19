@@ -8708,6 +8708,62 @@ def render_admin_and_staff(
                     st.rerun()
 
     elif active_admin_tab == "settings":
+        st.markdown(
+            """
+            <style>
+                .cfg-sec-hdr-center {
+                    font-size: 18px !important;
+                    font-weight: 800 !important;
+                    color: #0f4c5c !important;
+                    text-align: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    margin: 18px auto 12px auto !important;
+                    padding: 8px 16px !important;
+                    background: #eff6ff !important;
+                    border: 1.5px solid #bfdbfe !important;
+                    border-radius: 10px !important;
+                    max-width: 520px !important;
+                }
+                .cfg-form-box {
+                    max-width: 920px !important;
+                    margin: 0 auto 14px auto !important;
+                }
+                .cfg-form-box label,
+                .cfg-form-box [data-testid="stWidgetLabel"],
+                .cfg-form-box [data-testid="stWidgetLabel"] p {
+                    font-weight: 800 !important;
+                    text-align: center !important;
+                    justify-content: center !important;
+                    width: 100% !important;
+                    display: block !important;
+                    color: #0f172a !important;
+                }
+                .cfg-form-box h4,
+                .cfg-form-box h5,
+                .cfg-form-box strong,
+                .cfg-form-box .stMarkdown p {
+                    text-align: center !important;
+                    font-weight: 800 !important;
+                }
+                .cfg-form-box input,
+                .cfg-form-box select,
+                .cfg-form-box textarea,
+                .cfg-form-box [data-baseweb="select"] > div,
+                .cfg-form-box [data-baseweb="select"] span,
+                .cfg-form-box [data-testid="stDateInput"] input {
+                    text-align: center !important;
+                    justify-content: center !important;
+                    font-weight: 700 !important;
+                }
+                .cfg-form-box [data-testid="stCheckbox"] {
+                    display: flex !important;
+                    justify-content: center !important;
+                }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات وصلاحياتها</div>', unsafe_allow_html=True)
         st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
 
