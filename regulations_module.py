@@ -4,7 +4,6 @@ import base64
 import json
 import os
 import streamlit as st
-import streamlit.components.v1 as components
 
 from db import fetch_table, write_audit_log
 from kpi_module import apply_full_rtl_styles, get_effective_org_state, save_org_settings_patch
@@ -119,7 +118,7 @@ def render_regulations_module(
     _ = get_effective_org_state(org_settings or {})
 
     role = str(current_user.get("role") or "employee").strip().lower()
-    can_manage = role in ("general_manager", "chairman", "hr", "admin")
+    can_manage = role in ("general_manager", "vice_chairman")
 
     st.markdown(
         """
@@ -186,35 +185,23 @@ def render_regulations_module(
         st.info("لا توجد لوائح PDF مرفقة حالياً.")
         return
 
-    open_preview_id = str(st.session_state.get("reg_pdf_preview_id") or "")
-
     for idx, r in enumerate(regs, start=1):
         rid = str(r.get("id") or f"idx_{idx}")
         title = str(r.get("title") or f"لائحة {idx}")
         eff = str(r.get("effective_date") or "—")
         fname = str(r.get("filename") or "regulation.pdf")
         b64_data = str(r.get("pdf_b64") or "")
-        is_preview_open = (open_preview_id == rid)
 
         with st.container(border=True):
             if can_manage:
-                col_info, col_view, col_dl, col_del = st.columns([3.0, 1.1, 1.1, 0.9])
+                col_info, col_dl, col_del = st.columns([3.6, 1.2, 1.0])
             else:
-                col_info, col_view, col_dl = st.columns([3.4, 1.2, 1.2])
+                col_info, col_dl = st.columns([4.4, 1.4])
                 col_del = None
 
             with col_info:
                 st.markdown(f'<div class="reg-card-title">{idx}. {title}</div>', unsafe_allow_html=True)
                 st.caption(f"تاريخ السريان: {eff} | الملف: {fname}")
-
-            with col_view:
-                view_lbl = "✖️ إخفاء" if is_preview_open else "👁️ معاينة"
-                if st.button(view_lbl, key=f"view_reg_pdf_{rid}_{idx}", use_container_width=True):
-                    if is_preview_open:
-                        st.session_state.pop("reg_pdf_preview_id", None)
-                    else:
-                        st.session_state["reg_pdf_preview_id"] = rid
-                    st.rerun()
 
             with col_dl:
                 if b64_data:
@@ -234,22 +221,6 @@ def render_regulations_module(
             if can_manage and col_del is not None:
                 with col_del:
                     if st.button("🗑️ حذف", key=f"del_reg_pdf_{rid}_{idx}", use_container_width=True):
-                        if is_preview_open:
-                            st.session_state.pop("reg_pdf_preview_id", None)
                         _delete_pdf_regulation(rid, actor_name=str(current_user.get("name_ar") or ""))
                         st.success(f"تم حذف ({title}).")
                         st.rerun()
-
-            if is_preview_open and b64_data:
-                st.divider()
-                pdf_iframe_html = f"""
-                <div style="width:100%;height:700px;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;background:#f8fafc;">
-                    <iframe
-                        src="data:application/pdf;base64,{b64_data}#toolbar=1&navpanes=0"
-                        width="100%"
-                        height="100%"
-                        style="border:none;"
-                    ></iframe>
-                </div>
-                """
-                components.html(pdf_iframe_html, height=715, scrolling=False)
