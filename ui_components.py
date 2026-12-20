@@ -341,12 +341,8 @@ def _get_admin_year_int(org_settings: Dict[str, Any]) -> int:
 
 def _compute_payslip_month_year(month_num: int, admin_year: int) -> int:
     """
-    حساب السنة الفعلية لكل شهر في شيت المرتب بناءً على السنة الإدارية في الإعدادات:
-    - الشهر 12 (ديسمبر) يمثل الشهر السابق لدخول السنة الإدارية الجديدة (admin_year - 1).
-    - باقي الشهور (1 إلى 11) تتبع السنة الإدارية (admin_year).
+    توحيد سنة جميع الشهور (1 إلى 12 بما فيها ديسمبر) لتتبع السنة الإدارية في الإعدادات.
     """
-    if int(month_num) == 12:
-        return int(admin_year) - 1
     return int(admin_year)
 
 
