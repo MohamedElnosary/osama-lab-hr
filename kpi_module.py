@@ -495,7 +495,7 @@ def get_effective_org_state(org_settings: Dict[str, Any]) -> Dict[str, Any]:
         for k, v in ext_saved.items():
             if k not in base or base[k] is None:
                 base[k] = v
-            elif k in ("overtime_requires_approval", "fixed_allowance_types", "kpi_cycle_type", "kpi_start_date", "kpi_end_date", "kpi_evaluation_active", "kpi_self_questions", "kpi_peer_questions_v2"):
+            elif k in ("overtime_requires_approval", "payslip_visible_months", "fixed_allowance_types", "kpi_cycle_type", "kpi_start_date", "kpi_end_date", "kpi_evaluation_active", "kpi_self_questions", "kpi_peer_questions_v2"):
                 base[k] = v
     if "overtime_requires_approval" in st.session_state and st.session_state["overtime_requires_approval"] is not None:
         base["overtime_requires_approval"] = bool(st.session_state["overtime_requires_approval"])
@@ -520,6 +520,19 @@ def save_org_settings_patch(patch: Dict[str, Any]) -> None:
                 "إعدادات",
                 "1" if bool(patch["overtime_requires_approval"]) else "0",
             )
+        except Exception:
+            pass
+    if "payslip_visible_months" in patch:
+        try:
+            import json as _json_pm_save
+            _pm_val = patch.get("payslip_visible_months")
+            if isinstance(_pm_val, list):
+                write_audit_log(
+                    "org_settings",
+                    "save_payslip_visible_months_json",
+                    "إعدادات",
+                    _json_pm_save.dumps(_pm_val, ensure_ascii=False),
+                )
         except Exception:
             pass
     try:
