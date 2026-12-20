@@ -818,16 +818,30 @@ def get_pending_items_bundle(
                 pending_leaves.append(lr)
 
     pending_pr: List[Dict[str, Any]] = []
+    gm_all_ids_pr = set()
+    for e_pr in all_emps:
+        if str(e_pr.get("role") or "").strip().lower() == "general_manager":
+            gm_all_ids_pr.update(_emp_identifiers(e_pr))
+
     if user_role == "general_manager" or perms.get("approve_penalties") or perms.get("approve_rewards"):
         for pr in penalties_rewards:
-            if (pr.get("status") or "").lower() != "pending":
-                continue
+            st_pr = (pr.get("status") or "").strip().lower()
             etype = (pr.get("entry_type") or "").lower()
+            creator_pr = str(pr.get("created_by") or "").strip()
+            approved_by_gm_pr = str(pr.get("approved_by_gm") or "").strip()
+            is_unreviewed_mgr_approved = (
+                user_role == "general_manager"
+                and st_pr == "approved"
+                and (not approved_by_gm_pr or approved_by_gm_pr not in gm_all_ids_pr)
+                and (creator_pr and creator_pr not in gm_all_ids_pr)
+            )
+            if st_pr != "pending" and not is_unreviewed_mgr_approved:
+                continue
             if user_role == "general_manager":
                 pending_pr.append(pr)
-            elif etype == "reward" and perms.get("approve_rewards"):
+            elif st_pr == "pending" and etype == "reward" and perms.get("approve_rewards"):
                 pending_pr.append(pr)
-            elif etype == "penalty" and perms.get("approve_penalties"):
+            elif st_pr == "pending" and etype == "penalty" and perms.get("approve_penalties"):
                 pending_pr.append(pr)
 
     pending_adv: List[Dict[str, Any]] = []
@@ -2025,13 +2039,20 @@ def render_approvals_inbox(
             kind_ar = "جزاء" if pr.get("entry_type") == "penalty" else "مكافأة"
             val_unit = "أيام" if pr.get("calc_mode") == "days" else "جنيه"
             th_pr = "".join(f"<th>{c}</th>" for c in ["اسم الموظف", "النوع", "القيمة", "الإجمالي (ج)", "الشهر", "الحالة"])
+            _pr_st_low = str(pr.get("status") or "").strip().lower()
+            _pr_creator_o = emp_by_id.get(str(pr.get("created_by") or "").strip(), {})
+            _pr_status_lbl = (
+                f"معتمدة من {_pr_creator_o.get('name_ar') or 'المدير'} — بانتظار اعتماد المدير العام"
+                if _pr_st_low == "approved"
+                else "بانتظار الاعتماد"
+            )
             td_pr = "".join(f"<td>{v}</td>" for v in [
                 emp_o.get("name_ar") or "—",
                 kind_ar,
                 f"{pr.get('value')} {val_unit}",
                 f"{pr.get('calculated_amount')} ج",
                 pr.get("payroll_month") or "—",
-                "بانتظار الاعتماد",
+                _pr_status_lbl,
             ])
             st.markdown(
                 f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_pr}</tr></thead><tbody><tr>{td_pr}</tr></tbody></table></div>",
@@ -3513,7 +3534,21 @@ def render_penalties_rewards_module(
                     "طريقة الحساب": "أيام" if pr.get("calc_mode") == "days" else "مبلغ مالي",
                     "الإجمالي (ج)": pr.get("calculated_amount"),
                     "السبب": pr.get("reason") or pr.get("title") or "—",
-                    "الحالة": pr.get("status"),
+                    "الحالة": (
+                        "بانتظار اعتماد المدير العام"
+                        if (
+                            str(pr.get("status") or "").strip().lower() == "approved"
+                            and not str(pr.get("approved_by_gm") or "").strip()
+                            and str(pr.get("created_by") or "").strip() not in {
+                                str(x).strip()
+                                for e_g in employees
+                                if str(e_g.get("role") or "").strip().lower() == "general_manager"
+                                for x in (e_g.get("id"), e_g.get("team_user_id"))
+                                if x
+                            }
+                        )
+                        else pr.get("status")
+                    ),
                 })
 
             f1, f2, f3 = st.columns(3)
