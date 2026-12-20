@@ -315,79 +315,91 @@ def _filter_visible_complaints_for_user(
     employees: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     user_role = str(current_user.get("role") or "employee").strip().lower()
-    raw_p = _cmp_parse_perms(current_user)
-    my_ids = _emp_ids_set(current_user)
-
-    # من يملك صلاحية تسجيل شكوى مريض فقط (بدون رد/قرار/سجل عام) لا يُمنح رؤية كل الشكاوى
-    is_create_only = (
-        user_role not in ("general_manager", "chairman", "vice_chairman", "hr")
-        and bool(raw_p.get("create_complaints"))
-        and not bool(raw_p.get("sub_cmp_reply"))
-        and not bool(raw_p.get("sub_cmp_decision"))
-        and not bool(raw_p.get("sub_cmp_log"))
-    )
-
-    if user_role in ("chairman", "vice_chairman", "hr"):
+    if user_role in ("general_manager", "chairman", "vice_chairman", "hr"):
         return all_complaints
 
+    my_ids = _emp_ids_set(current_user)
+    if not my_ids:
+        return []
+
     emp_by_any: Dict[str, Dict[str, Any]] = {}
-    subordinate_ids: set = set()
     for e in (employees or []):
-        e_ids = _emp_ids_set(e)
-        for k_e in e_ids:
+        for k_e in _emp_ids_set(e):
             emp_by_any[k_e] = e
-        if not my_ids or (e_ids & my_ids):
-            continue
-        if user_role == "general_manager":
-            dm_id = str(e.get("direct_manager_id") or "").strip()
+
+    subordinate_ids: set = set()
+    if user_role == "senior":
+        for e in (employees or []):
+            e_ids = _emp_ids_set(e)
+            if e_ids & my_ids:
+                continue
             sen_id = str(e.get("senior_id") or "").strip()
-            if (dm_id and dm_id in my_ids) or (sen_id and sen_id in my_ids):
+            sen_obj = emp_by_any.get(sen_id, {}) if sen_id else {}
+            sen_all = _emp_ids_set(sen_obj) | ({sen_id} if sen_id else set())
+            if sen_all and (sen_all & my_ids):
                 subordinate_ids.update(e_ids)
-        elif user_role == "manager":
+    elif user_role == "manager":
+        # Direct reports + anyone whose senior reports to this manager
+        my_senior_ids: set = set()
+        for e in (employees or []):
+            e_ids = _emp_ids_set(e)
+            if e_ids & my_ids:
+                continue
             dm_id = str(e.get("direct_manager_id") or "").strip()
-            if dm_id and dm_id in my_ids:
+            dm_obj = emp_by_any.get(dm_id, {}) if dm_id else {}
+            dm_all = _emp_ids_set(dm_obj) | ({dm_id} if dm_id else set())
+            if dm_all and (dm_all & my_ids):
                 subordinate_ids.update(e_ids)
-        elif user_role == "senior":
-            sen_id = str(e.get("senior_id") or "").strip()
-            if sen_id and sen_id in my_ids:
-                subordinate_ids.update(e_ids)
+                if str(e.get("role") or "").strip().lower() == "senior":
+                    my_senior_ids.update(e_ids)
+        if my_senior_ids:
+            for e in (employees or []):
+                e_ids = _emp_ids_set(e)
+                if e_ids & my_ids:
+                    continue
+                sen_id = str(e.get("senior_id") or "").strip()
+                sen_obj = emp_by_any.get(sen_id, {}) if sen_id else {}
+                sen_all = _emp_ids_set(sen_obj) | ({sen_id} if sen_id else set())
+                if sen_all and (sen_all & my_senior_ids):
+                    subordinate_ids.update(e_ids)
 
     visible: List[Dict[str, Any]] = []
     for c in all_complaints:
         target_id = str(c.get("target_employee_id") or "").strip()
-        creator_id = str(c.get("created_by") or "").strip()
-        senior_id = str(c.get("senior_id") or "").strip()
-        mgr_id = str(c.get("direct_manager_id") or "").strip()
-
-        target_obj = emp_by_any.get(target_id, {}) if target_id else {}
-        target_ids = _emp_ids_set(target_obj) | ({target_id} if target_id else set())
-
-        if is_create_only:
-            if (target_ids and (target_ids & my_ids)) or (target_ids and (target_ids & subordinate_ids)):
+        if not target_id:
+            # Internal suggestions / complaints: visible only to their creator or GM/chairman
+            creator_id = str(c.get("created_by") or "").strip()
+            if creator_id and creator_id in my_ids:
                 visible.append(c)
             continue
 
-        if user_role == "general_manager":
-            if (
-                (target_ids and (target_ids & my_ids))
-                or (target_ids and (target_ids & subordinate_ids))
-                or (mgr_id and mgr_id in my_ids)
-                or (senior_id and senior_id in my_ids)
-                or (creator_id and creator_id in my_ids)
-            ):
-                visible.append(c)
-            continue
+        target_obj = emp_by_any.get(target_id, {})
+        target_ids = _emp_ids_set(target_obj) | {target_id}
 
-        if (target_ids and (target_ids & my_ids)) or (creator_id and creator_id in my_ids):
+        # 1) الشكوى تخص المستخدم نفسه
+        if target_ids & my_ids:
             visible.append(c)
             continue
 
-        if user_role == "manager":
-            if (target_ids and (target_ids & subordinate_ids)) or (mgr_id and mgr_id in my_ids):
+        # 2) الشكوى تخص موظف تحت إشرافه المباشر (سينيور أو مدير مباشر)
+        if user_role in ("senior", "manager") and (target_ids & subordinate_ids):
+            visible.append(c)
+            continue
+
+        # 3) احتياطي لو كان معرف السينيور/المدير المباشر محفوظاً على الشكوى نفسها
+        if user_role == "senior":
+            c_sen = str(c.get("senior_id") or "").strip()
+            c_sen_obj = emp_by_any.get(c_sen, {}) if c_sen else {}
+            c_sen_all = _emp_ids_set(c_sen_obj) | ({c_sen} if c_sen else set())
+            if c_sen_all and (c_sen_all & my_ids):
                 visible.append(c)
-        elif user_role == "senior":
-            if (target_ids and (target_ids & subordinate_ids)) or (senior_id and senior_id in my_ids):
+        elif user_role == "manager":
+            c_mgr = str(c.get("direct_manager_id") or "").strip()
+            c_mgr_obj = emp_by_any.get(c_mgr, {}) if c_mgr else {}
+            c_mgr_all = _emp_ids_set(c_mgr_obj) | ({c_mgr} if c_mgr else set())
+            if c_mgr_all and (c_mgr_all & my_ids):
                 visible.append(c)
+
     return visible
 
 def _derive_automatic_status(rec: Dict[str, Any]) -> str:
@@ -501,29 +513,33 @@ def _collect_user_complaint_notif_keys(
     if not my_ids:
         return []
     user_role = str(current_user.get("role") or "employee").strip().lower()
-    raw_p = _cmp_parse_perms(current_user)
-    is_create_only = (
-        user_role not in ("general_manager", "chairman", "vice_chairman", "hr")
-        and bool(raw_p.get("create_complaints"))
-        and not bool(raw_p.get("sub_cmp_reply"))
-        and not bool(raw_p.get("sub_cmp_decision"))
-        and not bool(raw_p.get("sub_cmp_log"))
-    )
-    if is_create_only:
-        return []
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    for e in (employees or []):
+        for k_e in _emp_ids_set(e):
+            emp_by_any[k_e] = e
+
     visible = _filter_visible_complaints_for_user(current_user, all_complaints, employees=employees)
     keys: List[str] = []
     for c in visible:
         target_id = str(c.get("target_employee_id") or "").strip()
-        senior_id = str(c.get("senior_id") or "").strip()
-        mgr_id = str(c.get("direct_manager_id") or "").strip()
+        target_obj = emp_by_any.get(target_id, {}) if target_id else {}
+        target_ids = _emp_ids_set(target_obj) | ({target_id} if target_id else set())
+
+        senior_id = str(c.get("senior_id") or target_obj.get("senior_id") or "").strip()
+        sen_obj = emp_by_any.get(senior_id, {}) if senior_id else {}
+        sen_ids = _emp_ids_set(sen_obj) | ({senior_id} if senior_id else set())
+
+        mgr_id = str(c.get("direct_manager_id") or target_obj.get("direct_manager_id") or "").strip()
+        mgr_obj = emp_by_any.get(mgr_id, {}) if mgr_id else {}
+        mgr_ids = _emp_ids_set(mgr_obj) | ({mgr_id} if mgr_id else set())
+
         stage = str(c.get("workflow_stage") or "pending_employee").strip()
 
-        if target_id in my_ids and stage == "pending_employee":
+        if (target_ids & my_ids) and stage == "pending_employee":
             keys.append(_build_complaint_notif_key(c))
-        elif user_role == "senior" and senior_id and senior_id in my_ids and stage == "pending_senior":
+        elif user_role == "senior" and (sen_ids & my_ids) and stage == "pending_senior":
             keys.append(_build_complaint_notif_key(c))
-        elif user_role == "manager" and mgr_id and mgr_id in my_ids and stage == "pending_manager":
+        elif user_role == "manager" and (mgr_ids & my_ids) and stage == "pending_manager":
             keys.append(_build_complaint_notif_key(c))
         elif user_role in ("general_manager", "chairman") and stage == "pending_gm_chairman":
             keys.append(_build_complaint_notif_key(c))
@@ -532,6 +548,7 @@ def _collect_user_complaint_notif_keys(
 def mark_complaints_notifications_seen(
     current_user: Dict[str, Any],
     all_complaints: Optional[List[Dict[str, Any]]] = None,
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     uid = str(current_user.get("id") or "").strip()
     if not uid:
