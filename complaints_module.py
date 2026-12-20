@@ -133,34 +133,12 @@ def _persist_complaint_record_to_db(rec: Dict[str, Any]) -> None:
                 rec["id"] = inserted["id"]
     except Exception as _db_exc:
         st.session_state["last_complaint_db_error"] = str(_db_exc)
-    try:
-        write_audit_log(
-            "complaints_sync_state",
-            str(rec.get("_cmp_uid") or ""),
-            "مزامنة",
-            json.dumps(rec, ensure_ascii=False),
-            by_name=str(rec.get("target_employee_name") or ""),
-            by_user_id=str(rec.get("created_by") or ""),
-        )
-    except Exception:
-        pass
+
 
 
 def _write_shared_complaints(items: List[Dict[str, Any]]) -> None:
-    sanitized: List[Dict[str, Any]] = []
-    for it in items:
-        if isinstance(it, dict):
-            sanitized.append(dict(it))
-    try:
-        with open(_SHARED_COMPLAINTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(sanitized, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-    try:
-        save_org_settings_patch({"saved_complaints_list": sanitized})
-    except Exception:
-        pass
-
+    """تم إيقاف التخزين المؤقت المكرر في /tmp و org_settings؛ المصدر الوحيد هو جدول complaints."""
+    return
 
 def _stage_rank(rec: Dict[str, Any]) -> int:
     st_code = str(rec.get("workflow_stage") or "").strip()
@@ -176,78 +154,26 @@ def _stage_rank(rec: Dict[str, Any]) -> int:
 
 
 def _load_all_complaints_safe() -> List[Dict[str, Any]]:
-    by_uid: Dict[str, Dict[str, Any]] = {}
-    order_uids: List[str] = []
-
-    def _merge_cmp(raw: Dict[str, Any], prefix: str, idx: int) -> None:
-        item = dict(raw)
-        uid = str(
-            item.get("_cmp_uid")
-            or item.get("id")
-            or f"{prefix}_{idx}_{item.get('created_at', '')}_{item.get('title_ar', '')}"
-        ).strip()
-        item["_cmp_uid"] = uid
-        if uid not in by_uid:
-            by_uid[uid] = item
-            order_uids.append(uid)
-        else:
-            existing = by_uid[uid]
-            if _stage_rank(item) > _stage_rank(existing):
-                merged_item = dict(existing)
-                for k_v, v_v in item.items():
-                    if v_v not in (None, "", []):
-                        merged_item[k_v] = v_v
-                by_uid[uid] = merged_item
-            else:
-                for k_v, v_v in item.items():
-                    if existing.get(k_v) in (None, "", []) and v_v not in (None, "", []):
-                        existing[k_v] = v_v
-
-    if isinstance(st.session_state.get("local_complaints_store"), list):
-        for i_l, c_l in enumerate(st.session_state["local_complaints_store"]):
-            if isinstance(c_l, dict):
-                _merge_cmp(c_l, "local", i_l)
-
-    for i_s, c_s in enumerate(_read_shared_complaints()):
-        _merge_cmp(c_s, "shared", i_s)
-
+    """قراءة الشكاوى مباشرة من جدول public.complaints في قاعدة البيانات فقط بدون دمج نسخ مؤقتة أو مكررة."""
     try:
         db_rows = fetch_table("complaints", order_by="created_at", desc=True, limit=1000)
-        for i_d, c_d in enumerate(db_rows):
-            if isinstance(c_d, dict):
-                _merge_cmp(c_d, "db", i_d)
-    except Exception:
-        pass
+    except Exception as _exc_ld:
+        st.session_state["last_complaint_db_error"] = str(_exc_ld)
+        return []
 
-    try:
-        org_rows = fetch_table("org_settings", limit=2)
-        if org_rows and isinstance(org_rows[0], dict):
-            eff = get_effective_org_state(org_rows[0])
-            saved_list = eff.get("saved_complaints_list")
-            if isinstance(saved_list, list):
-                for i_o, c_o in enumerate(saved_list):
-                    if isinstance(c_o, dict):
-                        _merge_cmp(c_o, "org", i_o)
-    except Exception:
-        pass
-
-    try:
-        sync_logs = fetch_table("audit_logs", order_by="created_at", desc=True, limit=500)
-        for i_al, al_row in enumerate(sync_logs):
-            if not isinstance(al_row, dict):
-                continue
-            if str(al_row.get("table_name") or "") != "complaints_sync_state":
-                continue
-            raw_desc = str(al_row.get("details") or al_row.get("description") or "").strip()
-            if raw_desc.startswith("{"):
-                parsed_c = json.loads(raw_desc)
-                if isinstance(parsed_c, dict):
-                    _merge_cmp(parsed_c, "audit", i_al)
-    except Exception:
-        pass
-
-    return [by_uid[u] for u in order_uids if u in by_uid]
-
+    out: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for idx_d, c_d in enumerate(db_rows or []):
+        if not isinstance(c_d, dict):
+            continue
+        item = dict(c_d)
+        uid = str(item.get("id") or f"db_{idx_d}").strip()
+        if uid in seen_ids:
+            continue
+        seen_ids.add(uid)
+        item["_cmp_uid"] = uid
+        out.append(item)
+    return out
 
 def _get_latest_proposed_decision(cmp_item: Dict[str, Any]) -> Dict[str, Any]:
     """إرجاع أحدث قرار مقترح من المراحل السابقة (المدير المباشر ثم السينيور)."""
@@ -815,18 +741,7 @@ def render_complaints_module(
     def _save_complaint_mutation(updated_rec: Dict[str, Any], c_uid: str, audit_msg: str) -> None:
         updated_rec["status"] = _derive_automatic_status(updated_rec)
         _persist_complaint_record_to_db(updated_rec)
-        merged_updated: List[Dict[str, Any]] = []
-        replaced_flag = False
-        for item_x in all_complaints:
-            if str(item_x.get("_cmp_uid") or "") == c_uid:
-                merged_updated.append(updated_rec)
-                replaced_flag = True
-            else:
-                merged_updated.append(dict(item_x))
-        if not replaced_flag:
-            merged_updated.insert(0, updated_rec)
-        st.session_state["local_complaints_store"] = merged_updated
-        _write_shared_complaints(merged_updated)
+
         write_audit_log(
             "complaints",
             "workflow_step",
@@ -939,10 +854,6 @@ def render_complaints_module(
                         }
 
                         _persist_complaint_record_to_db(rec_obj)
-                        if not isinstance(st.session_state.get("local_complaints_store"), list):
-                            st.session_state["local_complaints_store"] = []
-                        st.session_state["local_complaints_store"].insert(0, rec_obj)
-                        _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
 
                         write_audit_log(
                             "complaints",
@@ -1332,10 +1243,7 @@ def render_complaints_module(
                         "created_at": datetime.utcnow().isoformat() + "Z",
                     }
 
-                    if not isinstance(st.session_state.get("local_complaints_store"), list):
-                        st.session_state["local_complaints_store"] = []
-                    st.session_state["local_complaints_store"].insert(0, rec_obj)
-                    _write_shared_complaints(st.session_state["local_complaints_store"] + all_complaints)
+                    _persist_complaint_record_to_db(rec_obj)
 
                     write_audit_log(
                         "complaints",
@@ -1387,20 +1295,7 @@ def render_complaints_module(
                     upd_int["status"] = picked_ist
                     upd_int["workflow_stage"] = "completed"
 
-                    t_uid = str(picked_int.get("_cmp_uid") or "")
-                    merged_u: List[Dict[str, Any]] = []
-                    found_i = False
-                    for ix in all_complaints:
-                        if str(ix.get("_cmp_uid") or "") == t_uid:
-                            merged_u.append(upd_int)
-                            found_i = True
-                        else:
-                            merged_u.append(dict(ix))
-                    if not found_i:
-                        merged_u.insert(0, upd_int)
-
-                    st.session_state["local_complaints_store"] = merged_u
-                    _write_shared_complaints(merged_u)
+                    _persist_complaint_record_to_db(upd_int)
                     st.success("✅ تم حفظ الرد وتحديث الحالة بنجاح.")
                     st.rerun()
 
