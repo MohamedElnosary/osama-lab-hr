@@ -7431,56 +7431,28 @@ def _num_to_ar_words_small(n: int, fem: bool = False) -> str:
     return str(n)
 
 
-def format_tenure_arabic_phrase(hire_date_val: Any, ref_date: Optional[date] = None) -> str:
-    """
-    تحويل مدة الخبرة من تاريخ التعيين إلى صياغة عربية نصية في عمود واحد:
-    مثال: ثمان سنين وخمس شهور، خمس وعشرون سنة وستة أشهر.
-    """
+def compute_tenure_years_months(hire_date_val: Any, ref_date: Optional[date] = None) -> Tuple[Optional[int], Optional[int]]:
+    """إرجاع (السنين, الشهور) كأرقام صحيحة من تاريخ التعيين حتى تاريخ المرجع."""
     h_dt = parse_date_safe(hire_date_val)
     if not h_dt:
-        return "—"
+        return None, None
     r_dt = ref_date or date.today()
     if r_dt < h_dt:
-        return "أقل من شهر"
+        return 0, 0
 
     total_months = (r_dt.year - h_dt.year) * 12 + (r_dt.month - h_dt.month)
     if r_dt.day < h_dt.day:
         total_months -= 1
     total_months = max(0, total_months)
-
-    years = total_months // 12
-    months = total_months % 12
-
-    parts: List[str] = []
-    if years > 0:
-        if years == 1:
-            parts.append("سنة واحدة")
-        elif years == 2:
-            parts.append("سنتان")
-        elif years == 8:
-            parts.append("ثمان سنين")
-        elif 3 <= years <= 10:
-            parts.append(f"{_num_to_ar_words_small(years, fem=True)} سنوات")
-        else:
-            parts.append(f"{_num_to_ar_words_small(years, fem=True)} سنة")
-
-    if months > 0:
-        if months == 1:
-            parts.append("شهر واحد")
-        elif months == 2:
-            parts.append("شهران")
-        elif months == 5:
-            parts.append("خمس شهور")
-        elif 3 <= months <= 10:
-            parts.append(f"{_num_to_ar_words_small(months, fem=False)} أشهر")
-        else:
-            parts.append(f"{_num_to_ar_words_small(months, fem=False)} شهراً")
-
-    if not parts:
-        return "أقل من شهر"
-    return " و".join(parts)
+    return total_months // 12, total_months % 12
 
 
+def format_tenure_arabic_phrase(hire_date_val: Any, ref_date: Optional[date] = None) -> str:
+    """إبقاء الدالة للتوافق الخلفي."""
+    yrs, mos = compute_tenure_years_months(hire_date_val, ref_date=ref_date)
+    if yrs is None or mos is None:
+        return "—"
+    return f"{yrs} سنة و{mos} شهر"
 def render_admin_and_staff(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -7754,18 +7726,19 @@ def render_admin_and_staff(
             for _er in employees:
                 _h_dt_r = parse_date_safe(_er.get("hire_date"))
                 _h_disp_r = _h_dt_r.strftime("%d/%m/%Y") if _h_dt_r else "—"
-                _exp_txt_r = format_tenure_arabic_phrase(_er.get("hire_date"))
+                _yrs_r, _mos_r = compute_tenure_years_months(_er.get("hire_date"))
                 _sal_r = round_half_up_2(float(_er.get("base_salary") or 0.0))
                 raise_rows.append({
                     "الرقم الوظيفي": _er.get("employee_no") or "—",
                     "اسم الموظف": _er.get("name_ar") or "—",
                     "تاريخ التعيين": _h_disp_r,
-                    "سنوات الخبرة": _exp_txt_r,
+                    "السنين": "—" if _yrs_r is None else _yrs_r,
+                    "الشهور": "—" if _mos_r is None else _mos_r,
                     "المرتب الأساسي": f"{_sal_r:,.2f} ج",
                 })
             _render_centered_html_table(
                 raise_rows,
-                ["الرقم الوظيفي", "اسم الموظف", "تاريخ التعيين", "سنوات الخبرة", "المرتب الأساسي"],
+                ["الرقم الوظيفي", "اسم الموظف", "تاريخ التعيين", "السنين", "الشهور", "المرتب الأساسي"],
             )
             _raise_xl_buf = io.BytesIO()
             with pd.ExcelWriter(_raise_xl_buf, engine="openpyxl") as _r_writer:
