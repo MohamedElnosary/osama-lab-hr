@@ -7400,6 +7400,87 @@ def render_kpis_module(
 # =====================================================================
 # 8. الموظفون والفروع والصلاحيات والإعدادات
 # =====================================================================
+def _num_to_ar_words_small(n: int, fem: bool = False) -> str:
+    ones_m = {
+        1: "واحد", 2: "اثنان", 3: "ثلاثة", 4: "أربعة", 5: "خمسة",
+        6: "ستة", 7: "سبعة", 8: "ثمانية", 9: "تسعة", 10: "عشرة",
+    }
+    ones_f = {
+        1: "واحدة", 2: "اثنتان", 3: "ثلاث", 4: "أربع", 5: "خمس",
+        6: "ست", 7: "سبع", 8: "ثماني", 9: "تسع", 10: "عشر",
+    }
+    m_map = ones_f if fem else ones_m
+    if n <= 0:
+        return ""
+    if n in m_map:
+        return m_map[n]
+    if 11 <= n <= 19:
+        u = n - 10
+        u_txt = m_map.get(u, str(u))
+        return f"{u_txt} عشر" if not fem else f"{u_txt} عشرة"
+    tens_map = {
+        20: "عشرون", 30: "ثلاثون", 40: "أربعون", 50: "خمسون",
+        60: "ستون", 70: "سبعون", 80: "ثمانون", 90: "تسعون",
+    }
+    if n in tens_map:
+        return tens_map[n]
+    t = (n // 10) * 10
+    u = n % 10
+    if t in tens_map and u > 0:
+        return f"{m_map.get(u, str(u))} و{tens_map[t]}"
+    return str(n)
+
+
+def format_tenure_arabic_phrase(hire_date_val: Any, ref_date: Optional[date] = None) -> str:
+    """
+    تحويل مدة الخبرة من تاريخ التعيين إلى صياغة عربية نصية في عمود واحد:
+    مثال: ثمان سنين وخمس شهور، خمس وعشرون سنة وستة أشهر.
+    """
+    h_dt = parse_date_safe(hire_date_val)
+    if not h_dt:
+        return "—"
+    r_dt = ref_date or date.today()
+    if r_dt < h_dt:
+        return "أقل من شهر"
+
+    total_months = (r_dt.year - h_dt.year) * 12 + (r_dt.month - h_dt.month)
+    if r_dt.day < h_dt.day:
+        total_months -= 1
+    total_months = max(0, total_months)
+
+    years = total_months // 12
+    months = total_months % 12
+
+    parts: List[str] = []
+    if years > 0:
+        if years == 1:
+            parts.append("سنة واحدة")
+        elif years == 2:
+            parts.append("سنتان")
+        elif years == 8:
+            parts.append("ثمان سنين")
+        elif 3 <= years <= 10:
+            parts.append(f"{_num_to_ar_words_small(years, fem=True)} سنوات")
+        else:
+            parts.append(f"{_num_to_ar_words_small(years, fem=True)} سنة")
+
+    if months > 0:
+        if months == 1:
+            parts.append("شهر واحد")
+        elif months == 2:
+            parts.append("شهران")
+        elif months == 5:
+            parts.append("خمس شهور")
+        elif 3 <= months <= 10:
+            parts.append(f"{_num_to_ar_words_small(months, fem=False)} أشهر")
+        else:
+            parts.append(f"{_num_to_ar_words_small(months, fem=False)} شهراً")
+
+    if not parts:
+        return "أقل من شهر"
+    return " و".join(parts)
+
+
 def render_admin_and_staff(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -7665,6 +7746,40 @@ def render_admin_and_staff(
                     )
                     st.success("✅ تمت إضافة الموظف بنجاح.")
                     st.rerun()
+
+        st.divider()
+        st.markdown('<div class="emp-admin-sec-center">📈 شيت الزيادة السنوية</div>', unsafe_allow_html=True)
+        if employees:
+            raise_rows: List[Dict[str, Any]] = []
+            for _er in employees:
+                _h_dt_r = parse_date_safe(_er.get("hire_date"))
+                _h_disp_r = _h_dt_r.strftime("%d/%m/%Y") if _h_dt_r else "—"
+                _exp_txt_r = format_tenure_arabic_phrase(_er.get("hire_date"))
+                _sal_r = round_half_up_2(float(_er.get("base_salary") or 0.0))
+                raise_rows.append({
+                    "الرقم الوظيفي": _er.get("employee_no") or "—",
+                    "اسم الموظف": _er.get("name_ar") or "—",
+                    "تاريخ التعيين": _h_disp_r,
+                    "سنوات الخبرة": _exp_txt_r,
+                    "المرتب الأساسي": f"{_sal_r:,.2f} ج",
+                })
+            _render_centered_html_table(
+                raise_rows,
+                ["الرقم الوظيفي", "اسم الموظف", "تاريخ التعيين", "سنوات الخبرة", "المرتب الأساسي"],
+            )
+            _raise_xl_buf = io.BytesIO()
+            with pd.ExcelWriter(_raise_xl_buf, engine="openpyxl") as _r_writer:
+                pd.DataFrame(raise_rows).to_excel(_r_writer, index=False, sheet_name="Annual_Raise")
+            _, _r_dl_mid, _ = st.columns([1.6, 2.0, 1.6])
+            with _r_dl_mid:
+                st.download_button(
+                    "📥 تحميل شيت الزيادة السنوية (Excel)",
+                    data=_raise_xl_buf.getvalue(),
+                    file_name="annual_raise_sheet.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key="download_annual_raise_sheet_excel_btn",
+                    use_container_width=True,
+                )
 
         st.markdown('<div class="emp-admin-sec-center">تعديل بيانات الموظفين</div>', unsafe_allow_html=True)
         if employees:
