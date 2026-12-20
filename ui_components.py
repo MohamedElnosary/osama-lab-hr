@@ -6071,7 +6071,7 @@ def render_attendance_and_payroll(
         if not enabled_months:
             st.warning("لم يتم اعتماد شيت مرتب متاح حالياً.")
         else:
-            # ترتيب الشهور من ديسمبر السابق ثم يناير -> نوفمبر حسب السنة المحسوبة تلقائياً
+            # اختيار الشهر المحدد فقط (أحدث شهر مفعّل حسب ترتيب السنة المحسوبة تلقائياً) بدون قائمة اختيار للموظف
             ordered_items: List[Tuple[int, int, str, str]] = []
             for m_num in enabled_months:
                 m_yr = _compute_payslip_month_year(m_num, admin_yr_int)
@@ -6080,26 +6080,7 @@ def render_attendance_and_payroll(
                 ordered_items.append((m_yr, m_num, ym_key, m_label))
             ordered_items.sort(key=lambda x: (x[0], x[1]))
 
-            # الافتراضي: ديسمبر السنة السابقة (الشهر السابق لبداية السنة الإدارية) إن كان مفعلاً، وإلا أحدث شهر مفعّل
-            default_idx = len(ordered_items) - 1
-            prev_dec_key = f"{admin_yr_int - 1:04d}-12"
-            for idx_oi, item_oi in enumerate(ordered_items):
-                if item_oi[2] == prev_dec_key:
-                    default_idx = idx_oi
-                    break
-
-            labels_list = [x[3] for x in ordered_items]
-            st.markdown('<div class="att-small-box-center" style="max-width:340px !important;margin:0 auto 12px auto !important;">', unsafe_allow_html=True)
-            sel_pay_label = st.selectbox(
-                "اختر الشهر",
-                labels_list,
-                index=default_idx,
-                key="my_pay_sheet_month_dropdown",
-                label_visibility="collapsed",
-            )
-            st.markdown("</div>", unsafe_allow_html=True)
-
-            chosen_item = next((x for x in ordered_items if x[3] == sel_pay_label), ordered_items[default_idx])
+            chosen_item = ordered_items[-1]
             my_pay_ym = chosen_item[2]
             chosen_m_name = ARABIC_MONTH_NAMES[chosen_item[1]]
             chosen_m_yr = chosen_item[0]
@@ -6126,7 +6107,7 @@ def render_attendance_and_payroll(
                     }
                     .payslip-hero-title {
                         width: 100% !important;
-                        font-size: 48px !important;
+                        font-size: 46px !important;
                         font-weight: 900 !important;
                         color: #0f4c5c !important;
                         line-height: 1.25 !important;
@@ -6135,7 +6116,7 @@ def render_attendance_and_payroll(
                     }
                     .payslip-hero-period {
                         width: 100% !important;
-                        font-size: 32px !important;
+                        font-size: 30px !important;
                         font-weight: 900 !important;
                         color: #0f172a !important;
                         line-height: 1.35 !important;
@@ -6147,7 +6128,7 @@ def render_attendance_and_payroll(
                 unsafe_allow_html=True,
             )
             st.markdown(
-                f"<div class='payslip-hero-card'>"
+                f"<div id='payslip-hero-{my_pay_ym}' class='payslip-hero-card'>"
                 f"<div class='payslip-hero-title'>مرتب شهر {chosen_m_name} {chosen_m_yr}</div>"
                 f"<div class='payslip-hero-period'>{cycle_range_txt}</div>"
                 f"</div>",
