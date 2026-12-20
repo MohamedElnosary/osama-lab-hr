@@ -1391,6 +1391,53 @@ def _filter_visible_leave_requests(
 # =====================================================================
 # البيانات الأساسية للموظف (تغيير الباسورد وتحديث البيانات)
 # =====================================================================
+def _compute_continuous_service_text(hire_date_val: Any, ref_date: Optional[date] = None) -> str:
+    """حساب مدة العمل المتصلة في المعمل بصيغة واضحة بالسنين والشهور (مثل: 3 سنوات و5 شهور)."""
+    h_dt = parse_date_safe(hire_date_val)
+    if not h_dt:
+        return "—"
+    r_dt = ref_date or date.today()
+    if r_dt < h_dt:
+        return "أقل من شهر"
+
+    total_months = (r_dt.year - h_dt.year) * 12 + (r_dt.month - h_dt.month)
+    if r_dt.day < h_dt.day:
+        total_months -= 1
+    total_months = max(0, total_months)
+    yrs = total_months // 12
+    mos = total_months % 12
+
+    if yrs == 0:
+        y_txt = ""
+    elif yrs == 1:
+        y_txt = "سنة واحدة"
+    elif yrs == 2:
+        y_txt = "سنتان"
+    elif 3 <= yrs <= 10:
+        y_txt = f"{yrs} سنوات"
+    else:
+        y_txt = f"{yrs} سنة"
+
+    if mos == 0:
+        m_txt = ""
+    elif mos == 1:
+        m_txt = "شهر واحد"
+    elif mos == 2:
+        m_txt = "شهران"
+    elif 3 <= mos <= 10:
+        m_txt = f"{mos} شهور"
+    else:
+        m_txt = f"{mos} شهراً"
+
+    if y_txt and m_txt:
+        return f"{y_txt} و{m_txt}"
+    if y_txt:
+        return y_txt
+    if m_txt:
+        return m_txt
+    return "أقل من شهر"
+
+
 def render_basic_employee_profile(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
@@ -1419,10 +1466,14 @@ def render_basic_employee_profile(
     hrs_text = f"{hrs_clean} ساعة" if float(w_hrs_val) in (1.0, 2.0) or float(w_hrs_val) > 10 else f"{hrs_clean} ساعات"
     base_sal_val = float(current_user.get("base_salary") or 0)
     emp_name_disp = str(current_user.get("name_ar") or "—").strip()
+    emp_no_disp = str(current_user.get("employee_no") or "—").strip()
+    if emp_no_disp.endswith(".0"):
+        emp_no_disp = emp_no_disp[:-2]
     job_title_disp = str(current_user.get("job_title") or current_user.get("role") or "—").strip()
 
     h_dt_obj = parse_date_safe(current_user.get("hire_date"))
     hire_date_disp = h_dt_obj.strftime("%d/%m/%Y") if h_dt_obj else (str(current_user.get("hire_date") or "—")[:10] or "—")
+    service_duration_disp = _compute_continuous_service_text(current_user.get("hire_date"))
 
     st.markdown(
         """
@@ -1510,14 +1561,20 @@ def render_basic_employee_profile(
         "<tr>"
         "<th>اسم الموظف</th>"
         f"<td class='emp-name-big'>{emp_name_disp}</td>"
+        "<th>الرقم الوظيفي</th>"
+        f"<td class='emp-name-big'>{emp_no_disp}</td>"
+        "</tr>"
+        "<tr>"
         "<th>الدرجة الوظيفية</th>"
         f"<td>{job_title_disp}</td>"
+        "<th>المرتب الأساسي</th>"
+        f"<td>{base_sal_val:,.2f} جنيه</td>"
         "</tr>"
         "<tr>"
         "<th>تاريخ التعيين</th>"
         f"<td>{hire_date_disp}</td>"
-        "<th>المرتب الأساسي</th>"
-        f"<td>{base_sal_val:,.2f} جنيه</td>"
+        "<th>سنوات العمل المتصلة</th>"
+        f"<td>{service_duration_disp}</td>"
         "</tr>"
         "<tr>"
         "<th>السينيور</th>"
@@ -1616,7 +1673,6 @@ def render_basic_employee_profile(
                     st.session_state["profile_pwd_success_flash"] = "✅ تم تغيير الباسورد بنجاح."
                     st.rerun()
         st.markdown("</div>", unsafe_allow_html=True)
-
 
 # =====================================================================
 # 1. الداش بورد التنفيذية
