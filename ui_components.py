@@ -6106,13 +6106,16 @@ def render_attendance_and_payroll(
 
             cycle_range_txt = _get_payslip_cycle_dates_display(my_pay_ym)
             st.markdown(
-                f"<div style='width:100%;max-width:760px;margin:10px auto 14px auto;padding:14px 20px;"
+                f"<div style='width:100%;max-width:760px;margin:10px auto 14px auto;padding:18px 24px;"
                 f"background:linear-gradient(135deg,#eff6ff 0%,#dbeafe 100%);"
                 f"border:1.5px solid #93c5fd;border-radius:14px;"
-                f"box-shadow:0 6px 16px rgba(15,76,92,0.10);direction:rtl;text-align:center;'>"
-                f"<div style='font-size:26px;font-weight:900;color:#0f4c5c;line-height:1.35;margin:0 auto 6px auto;text-align:center !important;'>"
+                f"box-shadow:0 6px 16px rgba(15,76,92,0.10);direction:rtl;"
+                f"display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;'>"
+                f"<div style='width:100%;font-size:52px;font-weight:900;color:#0f4c5c;line-height:1.25;"
+                f"margin:0 auto 8px auto;text-align:center !important;'>"
                 f"مرتب شهر {chosen_m_name} {chosen_m_yr}</div>"
-                f"<div style='font-size:18px;font-weight:800;color:#0f172a;line-height:1.4;margin:0 auto;text-align:center !important;'>"
+                f"<div style='width:100%;font-size:36px;font-weight:900;color:#0f172a;line-height:1.35;"
+                f"margin:0 auto;text-align:center !important;'>"
                 f"{cycle_range_txt}</div>"
                 f"</div>",
                 unsafe_allow_html=True,
