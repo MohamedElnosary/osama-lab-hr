@@ -312,6 +312,87 @@ def _sync_leave_days_state() -> None:
         st.session_state["calculated_leave_days"] = int((e - s).days + 1)
 
 
+ARABIC_MONTH_NAMES: Dict[int, str] = {
+    1: "يناير",
+    2: "فبراير",
+    3: "مارس",
+    4: "أبريل",
+    5: "مايو",
+    6: "يونيو",
+    7: "يوليو",
+    8: "أغسطس",
+    9: "سبتمبر",
+    10: "أكتوبر",
+    11: "نوفمبر",
+    12: "ديسمبر",
+}
+
+
+def _get_admin_year_int(org_settings: Dict[str, Any]) -> int:
+    raw_y = str(org_settings.get("admin_year") or date.today().year).strip()
+    try:
+        yr = int(float(raw_y))
+        if 2000 <= yr <= 2100:
+            return yr
+    except Exception:
+        pass
+    return int(date.today().year)
+
+
+def _compute_payslip_month_year(month_num: int, admin_year: int) -> int:
+    """
+    حساب السنة الفعلية لكل شهر في شيت المرتب بناءً على السنة الإدارية في الإعدادات:
+    - الشهر 12 (ديسمبر) يمثل الشهر السابق لدخول السنة الإدارية الجديدة (admin_year - 1).
+    - باقي الشهور (1 إلى 11) تتبع السنة الإدارية (admin_year).
+    """
+    if int(month_num) == 12:
+        return int(admin_year) - 1
+    return int(admin_year)
+
+
+def _get_enabled_payslip_months(org_settings: Dict[str, Any]) -> List[int]:
+    eff = get_effective_org_state(org_settings)
+    raw_cfg = eff.get("payslip_visible_months")
+    if isinstance(raw_cfg, list):
+        clean = []
+        for x in raw_cfg:
+            try:
+                m_int = int(x)
+                if 1 <= m_int <= 12 and m_int not in clean:
+                    clean.append(m_int)
+            except Exception:
+                pass
+        return clean
+    if isinstance(raw_cfg, dict):
+        clean = []
+        for k, v in raw_cfg.items():
+            if v:
+                try:
+                    m_int = int(k)
+                    if 1 <= m_int <= 12 and m_int not in clean:
+                        clean.append(m_int)
+                except Exception:
+                    pass
+        return clean
+    # القيمة الافتراضية قبل أول ضبط: إظهار جميع الشهور
+    return list(range(1, 13))
+
+
+def _get_payslip_cycle_dates_display(ym_str: str) -> str:
+    try:
+        parts = str(ym_str or "").strip()[:7].split("-")
+        yr = int(parts[0])
+        mo = int(parts[1])
+        end_dt = date(yr, mo, 20)
+    except Exception:
+        today_dt = date.today()
+        end_dt = date(today_dt.year, today_dt.month, 20)
+    prev_yr = end_dt.year - 1 if end_dt.month == 1 else end_dt.year
+    prev_mo = 12 if end_dt.month == 1 else end_dt.month - 1
+    start_dt = date(prev_yr, prev_mo, 21)
+    return f"الفترة من {start_dt.strftime('%d/%m/%Y')} إلى {end_dt.strftime('%d/%m/%Y')}"
+
+
 def _add_months_ym(ym_str: str, offset_months: int) -> str:
     try:
         parts = str(ym_str or "").strip()[:7].split("-")
@@ -5984,76 +6065,119 @@ def render_attendance_and_payroll(
             st.info("لا توجد سجلات وقت إضافي مطابقة للفلاتر المختارة.")
 
     elif active_sub == "my_pay":
-        st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
-        st.markdown('<div class="att-small-box-center">', unsafe_allow_html=True)
-        my_pay_ym = st.text_input("شهر المرتب", value=cur_cycle_ym, key="my_pay_sheet_ym", label_visibility="collapsed")
-        st.markdown("</div>", unsafe_allow_html=True)
+        admin_yr_int = _get_admin_year_int(eff_org_att)
+        enabled_months = _get_enabled_payslip_months(eff_org_att)
 
-        my_res = compute_employee_monthly_payroll(
-            employee=current_user,
-            payroll_month=my_pay_ym,
-            shift=None,
-            attendance_logs=attendance_logs,
-            penalties_rewards=penalties_rewards,
-            advances=advances,
-            official_holidays=official_holidays,
-            grace_late_minutes=grace_late,
-            grace_early_minutes=grace_early,
-            leave_requests=all_leaves,
-            overtime_requires_approval=ot_requires_approval,
-        )
+        if not enabled_months:
+            st.warning("لم يتم اعتماد شيت مرتب متاح حالياً.")
+        else:
+            # ترتيب الشهور من ديسمبر السابق ثم يناير -> نوفمبر حسب السنة المحسوبة تلقائياً
+            ordered_items: List[Tuple[int, int, str, str]] = []
+            for m_num in enabled_months:
+                m_yr = _compute_payslip_month_year(m_num, admin_yr_int)
+                ym_key = f"{m_yr:04d}-{m_num:02d}"
+                m_label = f"شهر {ARABIC_MONTH_NAMES[m_num]} {m_yr}"
+                ordered_items.append((m_yr, m_num, ym_key, m_label))
+            ordered_items.sort(key=lambda x: (x[0], x[1]))
 
-        emp_name_txt = my_res.get("name_ar") or current_user.get("name_ar") or "—"
-        emp_job_txt = my_res.get("job_title") or current_user.get("job_title") or "موظف"
-        emp_no_txt = my_res.get("employee_no") or current_user.get("employee_no") or "—"
+            # الافتراضي: ديسمبر السنة السابقة (الشهر السابق لبداية السنة الإدارية) إن كان مفعلاً، وإلا أحدث شهر مفعّل
+            default_idx = len(ordered_items) - 1
+            prev_dec_key = f"{admin_yr_int - 1:04d}-12"
+            for idx_oi, item_oi in enumerate(ordered_items):
+                if item_oi[2] == prev_dec_key:
+                    default_idx = idx_oi
+                    break
 
-        active_fa_my: Dict[str, float] = my_res.get("fixed_allowances") or {}
-        fixed_rows_html = "".join(
-            f"<tr><td>{fa_name}</td><td class='pay-plus'>+ {fa_amt:,.2f} ج</td></tr>"
-            for fa_name, fa_amt in active_fa_my.items()
-            if float(fa_amt or 0) > 0
-        )
+            labels_list = [x[3] for x in ordered_items]
+            st.markdown('<div class="att-small-box-center" style="max-width:280px !important;">', unsafe_allow_html=True)
+            sel_pay_label = st.selectbox(
+                "اختر الشهر",
+                labels_list,
+                index=default_idx,
+                key="my_pay_sheet_month_dropdown",
+                label_visibility="collapsed",
+            )
+            st.markdown("</div>", unsafe_allow_html=True)
 
-        pay_card_html = (
-            "<style>"
-            ".pay-card-box{background:#ffffff;border:1.5px solid #cbd5e1;border-radius:14px;padding:20px;margin-top:10px;box-shadow:0 4px 14px rgba(15,76,92,0.08);direction:rtl;font-family:'Cairo',sans-serif;}"
-            ".pay-header-strip{background:linear-gradient(135deg,#0f4c5c 0%,#1c7285 100%);color:#ffffff;border-radius:10px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;}"
-            ".pay-header-item{font-size:14.5px;font-weight:800;}"
-            ".pay-items-table{width:100%;border-collapse:collapse;margin-bottom:0;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;}"
-            ".pay-items-table th.pay-col-head{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:11px 12px;border:1px solid #cbd5e1;text-align:center;}"
-            ".pay-items-table td{padding:10px 12px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:700;text-align:center;color:#1e293b;background:#ffffff;}"
-            ".pay-base-row th.pay-base-lbl{background:linear-gradient(135deg,#e0f2fe 0%,#bae6fd 100%);color:#0c4a6e;font-weight:800;font-size:15px;padding:11px 12px;border:1px solid #7dd3fc;border-bottom:2px solid #0284c7;text-align:center;}"
-            ".pay-base-row th.pay-base-val{background:linear-gradient(135deg,#fef3c7 0%,#fde68a 100%);color:#78350f;font-weight:800;font-size:15px;padding:11px 12px;border:1px solid #fcd34d;border-bottom:2px solid #d97706;text-align:center;}"
-            ".pay-plus{color:#15803d;font-weight:800;}"
-            ".pay-minus{color:#b91c1c;font-weight:800;}"
-            ".pay-net-row td{background:linear-gradient(135deg,#dcfce7 0%,#bbf7d0 100%);color:#14532d;font-weight:800;font-size:15.5px;padding:12px 12px;border:1px solid #86efac;border-top:2px solid #16a34a;text-align:center;}"
-            "</style>"
-            "<div class='pay-card-box'>"
-            "<div class='pay-header-strip'>"
-            f"<div class='pay-header-item'>👤 الاسم: {emp_name_txt}</div>"
-            f"<div class='pay-header-item'>💼 الوظيفة: {emp_job_txt}</div>"
-            f"<div class='pay-header-item'>🔢 الرقم الوظيفي: {emp_no_txt}</div>"
-            "</div>"
-            "<table class='pay-items-table'>"
-            "<thead>"
-            "<tr class='pay-base-row'><th class='pay-base-lbl'>💰 المرتب الأساسي</th><th class='pay-base-val'>" + f"{my_res['base_salary']:,.2f} جنيه" + "</th></tr>"
-            "<tr><th class='pay-col-head'>البند</th><th class='pay-col-head'>القيمة (جنيه)</th></tr>"
-            "</thead>"
-            "<tbody>"
-            f"<tr><td>إجازات رسمية (+يوم)</td><td class='pay-plus'>+ {my_res['holiday_bonus']:,.2f} ج</td></tr>"
-            f"<tr><td>المكافآت</td><td class='pay-plus'>+ {my_res['variable_rewards_total']:,.2f} ج</td></tr>"
-            f"{fixed_rows_html}"
-            f"<tr><td>إضافي الحضور والانصراف</td><td class='pay-plus'>+ {my_res['overtime_pay']:,.2f} ج</td></tr>"
-            f"<tr><td>خصم السلف</td><td class='pay-minus'>- {my_res['advances_deduction']:,.2f} ج</td></tr>"
-            f"<tr><td>خصم الجزاءات</td><td class='pay-minus'>- {my_res['penalties_deduction']:,.2f} ج</td></tr>"
-            f"<tr><td>إجازة بالخصم</td><td class='pay-minus'>- {my_res['unpaid_leave_deduction']:,.2f} ج</td></tr>"
-            f"<tr><td>خصم التأخير / الانصراف</td><td class='pay-minus'>- {my_res['late_deduction']:,.2f} ج</td></tr>"
-            "<tr class='pay-net-row'><td>✅ المرتب الفعلي</td><td>" + f"{my_res['net_salary']:,.2f} جنيه" + "</td></tr>"
-            "</tbody>"
-            "</table>"
-            "</div>"
-        )
-        st.markdown(pay_card_html, unsafe_allow_html=True)
+            chosen_item = next((x for x in ordered_items if x[3] == sel_pay_label), ordered_items[default_idx])
+            my_pay_ym = chosen_item[2]
+            chosen_m_name = ARABIC_MONTH_NAMES[chosen_item[1]]
+            chosen_m_yr = chosen_item[0]
+
+            cycle_range_txt = _get_payslip_cycle_dates_display(my_pay_ym)
+            st.markdown(
+                f"<div style='text-align:center;font-size:19px;font-weight:800;color:#0f4c5c;margin:4px 0 2px 0;'>"
+                f"مرتب شهر {chosen_m_name} {chosen_m_yr}</div>"
+                f"<div style='text-align:center;font-size:13.5px;font-weight:700;color:#475569;margin-bottom:10px;'>"
+                f"{cycle_range_txt}</div>",
+                unsafe_allow_html=True,
+            )
+
+            my_res = compute_employee_monthly_payroll(
+                employee=current_user,
+                payroll_month=my_pay_ym,
+                shift=None,
+                attendance_logs=attendance_logs,
+                penalties_rewards=penalties_rewards,
+                advances=advances,
+                official_holidays=official_holidays,
+                grace_late_minutes=grace_late,
+                grace_early_minutes=grace_early,
+                leave_requests=all_leaves,
+                overtime_requires_approval=ot_requires_approval,
+            )
+
+            emp_name_txt = my_res.get("name_ar") or current_user.get("name_ar") or "—"
+            emp_job_txt = my_res.get("job_title") or current_user.get("job_title") or "موظف"
+            emp_no_txt = my_res.get("employee_no") or current_user.get("employee_no") or "—"
+
+            active_fa_my: Dict[str, float] = my_res.get("fixed_allowances") or {}
+            fixed_rows_html = "".join(
+                f"<tr><td>{fa_name}</td><td class='pay-plus'>+ {fa_amt:,.2f} ج</td></tr>"
+                for fa_name, fa_amt in active_fa_my.items()
+                if float(fa_amt or 0) > 0
+            )
+
+            pay_card_html = (
+                "<style>"
+                ".pay-card-box{background:#ffffff;border:1.5px solid #cbd5e1;border-radius:14px;padding:20px;margin-top:6px;box-shadow:0 4px 14px rgba(15,76,92,0.08);direction:rtl;font-family:'Cairo',sans-serif;}"
+                ".pay-header-strip{background:linear-gradient(135deg,#0f4c5c 0%,#1c7285 100%);color:#ffffff;border-radius:10px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;}"
+                ".pay-header-item{font-size:14.5px;font-weight:800;}"
+                ".pay-items-table{width:100%;border-collapse:collapse;margin-bottom:0;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;}"
+                ".pay-items-table th.pay-col-head{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:11px 12px;border:1px solid #cbd5e1;text-align:center;}"
+                ".pay-items-table td{padding:10px 12px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:700;text-align:center;color:#1e293b;background:#ffffff;}"
+                ".pay-base-row th.pay-base-lbl{background:linear-gradient(135deg,#e0f2fe 0%,#bae6fd 100%);color:#0c4a6e;font-weight:800;font-size:15px;padding:11px 12px;border:1px solid #7dd3fc;border-bottom:2px solid #0284c7;text-align:center;}"
+                ".pay-base-row th.pay-base-val{background:linear-gradient(135deg,#fef3c7 0%,#fde68a 100%);color:#78350f;font-weight:800;font-size:15px;padding:11px 12px;border:1px solid #fcd34d;border-bottom:2px solid #d97706;text-align:center;}"
+                ".pay-plus{color:#15803d;font-weight:800;}"
+                ".pay-minus{color:#b91c1c;font-weight:800;}"
+                ".pay-net-row td{background:linear-gradient(135deg,#dcfce7 0%,#bbf7d0 100%);color:#14532d;font-weight:800;font-size:15.5px;padding:12px 12px;border:1px solid #86efac;border-top:2px solid #16a34a;text-align:center;}"
+                "</style>"
+                "<div class='pay-card-box'>"
+                "<div class='pay-header-strip'>"
+                f"<div class='pay-header-item'>👤 الاسم: {emp_name_txt}</div>"
+                f"<div class='pay-header-item'>💼 الوظيفة: {emp_job_txt}</div>"
+                f"<div class='pay-header-item'>🔢 الرقم الوظيفي: {emp_no_txt}</div>"
+                "</div>"
+                "<table class='pay-items-table'>"
+                "<thead>"
+                "<tr class='pay-base-row'><th class='pay-base-lbl'>💰 المرتب الأساسي</th><th class='pay-base-val'>" + f"{my_res['base_salary']:,.2f} جنيه" + "</th></tr>"
+                "<tr><th class='pay-col-head'>البند</th><th class='pay-col-head'>القيمة (جنيه)</th></tr>"
+                "</thead>"
+                "<tbody>"
+                f"<tr><td>إجازات رسمية (+يوم)</td><td class='pay-plus'>+ {my_res['holiday_bonus']:,.2f} ج</td></tr>"
+                f"<tr><td>المكافآت</td><td class='pay-plus'>+ {my_res['variable_rewards_total']:,.2f} ج</td></tr>"
+                f"{fixed_rows_html}"
+                f"<tr><td>إضافي الحضور والانصراف</td><td class='pay-plus'>+ {my_res['overtime_pay']:,.2f} ج</td></tr>"
+                f"<tr><td>خصم السلف</td><td class='pay-minus'>- {my_res['advances_deduction']:,.2f} ج</td></tr>"
+                f"<tr><td>خصم الجزاءات</td><td class='pay-minus'>- {my_res['penalties_deduction']:,.2f} ج</td></tr>"
+                f"<tr><td>إجازة بالخصم</td><td class='pay-minus'>- {my_res['unpaid_leave_deduction']:,.2f} ج</td></tr>"
+                f"<tr><td>خصم التأخير / الانصراف</td><td class='pay-minus'>- {my_res['late_deduction']:,.2f} ج</td></tr>"
+                "<tr class='pay-net-row'><td>✅ المرتب الفعلي</td><td>" + f"{my_res['net_salary']:,.2f} جنيه" + "</td></tr>"
+                "</tbody>"
+                "</table>"
+                "</div>"
+            )
+            st.markdown(pay_card_html, unsafe_allow_html=True)
 
     elif active_sub == "all_pay" and can_view_all_payroll_sheet:
         st.markdown('<div class="att-lbl-bold-center">شهر المرتب</div>', unsafe_allow_html=True)
@@ -8764,6 +8888,49 @@ def render_admin_and_staff(
             """,
             unsafe_allow_html=True,
         )
+        st.markdown('<div class="cfg-sec-hdr-center">📅 ضبط شيت المرتب</div>', unsafe_allow_html=True)
+        st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
+        ps_admin_yr = _get_admin_year_int(eff_org)
+        ps_enabled_now = set(_get_enabled_payslip_months(eff_org))
+        st.caption(
+            f"الشهور المفعّلة أدناه هي التي تظهر للموظفين في شاشة «شيت المرتب» (السنة الإدارية الحالية: {ps_admin_yr} — "
+            f"ديسمبر مرتبط تلقائياً بسنة {ps_admin_yr - 1} لمنع التباس انتقال السنة)."
+        )
+        with st.form("payslip_months_visibility_form"):
+            ps_selected: List[int] = []
+            # عرض الشهور في 3 صفوف × 4 أعمدة منظمة
+            for row_start in (1, 5, 9):
+                ps_cols = st.columns(4)
+                for offset in range(4):
+                    m_i = row_start + offset
+                    m_yr_i = _compute_payslip_month_year(m_i, ps_admin_yr)
+                    m_lbl_i = f"شهر {ARABIC_MONTH_NAMES[m_i]} ({m_yr_i})"
+                    with ps_cols[offset]:
+                        if st.checkbox(
+                            m_lbl_i,
+                            value=(m_i in ps_enabled_now),
+                            key=f"ps_vis_month_chk_{m_i}",
+                        ):
+                            ps_selected.append(m_i)
+            st.write("")
+            _, ps_btn_mid, _ = st.columns([1.4, 2.0, 1.4])
+            with ps_btn_mid:
+                save_ps_vis = st.form_submit_button("💾 حفظ ضبط شيت المرتب", type="primary", use_container_width=True)
+            if save_ps_vis:
+                save_org_settings_patch({"payslip_visible_months": sorted(ps_selected)})
+                write_audit_log(
+                    "org_settings",
+                    "update_payslip_visible_months",
+                    "تعديل",
+                    f"تحديث الشهور الظاهرة في شيت المرتب للسنة الإدارية {ps_admin_yr}: {sorted(ps_selected)}",
+                    by_name=current_user.get("name_ar", ""),
+                    by_user_id=user_id,
+                )
+                st.success("✅ تم حفظ ضبط شيت المرتب بنجاح.")
+                st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+        st.divider()
+
         st.markdown('<div class="cfg-sec-hdr-center">🌴 إدارة الإجازات وصلاحياتها</div>', unsafe_allow_html=True)
         st.markdown('<div class="cfg-form-box">', unsafe_allow_html=True)
 
