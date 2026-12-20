@@ -808,10 +808,14 @@ def get_pending_items_bundle(
             elif st_val == "pending_manager" and not eff_mgr_id:
                 pending_leaves.append(lr)
         elif st_val == "pending_senior":
-            if eff_senior_id and eff_senior_id in user_ids:
+            _sen_emp_obj = emp_by_any_id.get(eff_senior_id, {}) if eff_senior_id else {}
+            _sen_all_ids = _emp_identifiers(_sen_emp_obj) | ({eff_senior_id} if eff_senior_id else set())
+            if _sen_all_ids and (_sen_all_ids & user_ids):
                 pending_leaves.append(lr)
         elif st_val == "pending_manager":
-            if eff_mgr_id and eff_mgr_id in user_ids:
+            _mgr_emp_obj = emp_by_any_id.get(eff_mgr_id, {}) if eff_mgr_id else {}
+            _mgr_all_ids = _emp_identifiers(_mgr_emp_obj) | ({eff_mgr_id} if eff_mgr_id else set())
+            if _mgr_all_ids and (_mgr_all_ids & user_ids):
                 pending_leaves.append(lr)
         elif st_val in ("pending_gm", "pending"):
             if not eff_mgr_id and (user_ids & gm_ids):
@@ -823,7 +827,7 @@ def get_pending_items_bundle(
         if str(e_pr.get("role") or "").strip().lower() == "general_manager":
             gm_all_ids_pr.update(_emp_identifiers(e_pr))
 
-    if user_role == "general_manager" or perms.get("approve_penalties") or perms.get("approve_rewards"):
+    if user_role in ("general_manager", "manager") or perms.get("approve_penalties") or perms.get("approve_rewards"):
         for pr in penalties_rewards:
             st_pr = (pr.get("status") or "").strip().lower()
             etype = (pr.get("entry_type") or "").lower()
@@ -835,6 +839,20 @@ def get_pending_items_bundle(
                 and (not approved_by_gm_pr or approved_by_gm_pr not in gm_all_ids_pr)
                 and (creator_pr and creator_pr not in gm_all_ids_pr)
             )
+            if st_pr == "pending_manager":
+                if user_role == "manager":
+                    _target_e_pr = emp_by_any_id.get(str(pr.get("employee_id") or "").strip(), {})
+                    _raw_mgr_pr = str(_target_e_pr.get("direct_manager_id") or "").strip()
+                    _mgr_o_pr = emp_by_any_id.get(_raw_mgr_pr, {}) if _raw_mgr_pr else {}
+                    _mgr_ids_pr = _emp_identifiers(_mgr_o_pr) | ({_raw_mgr_pr} if _raw_mgr_pr else set())
+                    if _mgr_ids_pr and (_mgr_ids_pr & user_ids):
+                        pending_pr.append(pr)
+                elif user_role == "general_manager":
+                    _target_e_pr = emp_by_any_id.get(str(pr.get("employee_id") or "").strip(), {})
+                    _raw_mgr_pr = str(_target_e_pr.get("direct_manager_id") or "").strip()
+                    if not _raw_mgr_pr or _raw_mgr_pr in gm_all_ids_pr:
+                        pending_pr.append(pr)
+                continue
             if st_pr != "pending" and not is_unreviewed_mgr_approved:
                 continue
             if user_role == "general_manager":
@@ -2042,9 +2060,13 @@ def render_approvals_inbox(
             _pr_st_low = str(pr.get("status") or "").strip().lower()
             _pr_creator_o = emp_by_id.get(str(pr.get("created_by") or "").strip(), {})
             _pr_status_lbl = (
-                f"معتمدة من {_pr_creator_o.get('name_ar') or 'المدير'} — بانتظار اعتماد المدير العام"
-                if _pr_st_low == "approved"
-                else "بانتظار الاعتماد"
+                "في انتظار موافقة المدير المباشر"
+                if _pr_st_low == "pending_manager"
+                else (
+                    f"معتمدة من {_pr_creator_o.get('name_ar') or 'المدير'} — بانتظار اعتماد المدير العام"
+                    if _pr_st_low == "approved"
+                    else "بانتظار الاعتماد"
+                )
             )
             td_pr = "".join(f"<td>{v}</td>" for v in [
                 emp_o.get("name_ar") or "—",
@@ -2063,15 +2085,26 @@ def render_approvals_inbox(
             _, ca, cr = st.columns([3.4, 1.3, 1.3])
             with ca:
                 if st.button("✅ موافقة", key=f"unif_app_pr_{pr['id']}", type="primary", use_container_width=True):
-                    update_record("penalties_rewards", pr["id"], {"status": "approved", "approved_by_gm": user_id})
-                    write_audit_log(
-                        "penalties_rewards",
-                        "approve_pr",
-                        "اعتماد",
-                        f"اعتماد {kind_ar} للموظف {emp_o.get('name_ar', '')} بقيمة {pr.get('calculated_amount')} ج",
-                        by_name=current_user.get("name_ar", ""),
-                        by_user_id=user_id,
-                    )
+                    if _pr_st_low == "pending_manager" and user_role != "general_manager":
+                        update_record("penalties_rewards", pr["id"], {"status": "pending"})
+                        write_audit_log(
+                            "penalties_rewards",
+                            "manager_approve_pr",
+                            "اعتماد",
+                            f"موافقة المدير المباشر على {kind_ar} للموظف {emp_o.get('name_ar', '')} وتحويلها للمدير العام",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
+                    else:
+                        update_record("penalties_rewards", pr["id"], {"status": "approved", "approved_by_gm": user_id})
+                        write_audit_log(
+                            "penalties_rewards",
+                            "approve_pr",
+                            "اعتماد",
+                            f"اعتماد {kind_ar} للموظف {emp_o.get('name_ar', '')} بقيمة {pr.get('calculated_amount')} ج",
+                            by_name=current_user.get("name_ar", ""),
+                            by_user_id=user_id,
+                        )
                     st.rerun()
             with cr:
                 if st.button("❌ رفض", key=f"unif_rej_pr_{pr['id']}", use_container_width=True):
@@ -3481,6 +3514,7 @@ def render_penalties_rewards_module(
                                 calc_mode,
                                 float(val_inp),
                             )
+                            _pr_init_status = "pending_manager" if user_role == "senior" else "pending"
                             insert_record("penalties_rewards", {
                             "employee_id": target_emp["id"],
                             "entry_type": entry_type,
@@ -3491,7 +3525,7 @@ def render_penalties_rewards_module(
                             "calculated_amount": calc_amt,
                             "title": clean_reason,
                             "reason": clean_reason,
-                            "status": "pending",
+                            "status": _pr_init_status,
                             "created_by": user_id,
                         })
                             write_audit_log(
@@ -3623,6 +3657,10 @@ def render_advances_module(
         tab_defs.append(("req_adv", "💳 طلب سلفة"))
     if show_adv_track:
         tab_defs.append(("track_adv", "📌 تتبع السلف"))
+    if show_adv_notif:
+        _adv_n_cnt = get_employee_adv_notifications_count(current_user, advances, employees=employees)
+        _adv_n_lbl = f"🔔 إشعارات السلف ({_adv_n_cnt})" if _adv_n_cnt > 0 else "🔔 إشعارات السلف"
+        tab_defs.append(("notif_adv", _adv_n_lbl))
     if show_adv_carryover and user_role == "general_manager":
         tab_defs.append(("carry_adv", "➕ إنشاء سلفة"))
     if show_adv_manage and user_role == "general_manager":
