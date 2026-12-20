@@ -131,8 +131,8 @@ def _persist_complaint_record_to_db(rec: Dict[str, Any]) -> None:
             inserted = insert_record("complaints", clean_payload)
             if isinstance(inserted, dict) and inserted.get("id"):
                 rec["id"] = inserted["id"]
-    except Exception as _db_exc:
-        st.session_state["last_complaint_db_error"] = str(_db_exc)
+    except Exception:
+        pass
     try:
         write_audit_log(
             "complaints_sync_state",
@@ -641,8 +641,6 @@ def render_complaints_module(
     departments: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     apply_full_rtl_styles()
-    if st.session_state.get("last_complaint_db_error"):
-        st.warning(f"⚠️ تنبيه حفظ قاعدة البيانات (complaints): {st.session_state.pop('last_complaint_db_error')}")
     all_complaints = _load_all_complaints_safe()
     mark_complaints_notifications_seen(current_user, all_complaints, employees=employees)
 
