@@ -312,56 +312,83 @@ def _push_decision_to_payroll_if_needed(
 def _filter_visible_complaints_for_user(
     current_user: Dict[str, Any],
     all_complaints: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     user_role = str(current_user.get("role") or "employee").strip().lower()
-    raw_p = current_user.get("permissions") if isinstance(current_user.get("permissions"), dict) else {}
-    has_patient_perm = (
-        user_role in ("general_manager", "chairman", "vice_chairman", "hr")
-        or bool(raw_p.get("create_complaints"))
-        or bool(raw_p.get("view_patient_complaints"))
-    )
-    has_general_cmp_perm = (
-        user_role in ("general_manager", "chairman", "vice_chairman", "hr")
-        or bool(raw_p.get("view_complaints"))
+    raw_p = _cmp_parse_perms(current_user)
+    my_ids = _emp_ids_set(current_user)
+
+    # من يملك صلاحية تسجيل شكوى مريض فقط (بدون رد/قرار/سجل عام) لا يُمنح رؤية كل الشكاوى
+    is_create_only = (
+        user_role not in ("general_manager", "chairman", "vice_chairman", "hr")
+        and bool(raw_p.get("create_complaints"))
+        and not bool(raw_p.get("sub_cmp_reply"))
+        and not bool(raw_p.get("sub_cmp_decision"))
+        and not bool(raw_p.get("sub_cmp_log"))
     )
 
-    my_ids = _emp_ids_set(current_user)
+    if user_role in ("chairman", "vice_chairman", "hr"):
+        return all_complaints
+
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    subordinate_ids: set = set()
+    for e in (employees or []):
+        e_ids = _emp_ids_set(e)
+        for k_e in e_ids:
+            emp_by_any[k_e] = e
+        if not my_ids or (e_ids & my_ids):
+            continue
+        if user_role == "general_manager":
+            dm_id = str(e.get("direct_manager_id") or "").strip()
+            sen_id = str(e.get("senior_id") or "").strip()
+            if (dm_id and dm_id in my_ids) or (sen_id and sen_id in my_ids):
+                subordinate_ids.update(e_ids)
+        elif user_role == "manager":
+            dm_id = str(e.get("direct_manager_id") or "").strip()
+            if dm_id and dm_id in my_ids:
+                subordinate_ids.update(e_ids)
+        elif user_role == "senior":
+            sen_id = str(e.get("senior_id") or "").strip()
+            if sen_id and sen_id in my_ids:
+                subordinate_ids.update(e_ids)
+
     visible: List[Dict[str, Any]] = []
     for c in all_complaints:
-        c_type = str(c.get("complaint_type") or "").strip()
         target_id = str(c.get("target_employee_id") or "").strip()
         creator_id = str(c.get("created_by") or "").strip()
         senior_id = str(c.get("senior_id") or "").strip()
         mgr_id = str(c.get("direct_manager_id") or "").strip()
 
-        if c_type == "شكوى مريض":
-            is_team_senior = False
-            is_team_mgr = False
-            if user_role == "senior":
-                is_team_senior = (not senior_id) or (senior_id in my_ids)
-            if user_role == "manager":
-                is_team_mgr = (not mgr_id) or (mgr_id in my_ids)
+        target_obj = emp_by_any.get(target_id, {}) if target_id else {}
+        target_ids = _emp_ids_set(target_obj) | ({target_id} if target_id else set())
+
+        if is_create_only:
+            if (target_ids and (target_ids & my_ids)) or (target_ids and (target_ids & subordinate_ids)):
+                visible.append(c)
+            continue
+
+        if user_role == "general_manager":
             if (
-                has_patient_perm
-                or target_id in my_ids
-                or creator_id in my_ids
-                or (senior_id and senior_id in my_ids)
+                (target_ids and (target_ids & my_ids))
+                or (target_ids and (target_ids & subordinate_ids))
                 or (mgr_id and mgr_id in my_ids)
-                or is_team_senior
-                or is_team_mgr
+                or (senior_id and senior_id in my_ids)
+                or (creator_id and creator_id in my_ids)
             ):
                 visible.append(c)
-        else:
-            if (
-                has_general_cmp_perm
-                or target_id in my_ids
-                or creator_id in my_ids
-                or (senior_id and senior_id in my_ids)
-                or (mgr_id and mgr_id in my_ids)
-            ):
+            continue
+
+        if (target_ids and (target_ids & my_ids)) or (creator_id and creator_id in my_ids):
+            visible.append(c)
+            continue
+
+        if user_role == "manager":
+            if (target_ids and (target_ids & subordinate_ids)) or (mgr_id and mgr_id in my_ids):
+                visible.append(c)
+        elif user_role == "senior":
+            if (target_ids and (target_ids & subordinate_ids)) or (senior_id and senior_id in my_ids):
                 visible.append(c)
     return visible
-
 
 def _derive_automatic_status(rec: Dict[str, Any]) -> str:
     stage = str(rec.get("workflow_stage") or "pending_employee").strip()
@@ -468,12 +495,23 @@ def _save_seen_complaints_notifs(uid: str, seen_set: set) -> None:
 def _collect_user_complaint_notif_keys(
     current_user: Dict[str, Any],
     all_complaints: List[Dict[str, Any]],
+    employees: Optional[List[Dict[str, Any]]] = None,
 ) -> List[str]:
     my_ids = _emp_ids_set(current_user)
     if not my_ids:
         return []
     user_role = str(current_user.get("role") or "employee").strip().lower()
-    visible = _filter_visible_complaints_for_user(current_user, all_complaints)
+    raw_p = _cmp_parse_perms(current_user)
+    is_create_only = (
+        user_role not in ("general_manager", "chairman", "vice_chairman", "hr")
+        and bool(raw_p.get("create_complaints"))
+        and not bool(raw_p.get("sub_cmp_reply"))
+        and not bool(raw_p.get("sub_cmp_decision"))
+        and not bool(raw_p.get("sub_cmp_log"))
+    )
+    if is_create_only:
+        return []
+    visible = _filter_visible_complaints_for_user(current_user, all_complaints, employees=employees)
     keys: List[str] = []
     for c in visible:
         target_id = str(c.get("target_employee_id") or "").strip()
@@ -483,14 +521,13 @@ def _collect_user_complaint_notif_keys(
 
         if target_id in my_ids and stage == "pending_employee":
             keys.append(_build_complaint_notif_key(c))
-        elif user_role == "senior" and (not senior_id or senior_id in my_ids) and stage == "pending_senior":
+        elif user_role == "senior" and senior_id and senior_id in my_ids and stage == "pending_senior":
             keys.append(_build_complaint_notif_key(c))
-        elif user_role == "manager" and (not mgr_id or mgr_id in my_ids) and stage == "pending_manager":
+        elif user_role == "manager" and mgr_id and mgr_id in my_ids and stage == "pending_manager":
             keys.append(_build_complaint_notif_key(c))
         elif user_role in ("general_manager", "chairman") and stage == "pending_gm_chairman":
             keys.append(_build_complaint_notif_key(c))
     return keys
-
 
 def mark_complaints_notifications_seen(
     current_user: Dict[str, Any],
@@ -500,7 +537,7 @@ def mark_complaints_notifications_seen(
     if not uid:
         return
     cmps = all_complaints if all_complaints is not None else _load_all_complaints_safe()
-    all_keys = _collect_user_complaint_notif_keys(current_user, cmps)
+    all_keys = _collect_user_complaint_notif_keys(current_user, cmps, employees=employees)
     seen_set = _load_seen_complaints_notifs(uid)
     seen_set.update(all_keys)
     _save_seen_complaints_notifs(uid, seen_set)
@@ -516,7 +553,7 @@ def get_complaints_notifications_count(
     if not uid:
         return 0
     cmps = _load_all_complaints_safe()
-    all_keys = _collect_user_complaint_notif_keys(current_user, cmps)
+    all_keys = _collect_user_complaint_notif_keys(current_user, cmps, employees=employees)
     acked_len = st.session_state.get(f"complaints_notif_acked_len_{uid}")
     if isinstance(acked_len, int) and len(all_keys) <= acked_len:
         return 0
@@ -588,7 +625,7 @@ def render_complaints_module(
 ) -> None:
     apply_full_rtl_styles()
     all_complaints = _load_all_complaints_safe()
-    mark_complaints_notifications_seen(current_user, all_complaints)
+    mark_complaints_notifications_seen(current_user, all_complaints, employees=employees)
 
     perms = get_effective_permissions(current_user)
     user_id = str(current_user.get("id") or "")
@@ -611,6 +648,8 @@ def render_complaints_module(
         can_create_internal_suggestion = _cmp_bool(raw_p, "sub_cmp_int_create", False) and not bool(perms.get("is_monitor_only"))
         can_manage_internal_items = _cmp_bool(raw_p, "sub_cmp_int_reply", False)
         can_view_internal_log_tab = _cmp_bool(raw_p, "sub_cmp_int_log", False)
+        if can_create_patient_complaint and not can_view_reply_tab and not can_view_decision_tab and user_role == "employee":
+            can_view_patient_log_tab = False
 
     st.markdown(
         """
@@ -744,7 +783,7 @@ def render_complaints_module(
         "نظافة المكان",
     ]
 
-    visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints)
+    visible_cmps = _filter_visible_complaints_for_user(current_user, all_complaints, employees=employees)
     patient_items = [
         c for c in visible_cmps
         if not bool(c.get("is_internal_suggestion")) and str(c.get("complaint_type") or "").strip() == "شكوى مريض"
