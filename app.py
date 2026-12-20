@@ -783,12 +783,28 @@ def main() -> None:
         org_settings: Dict[str, Any] = dict(org_rows[0]) if org_rows else {"org_name": "معامل أ.د. أسامة عبد المتعال منصور"}
         try:
             _al_ot_rows = fetch_table("audit_log", order_by="created_at", desc=True, limit=200)
+            _ot_found_al = False
+            _pm_found_al = False
             for _al_o in _al_ot_rows:
-                if isinstance(_al_o, dict) and str(_al_o.get("action") or "") == "save_ot_approval_mode":
+                if not isinstance(_al_o, dict):
+                    continue
+                _act_o = str(_al_o.get("action") or "")
+                if (not _ot_found_al) and _act_o == "save_ot_approval_mode":
                     _v_ot = str(_al_o.get("details") or "").strip()
                     if _v_ot in ("0", "1"):
                         org_settings["overtime_requires_approval"] = (_v_ot == "1")
-                        break
+                        _ot_found_al = True
+                elif (not _pm_found_al) and _act_o == "save_payslip_visible_months_json":
+                    if org_settings.get("payslip_visible_months") is None:
+                        import json as _json_pm_load
+                        _raw_pm = str(_al_o.get("details") or "").strip()
+                        if _raw_pm.startswith("["):
+                            _parsed_pm = _json_pm_load.loads(_raw_pm)
+                            if isinstance(_parsed_pm, list):
+                                org_settings["payslip_visible_months"] = _parsed_pm
+                    _pm_found_al = True
+                if _ot_found_al and _pm_found_al:
+                    break
         except Exception:
             pass
         try:
