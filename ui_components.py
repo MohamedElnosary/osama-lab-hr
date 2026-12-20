@@ -6089,7 +6089,7 @@ def render_attendance_and_payroll(
                     break
 
             labels_list = [x[3] for x in ordered_items]
-            st.markdown('<div class="att-small-box-center" style="max-width:280px !important;">', unsafe_allow_html=True)
+            st.markdown('<div class="att-small-box-center" style="max-width:340px !important;margin:0 auto 12px auto !important;">', unsafe_allow_html=True)
             sel_pay_label = st.selectbox(
                 "اختر الشهر",
                 labels_list,
@@ -6106,17 +6106,50 @@ def render_attendance_and_payroll(
 
             cycle_range_txt = _get_payslip_cycle_dates_display(my_pay_ym)
             st.markdown(
-                f"<div style='width:100%;max-width:760px;margin:10px auto 14px auto;padding:18px 24px;"
-                f"background:linear-gradient(135deg,#eff6ff 0%,#dbeafe 100%);"
-                f"border:1.5px solid #93c5fd;border-radius:14px;"
-                f"box-shadow:0 6px 16px rgba(15,76,92,0.10);direction:rtl;"
-                f"display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;'>"
-                f"<div style='width:100%;font-size:52px;font-weight:900;color:#0f4c5c;line-height:1.25;"
-                f"margin:0 auto 8px auto;text-align:center !important;'>"
-                f"مرتب شهر {chosen_m_name} {chosen_m_yr}</div>"
-                f"<div style='width:100%;font-size:36px;font-weight:900;color:#0f172a;line-height:1.35;"
-                f"margin:0 auto;text-align:center !important;'>"
-                f"{cycle_range_txt}</div>"
+                """
+                <style>
+                    .payslip-hero-card {
+                        width: 100% !important;
+                        max-width: 820px !important;
+                        margin: 12px auto 16px auto !important;
+                        padding: 20px 26px !important;
+                        background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%) !important;
+                        border: 2px solid #60a5fa !important;
+                        border-radius: 16px !important;
+                        box-shadow: 0 8px 20px rgba(15, 76, 92, 0.14) !important;
+                        direction: rtl !important;
+                        text-align: center !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+                    .payslip-hero-title {
+                        width: 100% !important;
+                        font-size: 48px !important;
+                        font-weight: 900 !important;
+                        color: #0f4c5c !important;
+                        line-height: 1.25 !important;
+                        text-align: center !important;
+                        margin: 0 0 8px 0 !important;
+                    }
+                    .payslip-hero-period {
+                        width: 100% !important;
+                        font-size: 32px !important;
+                        font-weight: 900 !important;
+                        color: #0f172a !important;
+                        line-height: 1.35 !important;
+                        text-align: center !important;
+                        margin: 0 !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f"<div class='payslip-hero-card'>"
+                f"<div class='payslip-hero-title'>مرتب شهر {chosen_m_name} {chosen_m_yr}</div>"
+                f"<div class='payslip-hero-period'>{cycle_range_txt}</div>"
                 f"</div>",
                 unsafe_allow_html=True,
             )
