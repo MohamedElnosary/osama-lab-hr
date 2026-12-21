@@ -734,70 +734,136 @@ def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
 
     self_q_all = get_all_self_questions(eff_org)
     peer_q_all = get_all_peer_questions(eff_org)
-    cfg_tabs = st.tabs(KPI_CONFIG_TABS)
 
-    for idx_t, t_name in enumerate(KPI_CONFIG_TABS):
-        with cfg_tabs[idx_t]:
-            if t_name in ("استقبال", "استقبال وسحب عينات", "كول سنتر", "كيميائيين", "خدمات", "سائق"):
-                _render_q_editor_block(
-                    section_title=f"أسئلة تقييم ({t_name}) لنفسه",
-                    q_list=list(self_q_all.get(t_name) or []),
-                    form_key=f"add_self_q_form_{t_name}",
-                    del_prefix=f"del_self_q_{t_name}",
-                    on_change_callback=lambda upd, s_all=self_q_all, tk=t_name: save_org_settings_patch(
-                        {"kpi_self_questions": {**s_all, tk: upd}}
-                    ),
-                )
-            elif t_name == "سينيور":
-                _render_q_editor_block(
-                    section_title="أسئلة تقييم السينيور لنفسه (وتقييم الإدارة له)",
-                    q_list=list(self_q_all.get("سينيور") or []),
-                    form_key="add_self_q_form_senior",
-                    del_prefix="del_self_q_senior",
-                    on_change_callback=lambda upd, s_all=self_q_all: save_org_settings_patch(
-                        {"kpi_self_questions": {**s_all, "سينيور": upd}}
-                    ),
-                )
-                st.divider()
-                _render_q_editor_block(
-                    section_title="الأسئلة الخاصة بتقييم الموظفين للسينيور",
-                    q_list=list(peer_q_all.get("senior") or []),
-                    form_key="add_sen_peer_q_form_tab",
-                    del_prefix="del_sen_peer_q_tab",
-                    on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
-                        {"kpi_peer_questions_v2": {**p_all, "senior": upd}}
-                    ),
-                )
-            elif t_name == "مدير مباشر":
-                _render_q_editor_block(
-                    section_title="أسئلة تقييم المدير المباشر لنفسه (وتقييم المدير العام له)",
-                    q_list=list(self_q_all.get("مدير مباشر") or []),
-                    form_key="add_self_q_form_manager",
-                    del_prefix="del_self_q_manager",
-                    on_change_callback=lambda upd, s_all=self_q_all: save_org_settings_patch(
-                        {"kpi_self_questions": {**s_all, "مدير مباشر": upd}}
-                    ),
-                )
-                st.divider()
-                _render_q_editor_block(
-                    section_title="الأسئلة الخاصة بتقييم الموظفين للمدير المباشر",
-                    q_list=list(peer_q_all.get("manager") or []),
-                    form_key="add_mgr_peer_q_form_tab",
-                    del_prefix="del_mgr_peer_q_tab",
-                    on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
-                        {"kpi_peer_questions_v2": {**p_all, "manager": upd}}
-                    ),
-                )
-            elif t_name == "مدير عام":
-                _render_q_editor_block(
-                    section_title="الأسئلة الخاصة بتقييم الموظفين للمدير العام",
-                    q_list=list(peer_q_all.get("gm") or []),
-                    form_key="add_gm_peer_q_form_tab",
-                    del_prefix="del_gm_peer_q_tab",
-                    on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
-                        {"kpi_peer_questions_v2": {**p_all, "gm": upd}}
-                    ),
-                )
+    st.markdown(
+        """
+        <style>
+            .kpi-cfg-hdr-center {
+                font-size: 20px !important;
+                font-weight: 800 !important;
+                color: #0f4c5c !important;
+                text-align: center !important;
+                width: 100% !important;
+                display: block !important;
+                margin: 6px 0 14px 0 !important;
+            }
+            .st-key-kpi_cfg_role_btns [data-testid="stHorizontalBlock"] {
+                display: flex !important;
+                flex-wrap: wrap !important;
+                justify-content: center !important;
+                align-items: center !important;
+                gap: 8px !important;
+                margin: 4px auto 18px auto !important;
+            }
+            .st-key-kpi_cfg_role_btns [data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                flex: 0 0 auto !important;
+                width: auto !important;
+                min-width: fit-content !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .st-key-kpi_cfg_role_btns .stButton > button {
+                min-height: 40px !important;
+                padding: 0.42rem 1.05rem !important;
+                border-radius: 10px !important;
+                font-size: 14.5px !important;
+                font-weight: 800 !important;
+                white-space: nowrap !important;
+                border: 1.5px solid #0f4c5c !important;
+            }
+            .st-key-kpi_cfg_role_btns .stButton > button[kind="secondary"] {
+                background: #ffffff !important;
+                color: #0f4c5c !important;
+            }
+            .st-key-kpi_cfg_role_btns .stButton > button[kind="secondary"] p,
+            .st-key-kpi_cfg_role_btns .stButton > button[kind="secondary"] span {
+                color: #0f4c5c !important;
+                font-weight: 800 !important;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<div class="kpi-cfg-hdr-center">📝 أسئلة التقييم</div>', unsafe_allow_html=True)
+
+    if st.session_state.get("kpi_cfg_active_role") not in KPI_CONFIG_TABS:
+        st.session_state["kpi_cfg_active_role"] = KPI_CONFIG_TABS[0]
+
+    with st.container(key="kpi_cfg_role_btns"):
+        role_cols = st.columns(len(KPI_CONFIG_TABS))
+        for idx_t, t_name in enumerate(KPI_CONFIG_TABS):
+            is_sel = st.session_state["kpi_cfg_active_role"] == t_name
+            with role_cols[idx_t]:
+                if st.button(
+                    t_name,
+                    key=f"kpi_cfg_role_btn_{idx_t}",
+                    type="primary" if is_sel else "secondary",
+                ):
+                    st.session_state["kpi_cfg_active_role"] = t_name
+                    st.rerun()
+
+    t_name = str(st.session_state.get("kpi_cfg_active_role") or KPI_CONFIG_TABS[0])
+    if t_name in ("استقبال", "استقبال وسحب عينات", "كول سنتر", "كيميائيين", "خدمات", "سائق"):
+        _render_q_editor_block(
+            section_title=f"أسئلة تقييم ({t_name}) لنفسه",
+            q_list=list(self_q_all.get(t_name) or []),
+            form_key=f"add_self_q_form_{t_name}",
+            del_prefix=f"del_self_q_{t_name}",
+            on_change_callback=lambda upd, s_all=self_q_all, tk=t_name: save_org_settings_patch(
+                {"kpi_self_questions": {**s_all, tk: upd}}
+            ),
+        )
+    elif t_name == "سينيور":
+        _render_q_editor_block(
+            section_title="أسئلة تقييم السينيور لنفسه (وتقييم الإدارة له)",
+            q_list=list(self_q_all.get("سينيور") or []),
+            form_key="add_self_q_form_senior",
+            del_prefix="del_self_q_senior",
+            on_change_callback=lambda upd, s_all=self_q_all: save_org_settings_patch(
+                {"kpi_self_questions": {**s_all, "سينيور": upd}}
+            ),
+        )
+        st.divider()
+        _render_q_editor_block(
+            section_title="الأسئلة الخاصة بتقييم الموظفين للسينيور",
+            q_list=list(peer_q_all.get("senior") or []),
+            form_key="add_sen_peer_q_form_tab",
+            del_prefix="del_sen_peer_q_tab",
+            on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
+                {"kpi_peer_questions_v2": {**p_all, "senior": upd}}
+            ),
+        )
+    elif t_name == "مدير مباشر":
+        _render_q_editor_block(
+            section_title="أسئلة تقييم المدير المباشر لنفسه (وتقييم المدير العام له)",
+            q_list=list(self_q_all.get("مدير مباشر") or []),
+            form_key="add_self_q_form_manager",
+            del_prefix="del_self_q_manager",
+            on_change_callback=lambda upd, s_all=self_q_all: save_org_settings_patch(
+                {"kpi_self_questions": {**s_all, "مدير مباشر": upd}}
+            ),
+        )
+        st.divider()
+        _render_q_editor_block(
+            section_title="الأسئلة الخاصة بتقييم الموظفين للمدير المباشر",
+            q_list=list(peer_q_all.get("manager") or []),
+            form_key="add_mgr_peer_q_form_tab",
+            del_prefix="del_mgr_peer_q_tab",
+            on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
+                {"kpi_peer_questions_v2": {**p_all, "manager": upd}}
+            ),
+        )
+    elif t_name == "مدير عام":
+        _render_q_editor_block(
+            section_title="الأسئلة الخاصة بتقييم الموظفين للمدير العام",
+            q_list=list(peer_q_all.get("gm") or []),
+            form_key="add_gm_peer_q_form_tab",
+            del_prefix="del_gm_peer_q_tab",
+            on_change_callback=lambda upd, p_all=peer_q_all: save_org_settings_patch(
+                {"kpi_peer_questions_v2": {**p_all, "gm": upd}}
+            ),
+        )
 
 
 def _render_slider_rating_form(
