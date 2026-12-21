@@ -583,15 +583,63 @@ def _render_q_editor_block(
     tot_pts = round_half_up_2(sum(float(x.get("points") or 0) for x in q_list))
     st.caption(f"عدد الأسئلة: **{len(q_list)}** | إجمالي درجات الأسئلة: **{tot_pts:g}**")
 
+    edit_state_key = f"editing_q_idx_{del_prefix}"
+    editing_idx = st.session_state.get(edit_state_key)
+
     if q_list:
         for idx_q, item in enumerate(q_list):
-            c_txt, c_pts, c_del = st.columns([4.2, 1.2, 0.8])
-            c_txt.write(f"**{idx_q + 1}.** {item.get('question')}")
-            c_pts.write(f"`{float(item.get('points') or 0):g} درجة`")
-            if c_del.button("حذف", key=f"{del_prefix}_{idx_q}"):
-                updated = [dict(x) for j, x in enumerate(q_list) if j != idx_q]
-                on_change_callback(updated)
-                st.rerun()
+            if editing_idx == idx_q:
+                with st.form(f"edit_form_{del_prefix}_{idx_q}"):
+                    ec1, ec2, ec3, ec4 = st.columns([3.4, 1.2, 0.9, 0.9])
+                    with ec1:
+                        new_q_txt = st.text_input(
+                            "نص السؤال",
+                            value=str(item.get("question") or ""),
+                            key=f"edit_q_txt_{del_prefix}_{idx_q}",
+                            label_visibility="collapsed",
+                        )
+                    with ec2:
+                        new_q_pts = st.number_input(
+                            "الدرجة",
+                            min_value=0.5,
+                            max_value=100.0,
+                            value=float(item.get("points") or 10.0),
+                            step=0.5,
+                            key=f"edit_q_pts_{del_prefix}_{idx_q}",
+                            label_visibility="collapsed",
+                        )
+                    with ec3:
+                        save_ed = st.form_submit_button("💾 حفظ", type="primary", use_container_width=True)
+                    with ec4:
+                        cancel_ed = st.form_submit_button("إلغاء", use_container_width=True)
+
+                    if save_ed:
+                        clean_nq = str(new_q_txt or "").strip()
+                        if clean_nq:
+                            updated = [dict(x) for x in q_list]
+                            updated[idx_q] = {"question": clean_nq, "points": float(new_q_pts)}
+                            on_change_callback(updated)
+                            st.session_state.pop(edit_state_key, None)
+                            st.success(f"✅ تم تعديل السؤال رقم {idx_q + 1} بنجاح.")
+                            st.rerun()
+                        else:
+                            st.warning("يرجى كتابة نص السؤال.")
+                    elif cancel_ed:
+                        st.session_state.pop(edit_state_key, None)
+                        st.rerun()
+            else:
+                c_txt, c_pts, c_edit, c_del = st.columns([3.7, 1.1, 0.85, 0.85])
+                c_txt.write(f"**{idx_q + 1}.** {item.get('question')}")
+                c_pts.write(f"`{float(item.get('points') or 0):g} درجة`")
+                if c_edit.button("✏️ تعديل", key=f"edit_btn_{del_prefix}_{idx_q}", use_container_width=True):
+                    st.session_state[edit_state_key] = idx_q
+                    st.rerun()
+                if c_del.button("حذف", key=f"{del_prefix}_{idx_q}", use_container_width=True):
+                    if editing_idx == idx_q:
+                        st.session_state.pop(edit_state_key, None)
+                    updated = [dict(x) for j, x in enumerate(q_list) if j != idx_q]
+                    on_change_callback(updated)
+                    st.rerun()
     else:
         st.info("لا توجد أسئلة مضافة في هذا القسم حالياً.")
 
