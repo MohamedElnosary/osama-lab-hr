@@ -9776,67 +9776,93 @@ def _build_complaint_notif_keys_and_items(
     current_user: Dict[str, Any],
     employees: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    """تجميع إشعارات الشكاوى والمقترحات بصورة نظيفة ومرتبة بدون تكرار أو نصوص JSON خام."""
+    """تجميع إشعارات الشكاوى والمقترحات حسب صاحب الدور الحالي فقط (بدون إرسال لمن لا علاقة له)."""
     items: List[Dict[str, Any]] = []
-    uid = str(current_user.get("id") or "").strip()
+    if not current_user or not current_user.get("id"):
+        return items
+
     user_role = str(current_user.get("role") or "employee").strip().lower()
     my_ids = _emp_identifiers(current_user)
-    is_exec_or_mgr = user_role in ("general_manager", "chairman", "vice_chairman", "manager", "senior", "hr")
-    seen_cmp_uids = set()
+    if not my_ids:
+        return items
+
+    emp_by_any: Dict[str, Dict[str, Any]] = {}
+    gm_ids = set()
+    for e in employees:
+        for k in _emp_identifiers(e):
+            emp_by_any[k] = e
+        if str(e.get("role") or "").strip().lower() in ("general_manager", "chairman"):
+            gm_ids.update(_emp_identifiers(e))
+
     try:
-        al_rows = _fetch_table_notif("audit_log", order_by="created_at", desc=True, limit=250)
-        for row in al_rows:
-            if not isinstance(row, dict):
-                continue
-            mod_name = str(row.get("module") or row.get("table_name") or "").strip().lower()
-            act_name = str(row.get("action") or "").strip().lower()
-            det_txt = str(row.get("details") or "").strip()
-            by_uid = str(row.get("by_user_id") or "").strip()
-            if act_name == "mark_notif_seen":
-                continue
-            is_cmp = (
-                "complaint" in mod_name
-                or "شكو" in act_name
-                or "شكو" in det_txt
-                or "اقتراح" in det_txt
-            )
-            if not is_cmp:
-                continue
-            if not is_exec_or_mgr and by_uid and by_uid not in my_ids and uid not in det_txt:
-                continue
-
-            cmp_uid, clean_msg, parsed_hdr, is_internal = _parse_complaint_audit_details(det_txt)
-            # تجميع التحديثات المتكررة لنفس الشكوى في أحدث حالة فقط حتى لا تتكرر
-            if cmp_uid:
-                if cmp_uid in seen_cmp_uids:
-                    continue
-                seen_cmp_uids.add(cmp_uid)
-
-            r_id = str(row.get("id") or "").strip() or f"{cmp_uid or act_name}_{abs(hash(clean_msg))}"
-            n_key = f"cmp_{r_id}"
-            sub_k = "cmp_active_tab"
-            sub_v = "internal" if is_internal else "patient"
-
-            if "رد" in act_name or "reply" in act_name:
-                lbl_t = parsed_hdr if "رد" in parsed_hdr else "رد على شكوى / اقتراح"
-            elif "قرار" in act_name or "decision" in act_name:
-                lbl_t = parsed_hdr if "قرار" in parsed_hdr else "قرار في شكوى"
-            else:
-                lbl_t = parsed_hdr
-
-            items.append({
-                "key": n_key,
-                "badge": "الشكاوى والمقترحات",
-                "title": lbl_t,
-                "message": clean_msg,
-                "target_page": "الشكاوى",
-                "target_sub_key": sub_k,
-                "target_sub_val": sub_v,
-            })
+        cmp_rows = _fetch_table_notif("complaints", order_by="created_at", desc=True, limit=300)
     except Exception:
-        pass
-    return items[:25]
+        cmp_rows = []
 
+    for idx_c, c in enumerate(cmp_rows or []):
+        if not isinstance(c, dict):
+            continue
+        cid = str(c.get("id") or idx_c).strip()
+        stage = str(c.get("workflow_stage") or "pending_employee").strip().lower()
+        ctype = str(c.get("complaint_type") or "شكوى مريض").strip()
+        title_c = str(c.get("title_ar") or ctype).strip()
+        target_id = str(c.get("target_employee_id") or "").strip()
+        target_obj = emp_by_any.get(target_id, {}) if target_id else {}
+        target_ids = _emp_identifiers(target_obj) | ({target_id} if target_id else set())
+
+        senior_id = str(c.get("senior_id") or target_obj.get("senior_id") or "").strip()
+        sen_obj = emp_by_any.get(senior_id, {}) if senior_id else {}
+        sen_ids = _emp_identifiers(sen_obj) | ({senior_id} if senior_id else set())
+
+        mgr_id = str(c.get("direct_manager_id") or target_obj.get("direct_manager_id") or "").strip()
+        mgr_obj = emp_by_any.get(mgr_id, {}) if mgr_id else {}
+        mgr_ids = _emp_identifiers(mgr_obj) | ({mgr_id} if mgr_id else set())
+
+        is_internal = bool(c.get("is_internal_suggestion")) or (ctype in ("اقتراح", "شكوى", "اقتراح / شكوى داخلية"))
+        creator_id = str(c.get("created_by") or "").strip()
+
+        notify_user = False
+        lbl_t = title_c
+        msg_t = str(c.get("status") or "").strip() or "تحديث على الشكوى"
+
+        if is_internal:
+            if stage != "completed" and (user_role in ("general_manager", "chairman", "vice_chairman")):
+                notify_user = True
+                lbl_t = f"{ctype} داخلي جديد"
+            elif stage == "completed" and creator_id and creator_id in my_ids:
+                notify_user = True
+                lbl_t = f"تم الرد على {ctype} الداخلي"
+        else:
+            if stage == "pending_employee" and (target_ids & my_ids):
+                notify_user = True
+                lbl_t = "لديك شكوى مريض بانتظار ردك"
+            elif stage == "pending_senior" and user_role == "senior" and (sen_ids & my_ids):
+                notify_user = True
+                lbl_t = f"رد الموظف على شكوى ({c.get('target_employee_name') or 'موظف'}) — بانتظار قرارك"
+            elif stage == "pending_manager" and user_role == "manager" and (mgr_ids & my_ids):
+                notify_user = True
+                lbl_t = f"قرار السينيور على شكوى ({c.get('target_employee_name') or 'موظف'}) — بانتظار اعتمادك"
+            elif stage == "pending_gm_chairman" and (user_role in ("general_manager", "chairman") or (my_ids & gm_ids)):
+                notify_user = True
+                lbl_t = f"شكوى ({c.get('target_employee_name') or 'موظف'}) بانتظار اعتماد المدير العام"
+            elif stage == "completed" and (target_ids & my_ids):
+                f_dec = str(c.get("final_decision_summary") or "").strip()
+                notify_user = True
+                lbl_t = f"تم اعتماد قرار الشكوى ({f_dec or 'مغلقة'})"
+
+        if not notify_user:
+            continue
+
+        items.append({
+            "key": f"cmp_{cid}_{stage}",
+            "badge": "الشكاوى والمقترحات",
+            "title": lbl_t,
+            "message": f"{title_c} — {msg_t}",
+            "target_page": "الشكاوى",
+            "target_sub_key": "cmp_active_sub_tab",
+            "target_sub_val": "internal_log" if is_internal else "patient_log",
+        })
+    return items
 
 def collect_unified_notifications(
     current_user: Dict[str, Any],
@@ -9954,38 +9980,54 @@ def collect_unified_notifications(
                 "target_sub_val": "log",
             })
 
-    # 3) إشعارات الجزاءات والمكافآت للموظف
+    # 3) إشعارات الجزاءات والمكافآت: للموظف فقط عند الاعتماد النهائي (أو الرفض)؛ لا تذهب للسينيور أو غير المشرف
     for pr in penalties_rewards:
         eid = str(pr.get("employee_id") or "").strip()
         if eid not in my_ids:
             continue
-        creator = str(pr.get("created_by") or "").strip()
         st_p = str(pr.get("status") or "").strip().lower()
-        if (creator and creator not in my_ids) or st_p in ("approved", "rejected"):
+        if st_p in ("approved", "rejected"):
             n_key = _build_pr_notif_key(pr)
             kind_n = "جزاء" if str(pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
-            st_ar = "معتمد" if st_p == "approved" else ("مرفوض" if st_p == "rejected" else "مسجل")
+            st_ar = "معتمد" if st_p == "approved" else "مرفوض"
             raw_list.append({
                 "key": n_key,
                 "badge": "الجزاءات والمكافآت",
                 "title": f"{kind_n} ({st_ar}) بقيمة {pr.get('calculated_amount') or pr.get('value') or 0} ج",
-                "message": str(pr.get("reason") or pr.get("title") or "تم تسجيل بند على حسابك"),
+                "message": str(pr.get("reason") or pr.get("title") or "تم اعتماد البند على حسابك"),
                 "target_page": "الجزاءات والمكافآت",
                 "target_sub_key": "pr_only_active_sub_btn",
                 "target_sub_val": "track_pr",
             })
 
-    # 4) إشعارات السلف (للموظف، والمدير المباشر، والمدير العام)
+    # 4) إشعارات السلف: عند الطلب تذهب للمدير العام ونائب/رئيس مجلس الإدارة؛ وبعد موافقة نائب الرئيس تذهب للموظف + المدير العام + المدير المباشر فقط (بدون السينيور)
     sub_ids_adv = _get_direct_subordinate_ids_for_adv_notif(current_user, employees)
     for adv in advances:
         aid_emp = str(adv.get("employee_id") or "").strip()
         st_a = str(adv.get("status") or "").strip().lower()
-        if st_a not in ("gm_approved", "approved", "rejected"):
-            continue
         base_k = _build_adv_notif_key(adv)
         tot_v = float(adv.get("total_amount") or 0)
+        e_inf = emp_by_any.get(aid_emp, {})
+        e_nm = e_inf.get("name_ar") or "موظف"
+
+        if st_a in ("pending", "manager_approved"):
+            if user_role in ("general_manager", "chairman", "vice_chairman"):
+                raw_list.append({
+                    "key": f"{base_k}_req_{uid}",
+                    "badge": "السلف",
+                    "title": f"طلب سلفة جديد — {e_nm} ({tot_v:,.2f} ج)",
+                    "message": f"بداية الخصم: {adv.get('start_payroll_month') or '—'}",
+                    "target_page": "الموافقات",
+                    "target_sub_key": "inbox_type_filter",
+                    "target_sub_val": "السلف",
+                })
+            continue
+
+        if st_a not in ("gm_approved", "approved", "rejected"):
+            continue
+
+        is_app = st_a in ("gm_approved", "approved")
         if aid_emp in my_ids:
-            is_app = st_a in ("gm_approved", "approved")
             raw_list.append({
                 "key": f"{base_k}_self",
                 "badge": "السلف",
@@ -9995,10 +10037,7 @@ def collect_unified_notifications(
                 "target_sub_key": "adv_only_active_sub_btn",
                 "target_sub_val": "track_adv",
             })
-        elif (sub_ids_adv and aid_emp in sub_ids_adv and st_a in ("gm_approved", "approved")) or (user_role == "general_manager"):
-            e_inf = emp_by_any.get(aid_emp, {})
-            e_nm = e_inf.get("name_ar") or "موظف"
-            is_app = st_a in ("gm_approved", "approved")
+        elif (is_app and sub_ids_adv and aid_emp in sub_ids_adv) or (user_role == "general_manager"):
             raw_list.append({
                 "key": f"{base_k}_mgr_{uid}",
                 "badge": "السلف",
