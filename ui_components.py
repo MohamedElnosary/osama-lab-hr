@@ -2136,8 +2136,12 @@ def render_approvals_inbox(
                 f"<div class='app-inbox-tbl-wrap'><table class='app-inbox-tbl'><thead><tr>{th_pr}</tr></thead><tbody><tr>{td_pr}</tr></tbody></table></div>",
                 unsafe_allow_html=True,
             )
-            if pr.get("title") or pr.get("reason"):
-                st.caption(f"{pr.get('title') or ''} — {pr.get('reason') or ''}")
+            _pr_reason_txt = str(pr.get("reason") or pr.get("title") or "").strip()
+            if _pr_reason_txt:
+                st.markdown(
+                    f"<div style='direction:rtl;text-align:right;font-size:14px;font-weight:700;color:#0f172a;margin:4px 0 8px 0;'>السبب: {_pr_reason_txt}</div>",
+                    unsafe_allow_html=True,
+                )
             _, ca, cr = st.columns([3.4, 1.3, 1.3])
             with ca:
                 if st.button("✅ موافقة", key=f"unif_app_pr_{pr['id']}", type="primary", use_container_width=True):
