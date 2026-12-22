@@ -1142,7 +1142,7 @@ def _collect_employee_pr_only_notif_items(
             continue
         creator = str(pr.get("created_by") or "").strip()
         st_p = str(pr.get("status") or "").strip().lower()
-        if (creator and creator not in my_ids) or st_p in ("approved", "rejected"):
+        if st_p == "approved":
             k = _build_pr_notif_key(pr)
             if k not in seen_local:
                 seen_local.add(k)
@@ -9980,20 +9980,19 @@ def collect_unified_notifications(
                 "target_sub_val": "log",
             })
 
-    # 3) إشعارات الجزاءات والمكافآت: للموظف فقط عند الاعتماد النهائي (أو الرفض)؛ لا تذهب للسينيور أو غير المشرف
+    # 3) إشعارات الجزاءات والمكافآت: للموظف فقط عند الاعتماد النهائي (ولا يُرسل إشعار عند الرفض)
     for pr in penalties_rewards:
         eid = str(pr.get("employee_id") or "").strip()
         if eid not in my_ids:
             continue
         st_p = str(pr.get("status") or "").strip().lower()
-        if st_p in ("approved", "rejected"):
+        if st_p == "approved":
             n_key = _build_pr_notif_key(pr)
             kind_n = "جزاء" if str(pr.get("entry_type") or "").lower() == "penalty" else "مكافأة"
-            st_ar = "معتمد" if st_p == "approved" else "مرفوض"
             raw_list.append({
                 "key": n_key,
                 "badge": "الجزاءات والمكافآت",
-                "title": f"{kind_n} ({st_ar}) بقيمة {pr.get('calculated_amount') or pr.get('value') or 0} ج",
+                "title": f"{kind_n} (معتمد) بقيمة {pr.get('calculated_amount') or pr.get('value') or 0} ج",
                 "message": str(pr.get("reason") or pr.get("title") or "تم اعتماد البند على حسابك"),
                 "target_page": "الجزاءات والمكافآت",
                 "target_sub_key": "pr_only_active_sub_btn",
