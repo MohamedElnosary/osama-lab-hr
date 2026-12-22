@@ -1278,30 +1278,56 @@ def main() -> None:
                 "الشكاوى والمقترحات": "notif-badge-cmp",
                 "الشكاوى": "notif-badge-cmp",
             }
+            st.markdown(
+                """
+                <style>
+                    [class*="st-key-notif_link_wrap_"] .stButton > button {
+                        width: 100% !important;
+                        text-align: right !important;
+                        justify-content: flex-start !important;
+                        align-items: flex-start !important;
+                        background: #ffffff !important;
+                        border: 1.5px solid #e2e8f0 !important;
+                        border-right: 5px solid #0f5f73 !important;
+                        border-radius: 14px !important;
+                        padding: 14px 18px !important;
+                        margin-bottom: 10px !important;
+                        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+                        color: #0f172a !important;
+                        height: auto !important;
+                        min-height: 64px !important;
+                        white-space: normal !important;
+                        transition: all 0.16s ease !important;
+                    }
+                    [class*="st-key-notif_link_wrap_"] .stButton > button:hover {
+                        background: #f0f9fc !important;
+                        border-color: #0f5f73 !important;
+                        box-shadow: 0 6px 18px rgba(13, 75, 88, 0.12) !important;
+                    }
+                    [class*="st-key-notif_link_wrap_"] .stButton > button p,
+                    [class*="st-key-notif_link_wrap_"] .stButton > button span,
+                    [class*="st-key-notif_link_wrap_"] .stButton > button div {
+                        text-align: right !important;
+                        justify-content: flex-start !important;
+                        width: 100% !important;
+                        color: #0f172a !important;
+                        font-size: 14.5px !important;
+                        font-weight: 800 !important;
+                        line-height: 1.65 !important;
+                    }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
             for n_item in unified_notifs:
                 n_key_str = str(n_item.get("key") or "").strip()
                 b_txt = str(n_item.get("badge") or "إشعار").strip()
-                b_cls = badge_css_map.get(b_txt, "notif-badge-adv")
                 t_txt = str(n_item.get("title") or "").strip()
                 m_txt = str(n_item.get("message") or "").strip()
 
-                c_card, c_act = st.columns([4.5, 1.1])
-                with c_card:
-                    st.markdown(
-                        f"""
-                        <div class="notif-card-modern">
-                            <div class="notif-card-header-row">
-                                <span class="notif-pill-badge {b_cls}">{b_txt}</span>
-                                <span class="notif-card-title-txt">{t_txt}</span>
-                            </div>
-                            <div class="notif-card-msg-txt">{m_txt}</div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                with c_act:
-                    st.write("")
-                    if st.button("فتح الإشعار ←", key=f"open_notif_key_{n_key_str}", type="primary", use_container_width=True):
+                btn_label = f"🔹 [{b_txt}]  {t_txt}\n{m_txt}" if m_txt else f"🔹 [{b_txt}]  {t_txt}"
+                with st.container(key=f"notif_link_wrap_{n_key_str}"):
+                    if st.button(btn_label, key=f"open_notif_key_{n_key_str}", use_container_width=True):
                         mark_unified_notification_read(str(current_user.get("id") or ""), n_key_str)
                         if n_item.get("target_sub_key"):
                             st.session_state[str(n_item["target_sub_key"])] = n_item.get("target_sub_val")
