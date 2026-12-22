@@ -853,14 +853,7 @@ def main() -> None:
             else '<div style="font-size:40px;text-align:center;margin-bottom:4px;">🧬🔬</div>'
         )
 
-        rem_file = "/tmp/osama_lab_remembered_user.txt"
-        saved_rem_user = str(st.session_state.get("remembered_login_user") or "").strip()
-        if not saved_rem_user and os.path.exists(rem_file):
-            try:
-                with open(rem_file, "r", encoding="utf-8") as f_rm:
-                    saved_rem_user = f_rm.read().strip()
-            except Exception:
-                saved_rem_user = ""
+        # تم إلغاء خاصية تذكرني وملف الكاش المشترك في /tmp/ لمنع ظهور اسم آخر مستخدم
 
         st.markdown(
             """
@@ -1038,7 +1031,7 @@ def main() -> None:
                     st.markdown('<div class="login-lbl-right">👤 اسم المستخدم</div>', unsafe_allow_html=True)
                     user_inp = st.text_input(
                         "اسم المستخدم",
-                        value=saved_rem_user,
+                        value="",
                         placeholder="أدخل اسم المستخدم",
                         label_visibility="collapsed",
                     )
@@ -1050,8 +1043,6 @@ def main() -> None:
                         placeholder="كلمة السر",
                         label_visibility="collapsed",
                     )
-
-                    rem_chk = st.checkbox("تذكرني", value=bool(saved_rem_user), key="login_remember_me_chk")
 
                     submitted_login = st.form_submit_button("تسجيل الدخول", type="primary", use_container_width=True)
 
@@ -1114,20 +1105,7 @@ def main() -> None:
                                         matched_user = {**matched_user, "username": target_gm_username}
                                     except Exception:
                                         pass
-                                if rem_chk:
-                                    st.session_state["remembered_login_user"] = final_u_val
-                                    try:
-                                        with open(rem_file, "w", encoding="utf-8") as f_ws:
-                                            f_ws.write(final_u_val)
-                                    except Exception:
-                                        pass
-                                else:
-                                    st.session_state.pop("remembered_login_user", None)
-                                    try:
-                                        if os.path.exists(rem_file):
-                                            os.remove(rem_file)
-                                    except Exception:
-                                        pass
+                                st.session_state.pop("remembered_login_user", None)
 
                                 st.session_state["current_user"] = matched_user
                                 st.session_state["active_page"] = "الرئيسية"
