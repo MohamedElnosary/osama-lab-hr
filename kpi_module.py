@@ -1672,6 +1672,7 @@ def render_kpis_module(
                 )
         return
 
+    my_ids = get_emp_identifiers(current_user)
     has_my_senior = bool(str(current_user.get("senior_id") or "").strip())
     my_mgr_id_str = str(current_user.get("direct_manager_id") or "").strip()
     my_mgr_emp = emp_by_any_id.get(my_mgr_id_str)
@@ -1680,7 +1681,7 @@ def render_kpis_module(
     user_sub_tab_defs: List[Tuple[str, str]] = [("self_eval", "🙋 تقييم نفسي")]
     if has_my_senior:
         user_sub_tab_defs.append(("rate_sen", "👨‍🔬 تقييم السينيور"))
-    if user_role == "manager":
+    if user_role in ("senior", "manager"):
         user_sub_tab_defs.append(("rate_subs", "👥 تقييم الموظفين"))
     if not mgr_is_gm and my_mgr_emp:
         user_sub_tab_defs.append(("rate_mgr", "👔 تقييم المدير المباشر"))
@@ -1806,14 +1807,25 @@ def render_kpis_module(
                 on_save_callback=_save_sen_eval,
             )
 
-    elif active_usr_tab == "rate_subs" and user_role == "manager":
+    elif active_usr_tab == "rate_subs" and user_role in ("senior", "manager"):
         st.markdown("#### تقييم الموظفين التابعين")
-        subs_list = [
-            e for e in employees
-            if (e.get("status") or "active") == "active"
-            and str(e.get("id") or "") != user_id
-            and str(e.get("role") or "").strip().lower() != "general_manager"
-        ]
+        excluded_roles = {"general_manager", "chairman", "vice_chairman"}
+        if user_role == "senior":
+            subs_list = [
+                e for e in employees
+                if (e.get("status") or "active") == "active"
+                and not (get_emp_identifiers(e) & my_ids)
+                and str(e.get("role") or "").strip().lower() not in excluded_roles
+                and str(e.get("senior_id") or "").strip() in my_ids
+            ]
+        else:
+            subs_list = [
+                e for e in employees
+                if (e.get("status") or "active") == "active"
+                and not (get_emp_identifiers(e) & my_ids)
+                and str(e.get("role") or "").strip().lower() not in excluded_roles
+                and str(e.get("direct_manager_id") or "").strip() in my_ids
+            ]
         if not subs_list:
             st.info("لا يوجد موظفون تابعون لك لتقييمهم حالياً.")
         else:
@@ -1824,17 +1836,19 @@ def render_kpis_module(
             st.caption(f"الموظف: **{picked_sub_emp.get('name_ar')}** — الفئة: **`{auto_sub_cat}`**")
 
             def _save_mgr_sub_eval(sc_map: Dict[str, float], earned_t: float, max_p: float, pct_v: float) -> None:
+                role_lbl = "سينيور" if user_role == "senior" else "مدير مباشر"
+                status_lbl = "peer_senior_evaluated" if user_role == "senior" else "peer_manager_evaluated"
                 upsert_record(
                     "kpi_evaluations",
                     {
                         "employee_id": picked_sub_emp["id"],
                         "manager_id": user_id,
-                        "period_label": f"{period_lbl} | مدير مباشر ({auto_sub_cat})",
+                        "period_label": f"{period_lbl} | {role_lbl} ({auto_sub_cat})",
                         "period_start": kpi_start_dt.isoformat(),
                         "period_end": kpi_end_dt.isoformat(),
                         "manager_scores": sc_map,
                         "manager_percentage": pct_v,
-                        "status": "peer_manager_evaluated",
+                        "status": status_lbl,
                     },
                     on_conflict="employee_id,period_label",
                 )
@@ -1842,7 +1856,7 @@ def render_kpis_module(
                     "kpi_evaluations",
                     "save_kpi_mgr_sub",
                     "تقييم",
-                    f"تقييم المدير المباشر للموظف {picked_sub_emp.get('name_ar')} ({earned_t:g}/{max_p:g})",
+                    f"تقييم {role_lbl} للموظف {picked_sub_emp.get('name_ar')} ({earned_t:g}/{max_p:g})",
                     by_name=current_user.get("name_ar", ""),
                     by_user_id=user_id,
                 )
