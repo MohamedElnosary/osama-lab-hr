@@ -778,6 +778,46 @@ def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
         st.rerun()
 
     st.divider()
+    with st.expander("🔓 فتح إعادة تقييم (موظف محدد أو للكل)", expanded=False):
+        try:
+            _emps_cfg = [
+                e for e in (fetch_table("employees", order_by="employee_no", limit=1500) or [])
+                if (e.get("status") or "active") == "active"
+            ]
+        except Exception:
+            _emps_cfg = []
+        _cur_user_cfg = st.session_state.get("current_user") or {}
+        _actor_name_cfg = str(_cur_user_cfg.get("name_ar") or "")
+        _actor_uid_cfg = str(_cur_user_cfg.get("id") or "")
+        _emp_map_cfg = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in _emps_cfg}
+        uc1, uc2, uc3 = st.columns([2.2, 1.4, 1.4])
+        with uc1:
+            unlock_lbl_cfg = st.selectbox(
+                "اختر الموظف لإعادة فتح تقييمه",
+                ["الكل"] + list(_emp_map_cfg.keys()),
+                key="cfg_unlock_eval_emp_sel",
+            )
+        with uc2:
+            st.write("")
+            st.write("")
+            if st.button("🔓 فتح للموظف المحدد", key="cfg_unlock_one_eval_btn", use_container_width=True):
+                if unlock_lbl_cfg == "الكل":
+                    cnt_u = _unlock_eval_records("__ALL__", actor_name=_actor_name_cfg, actor_user_id=_actor_uid_cfg)
+                    st.success(f"✅ تم فتح إعادة التقييم للكل ({cnt_u} سجل).")
+                else:
+                    u_emp = _emp_map_cfg[unlock_lbl_cfg]
+                    cnt_u = _unlock_eval_records(u_emp["id"], actor_name=_actor_name_cfg, actor_user_id=_actor_uid_cfg)
+                    st.success(f"✅ تم فتح إعادة التقييم للموظف ({u_emp.get('name_ar')}) ({cnt_u} سجل).")
+                st.rerun()
+        with uc3:
+            st.write("")
+            st.write("")
+            if st.button("🔓 فتح للكل (جميع السجلات)", key="cfg_unlock_all_eval_btn", type="secondary", use_container_width=True):
+                cnt_u = _unlock_eval_records("__ALL__", actor_name=_actor_name_cfg, actor_user_id=_actor_uid_cfg)
+                st.success(f"✅ تم فتح إعادة التقييم للكل ({cnt_u} سجل).")
+                st.rerun()
+
+    st.divider()
     st.markdown("#### 📝 أسئلة التقييم")
 
     self_q_all = get_all_self_questions(eff_org)
@@ -1244,46 +1284,6 @@ def render_kpis_module(
 
                 remp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in rateable_emps}
 
-                with st.expander("🔓 فتح إعادة تقييم (موظف محدد أو للكل)", expanded=False):
-                    u_c1, u_c2, u_c3 = st.columns([2.2, 1.4, 1.4])
-                    with u_c1:
-                        unlock_target_lbl = st.selectbox(
-                            "اختر الموظف لإعادة فتح تقييمه",
-                            ["الكل"] + list(remp_map.keys()),
-                            key="gm_unlock_eval_emp_sel",
-                        )
-                    with u_c2:
-                        st.write("")
-                        st.write("")
-                        if st.button("🔓 فتح للموظف المحدد", key="gm_unlock_one_eval_btn", use_container_width=True):
-                            if unlock_target_lbl == "الكل":
-                                cnt_u = _unlock_eval_records("__ALL__", actor_name=current_user.get("name_ar", ""), actor_user_id=user_id)
-                                st.success(f"✅ تم فتح إعادة التقييم للكل ({cnt_u} سجل).")
-                            else:
-                                u_emp = remp_map[unlock_target_lbl]
-                                u_cat = map_job_title_to_self_tab(u_emp)
-                                u_pl = f"{period_lbl} | مدير مباشر ({u_cat})"
-                                cnt_u = _unlock_eval_records(u_emp["id"], period_label_exact=u_pl, manager_id=user_id, actor_name=current_user.get("name_ar", ""), actor_user_id=user_id)
-                                st.success(f"✅ تم فتح إعادة التقييم للموظف ({u_emp.get('name_ar')}).")
-                            st.rerun()
-                    with u_c3:
-                        st.write("")
-                        st.write("")
-                        if st.button("🔓 فتح للكل (الفترة الحالية)", key="gm_unlock_all_eval_btn", type="secondary", use_container_width=True):
-                            removed_total = 0
-                            for u_emp in rateable_emps:
-                                u_cat = map_job_title_to_self_tab(u_emp)
-                                u_pl = f"{period_lbl} | مدير مباشر ({u_cat})"
-                                removed_total += _unlock_eval_records(
-                                    u_emp["id"],
-                                    period_label_exact=u_pl,
-                                    manager_id=user_id,
-                                    actor_name=current_user.get("name_ar", ""),
-                                    actor_user_id=user_id,
-                                )
-                            st.success(f"✅ تم فتح إعادة التقييم للكل في الفترة الحالية ({removed_total} سجل).")
-                            st.rerun()
-
                 st.markdown('<div class="kpi-emp-pick-row">', unsafe_allow_html=True)
                 p_col1, p_col2 = st.columns([2.2, 1.4])
                 with p_col1:
@@ -1470,22 +1470,37 @@ def render_kpis_module(
                 t_emp_ids = get_emp_identifiers(target_rep_emp)
 
                 self_eval_rec: Optional[Dict[str, Any]] = None
+                sen_eval_rec: Optional[Dict[str, Any]] = None
                 mgr_eval_rec: Optional[Dict[str, Any]] = None
+                gm_eval_rec: Optional[Dict[str, Any]] = None
 
                 for ev in kpi_evaluations:
                     if str(ev.get("employee_id") or "") not in t_emp_ids:
                         continue
                     st_ev = str(ev.get("status") or "").strip().lower()
                     lbl_ev = str(ev.get("period_label") or "")
+                    rater_obj = emp_by_any_id.get(str(ev.get("manager_id") or "").strip()) or {}
+                    rater_role = str(rater_obj.get("role") or "").strip().lower()
                     if st_ev == "submitted_by_employee" or "ذاتي" in lbl_ev:
                         if self_eval_rec is None:
                             self_eval_rec = ev
-                    elif "مدير مباشر" in lbl_ev or st_ev == "peer_manager_evaluated":
+                    elif "سينيور (" in lbl_ev or (st_ev == "peer_senior_evaluated" and "بواسطة" not in lbl_ev):
+                        if sen_eval_rec is None:
+                            sen_eval_rec = ev
+                    elif "مدير عام (" in lbl_ev or rater_role == "general_manager":
+                        if gm_eval_rec is None:
+                            gm_eval_rec = ev
+                    elif ("مدير مباشر (" in lbl_ev or st_ev == "peer_manager_evaluated") and "بواسطة" not in lbl_ev:
                         if mgr_eval_rec is None:
                             mgr_eval_rec = ev
 
                 self_scores_map: Dict[str, float] = (self_eval_rec or {}).get("self_scores") or {}
+                sen_scores_map: Dict[str, float] = (sen_eval_rec or {}).get("manager_scores") or {}
                 mgr_scores_map: Dict[str, float] = (mgr_eval_rec or {}).get("manager_scores") or {}
+                gm_scores_map: Dict[str, float] = (gm_eval_rec or {}).get("manager_scores") or {}
+
+                has_sen_col = bool(str(target_rep_emp.get("senior_id") or "").strip()) or bool(sen_eval_rec)
+                has_gm_col = bool(gm_eval_rec)
 
                 cat_for_emp = map_job_title_to_self_tab(target_rep_emp)
                 emp_own_questions = [
@@ -1496,27 +1511,45 @@ def render_kpis_module(
 
                 rows_data: List[Dict[str, Any]] = []
                 tot_self_val = 0.0
+                tot_sen_val = 0.0
                 tot_mgr_val = 0.0
+                tot_gm_val = 0.0
 
                 for crit_q in emp_own_questions:
                     s_val = round_half_up_2(float(self_scores_map.get(crit_q) or 0.0))
-                    m_val = round_half_up_2(float(mgr_scores_map.get(crit_q) or 0.0))
                     tot_self_val = round_half_up_2(tot_self_val + s_val)
-                    tot_mgr_val = round_half_up_2(tot_mgr_val + m_val)
-                    rows_data.append({
+                    r_d_emp: Dict[str, Any] = {
                         "البند": crit_q,
                         "تقييم الموظف لنفسه": s_val,
-                        "تقييم المدير المباشر": m_val,
-                    })
+                    }
+                    if has_sen_col:
+                        sn_val = round_half_up_2(float(sen_scores_map.get(crit_q) or 0.0))
+                        tot_sen_val = round_half_up_2(tot_sen_val + sn_val)
+                        r_d_emp["تقييم السينيور"] = sn_val
+                    m_val = round_half_up_2(float(mgr_scores_map.get(crit_q) or 0.0))
+                    tot_mgr_val = round_half_up_2(tot_mgr_val + m_val)
+                    r_d_emp["تقييم المدير المباشر"] = m_val
+                    if has_gm_col:
+                        g_val = round_half_up_2(float(gm_scores_map.get(crit_q) or 0.0))
+                        tot_gm_val = round_half_up_2(tot_gm_val + g_val)
+                        r_d_emp["تقييم المدير العام"] = g_val
+                    rows_data.append(r_d_emp)
 
                 total_row: Dict[str, Any] = {
                     "البند": "الإجمالي",
                     "تقييم الموظف لنفسه": tot_self_val,
-                    "تقييم المدير المباشر": tot_mgr_val,
                 }
+                eval_cols_rtl = ["البند", "تقييم الموظف لنفسه"]
+                if has_sen_col:
+                    total_row["تقييم السينيور"] = tot_sen_val
+                    eval_cols_rtl.append("تقييم السينيور")
+                total_row["تقييم المدير المباشر"] = tot_mgr_val
+                eval_cols_rtl.append("تقييم المدير المباشر")
+                if has_gm_col:
+                    total_row["تقييم المدير العام"] = tot_gm_val
+                    eval_cols_rtl.append("تقييم المدير العام")
 
                 st.markdown(f"<div class='kpi-rep-emp-name-center'>{target_rep_emp.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
-                eval_cols_rtl = ["البند", "تقييم الموظف لنفسه", "تقييم المدير المباشر"]
                 _render_kpi_centered_table(rows_data + [total_row], eval_cols_rtl, highlight_last_total=True)
 
                 det = build_full_employee_kpi_report_data(
@@ -1647,31 +1680,11 @@ def render_kpis_module(
             if not seniors_only:
                 st.info("لا يوجد سينيور مسجل في النظام حالياً.")
             else:
-                st.markdown(
-                    """
-                    <style>
-                        .kpi-peer-lbl-center { font-size: 15px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; width: 100% !important; display: block !important; margin: 8px 0 6px 0 !important; }
-                        .kpi-peer-name-center { font-size: 18px !important; font-weight: 800 !important; color: #0f4c5c !important; text-align: center !important; width: 100% !important; display: block !important; margin: 12px 0 10px 0 !important; }
-                        .kpi-peer-picker-wrap { max-width: 440px !important; margin: 0 auto 8px auto !important; }
-                        .kpi-peer-picker-wrap [data-baseweb="select"] > div, .kpi-peer-picker-wrap [data-baseweb="select"] span { text-align: center !important; justify-content: center !important; font-weight: 800 !important; }
-                        .kpi-peer-tbl-wrap { width: 100% !important; overflow-x: auto !important; direction: rtl !important; margin: 8px 0 14px 0 !important; }
-                        .kpi-peer-tbl { width: 100% !important; border-collapse: collapse !important; direction: rtl !important; font-family: 'Cairo', sans-serif !important; background: #ffffff !important; border-radius: 10px !important; overflow: hidden !important; }
-                        .kpi-peer-tbl th { background: #dbeafe !important; color: #0f172a !important; font-weight: 800 !important; font-size: 14.5px !important; padding: 10px 10px !important; border: 1px solid #cbd5e1 !important; text-align: center !important; }
-                        .kpi-peer-tbl td { padding: 9px 10px !important; border: 1px solid #e2e8f0 !important; font-size: 14.5px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; }
-                        .kpi-peer-tbl tbody tr:last-child td { background: #e2e8f0 !important; font-size: 15px !important; }
-                    </style>
-                    """,
-                    unsafe_allow_html=True,
-                )
                 sen_sel_map = {f"{s.get('name_ar')} (#{s.get('employee_no')})": s for s in seniors_only}
-                st.markdown('<div class="kpi-peer-picker-wrap">', unsafe_allow_html=True)
-                st.markdown('<div class="kpi-peer-lbl-center">اختر السينيور</div>', unsafe_allow_html=True)
-                picked_sen_lbl = st.selectbox("اختر السينيور", list(sen_sel_map.keys()), key="gm_rep_sen_filter_sel", label_visibility="collapsed")
-                st.markdown("</div>", unsafe_allow_html=True)
-
+                picked_sen_lbl = st.selectbox("اختر السينيور", list(sen_sel_map.keys()), key="gm_rep_sen_filter_sel")
                 picked_sen_obj = sen_sel_map[picked_sen_lbl]
                 picked_sen_ids = get_emp_identifiers(picked_sen_obj)
-                st.markdown(f"<div class='kpi-peer-name-center'>{picked_sen_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='font-size:18px;font-weight:800;color:#0f4c5c;text-align:center;margin:10px 0;'>تقييم الموظفين للسينيور: {picked_sen_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
 
                 rater_cols_sen: Dict[str, Dict[str, float]] = {}
                 rater_counter_s = 0
@@ -1681,6 +1694,8 @@ def render_kpis_module(
                     lbl_e = str(ev.get("period_label") or "")
                     st_e = str(ev.get("status") or "").strip().lower()
                     if "تقييم سينيور" not in lbl_e and st_e != "peer_senior_evaluated":
+                        continue
+                    if "بواسطة" not in lbl_e and st_e == "peer_senior_evaluated":
                         continue
                     rater_counter_s += 1
                     r_emp = emp_by_any_id.get(str(ev.get("manager_id") or ""))
@@ -1693,10 +1708,7 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للسينيور ({picked_sen_obj.get('name_ar')}) بعد.")
                 else:
                     mat_s = build_peer_matrix_table(peer_q_by_target.get("senior") or [], rater_cols_sen)
-                    cols_s = list(mat_s["rows"][0].keys())
-                    th_s = "".join(f"<th>{c}</th>" for c in cols_s)
-                    tr_s = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_s) + "</tr>" for r in mat_s["rows"])
-                    st.markdown(f"<div class='kpi-peer-tbl-wrap'><table class='kpi-peer-tbl'><thead><tr>{th_s}</tr></thead><tbody>{tr_s}</tbody></table></div>", unsafe_allow_html=True)
+                    st.dataframe(mat_s["rows"], use_container_width=True, hide_index=True)
                     st.metric("الإجمالي الكلي", f"{mat_s['grand_total']:g}")
                     _render_printable_and_excel_actions(
                         doc_title=f"{picked_sen_obj.get('name_ar')} | الإجمالي الكلي: {mat_s['grand_total']:g}",
@@ -1715,31 +1727,11 @@ def render_kpis_module(
             if not managers_only:
                 st.info("لا يوجد مدير مباشر مسجل في النظام حالياً.")
             else:
-                st.markdown(
-                    """
-                    <style>
-                        .kpi-peer-lbl-center { font-size: 15px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; width: 100% !important; display: block !important; margin: 8px 0 6px 0 !important; }
-                        .kpi-peer-name-center { font-size: 18px !important; font-weight: 800 !important; color: #0f4c5c !important; text-align: center !important; width: 100% !important; display: block !important; margin: 12px 0 10px 0 !important; }
-                        .kpi-peer-picker-wrap { max-width: 440px !important; margin: 0 auto 8px auto !important; }
-                        .kpi-peer-picker-wrap [data-baseweb="select"] > div, .kpi-peer-picker-wrap [data-baseweb="select"] span { text-align: center !important; justify-content: center !important; font-weight: 800 !important; }
-                        .kpi-peer-tbl-wrap { width: 100% !important; overflow-x: auto !important; direction: rtl !important; margin: 8px 0 14px 0 !important; }
-                        .kpi-peer-tbl { width: 100% !important; border-collapse: collapse !important; direction: rtl !important; font-family: 'Cairo', sans-serif !important; background: #ffffff !important; border-radius: 10px !important; overflow: hidden !important; }
-                        .kpi-peer-tbl th { background: #dbeafe !important; color: #0f172a !important; font-weight: 800 !important; font-size: 14.5px !important; padding: 10px 10px !important; border: 1px solid #cbd5e1 !important; text-align: center !important; }
-                        .kpi-peer-tbl td { padding: 9px 10px !important; border: 1px solid #e2e8f0 !important; font-size: 14.5px !important; font-weight: 800 !important; color: #0f172a !important; text-align: center !important; }
-                        .kpi-peer-tbl tbody tr:last-child td { background: #e2e8f0 !important; font-size: 15px !important; }
-                    </style>
-                    """,
-                    unsafe_allow_html=True,
-                )
                 mgr_sel_map = {f"{m.get('name_ar')} (#{m.get('employee_no')})": m for m in managers_only}
-                st.markdown('<div class="kpi-peer-picker-wrap">', unsafe_allow_html=True)
-                st.markdown('<div class="kpi-peer-lbl-center">اختر المدير المباشر</div>', unsafe_allow_html=True)
-                picked_mgr_lbl = st.selectbox("اختر المدير المباشر", list(mgr_sel_map.keys()), key="gm_rep_mgr_filter_sel", label_visibility="collapsed")
-                st.markdown("</div>", unsafe_allow_html=True)
-
+                picked_mgr_lbl = st.selectbox("اختر المدير المباشر", list(mgr_sel_map.keys()), key="gm_rep_mgr_filter_sel")
                 picked_mgr_obj = mgr_sel_map[picked_mgr_lbl]
                 picked_mgr_ids = get_emp_identifiers(picked_mgr_obj)
-                st.markdown(f"<div class='kpi-peer-name-center'>{picked_mgr_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
+                st.markdown(f"<div style='font-size:18px;font-weight:800;color:#0f4c5c;text-align:center;margin:10px 0;'>تقييم الموظفين للمدير المباشر: {picked_mgr_obj.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
 
                 rater_cols_mgr: Dict[str, Dict[str, float]] = {}
                 rater_counter_m = 0
@@ -1749,6 +1741,8 @@ def render_kpis_module(
                     lbl_e = str(ev.get("period_label") or "")
                     st_e = str(ev.get("status") or "").strip().lower()
                     if "تقييم مدير مباشر" not in lbl_e and st_e != "peer_manager_evaluated":
+                        continue
+                    if "بواسطة" not in lbl_e and st_e == "peer_manager_evaluated":
                         continue
                     rater_counter_m += 1
                     r_emp = emp_by_any_id.get(str(ev.get("manager_id") or ""))
@@ -1761,10 +1755,7 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للمدير المباشر ({picked_mgr_obj.get('name_ar')}) بعد.")
                 else:
                     mat_m = build_peer_matrix_table(peer_q_by_target.get("manager") or [], rater_cols_mgr)
-                    cols_m = list(mat_m["rows"][0].keys())
-                    th_m = "".join(f"<th>{c}</th>" for c in cols_m)
-                    tr_m = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_m) + "</tr>" for r in mat_m["rows"])
-                    st.markdown(f"<div class='kpi-peer-tbl-wrap'><table class='kpi-peer-tbl'><thead><tr>{th_m}</tr></thead><tbody>{tr_m}</tbody></table></div>", unsafe_allow_html=True)
+                    st.dataframe(mat_m["rows"], use_container_width=True, hide_index=True)
                     st.metric("الإجمالي الكلي", f"{mat_m['grand_total']:g}")
                     _render_printable_and_excel_actions(
                         doc_title=f"{picked_mgr_obj.get('name_ar')} | الإجمالي الكلي: {mat_m['grand_total']:g}",
