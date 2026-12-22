@@ -915,6 +915,58 @@ def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
 
 
 
+
+def _unlock_eval_records(
+    employee_id: str,
+    period_label_exact: Optional[str] = None,
+    manager_id: Optional[str] = None,
+    actor_name: str = "",
+    actor_user_id: str = "",
+) -> int:
+    """حذف/إلغاء قفل سجلات التقييم المطابقة من قاعدة البيانات لإعادة فتح التقييم لموظف محدد أو للكل."""
+    eid_s = str(employee_id or "").strip()
+    pl_s = str(period_label_exact or "").strip() if period_label_exact else None
+    mid_s = str(manager_id or "").strip() if manager_id else None
+
+    existing = fetch_table("kpi_evaluations", limit=3000) or []
+    removed_cnt = 0
+    for ev in existing:
+        if not isinstance(ev, dict):
+            continue
+        ev_id = ev.get("id")
+        if ev_id is None:
+            continue
+        if eid_s and eid_s != "__ALL__" and str(ev.get("employee_id") or "").strip() != eid_s:
+            continue
+        if pl_s and str(ev.get("period_label") or "").strip() != pl_s:
+            continue
+        if mid_s and str(ev.get("manager_id") or "").strip() != mid_s:
+            continue
+        try:
+            from db import delete_record
+            delete_record("kpi_evaluations", ev_id)
+            removed_cnt += 1
+        except Exception:
+            try:
+                update_record("kpi_evaluations", ev_id, {"status": "unlocked_for_reeval"})
+                removed_cnt += 1
+            except Exception:
+                pass
+
+    try:
+        write_audit_log(
+            "kpi_evaluations",
+            "unlock_kpi_evaluation",
+            "فتح_تقييم",
+            f"إعادة فتح التقييم ({eid_s or 'الكل'}) للفترة {pl_s or 'الحالية'} — عدد السجلات: {removed_cnt}",
+            by_name=actor_name,
+            by_user_id=actor_user_id,
+        )
+    except Exception:
+        pass
+    return removed_cnt
+
+
 def _has_submitted_eval(
     kpi_evaluations: List[Dict[str, Any]],
     employee_id: str,
@@ -1191,6 +1243,46 @@ def render_kpis_module(
                 )
 
                 remp_map = {f"{e.get('name_ar')} (#{e.get('employee_no')})": e for e in rateable_emps}
+
+                with st.expander("🔓 فتح إعادة تقييم (موظف محدد أو للكل)", expanded=False):
+                    u_c1, u_c2, u_c3 = st.columns([2.2, 1.4, 1.4])
+                    with u_c1:
+                        unlock_target_lbl = st.selectbox(
+                            "اختر الموظف لإعادة فتح تقييمه",
+                            ["الكل"] + list(remp_map.keys()),
+                            key="gm_unlock_eval_emp_sel",
+                        )
+                    with u_c2:
+                        st.write("")
+                        st.write("")
+                        if st.button("🔓 فتح للموظف المحدد", key="gm_unlock_one_eval_btn", use_container_width=True):
+                            if unlock_target_lbl == "الكل":
+                                cnt_u = _unlock_eval_records("__ALL__", actor_name=current_user.get("name_ar", ""), actor_user_id=user_id)
+                                st.success(f"✅ تم فتح إعادة التقييم للكل ({cnt_u} سجل).")
+                            else:
+                                u_emp = remp_map[unlock_target_lbl]
+                                u_cat = map_job_title_to_self_tab(u_emp)
+                                u_pl = f"{period_lbl} | مدير مباشر ({u_cat})"
+                                cnt_u = _unlock_eval_records(u_emp["id"], period_label_exact=u_pl, manager_id=user_id, actor_name=current_user.get("name_ar", ""), actor_user_id=user_id)
+                                st.success(f"✅ تم فتح إعادة التقييم للموظف ({u_emp.get('name_ar')}).")
+                            st.rerun()
+                    with u_c3:
+                        st.write("")
+                        st.write("")
+                        if st.button("🔓 فتح للكل (الفترة الحالية)", key="gm_unlock_all_eval_btn", type="secondary", use_container_width=True):
+                            removed_total = 0
+                            for u_emp in rateable_emps:
+                                u_cat = map_job_title_to_self_tab(u_emp)
+                                u_pl = f"{period_lbl} | مدير مباشر ({u_cat})"
+                                removed_total += _unlock_eval_records(
+                                    u_emp["id"],
+                                    period_label_exact=u_pl,
+                                    manager_id=user_id,
+                                    actor_name=current_user.get("name_ar", ""),
+                                    actor_user_id=user_id,
+                                )
+                            st.success(f"✅ تم فتح إعادة التقييم للكل في الفترة الحالية ({removed_total} سجل).")
+                            st.rerun()
 
                 st.markdown('<div class="kpi-emp-pick-row">', unsafe_allow_html=True)
                 p_col1, p_col2 = st.columns([2.2, 1.4])
