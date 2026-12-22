@@ -914,6 +914,52 @@ def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
         )
 
 
+
+def _has_submitted_eval(
+    kpi_evaluations: List[Dict[str, Any]],
+    employee_id: str,
+    period_label_exact: str,
+    manager_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """التحقق مما إذا كان التقييم قد تم إرساله بالفعل لنفس الفترة والنوع لمنع إعادة التقييم أو التعديل."""
+    eid_s = str(employee_id or "").strip()
+    pl_s = str(period_label_exact or "").strip()
+    mid_s = str(manager_id or "").strip() if manager_id else None
+    for ev in kpi_evaluations or []:
+        if not isinstance(ev, dict):
+            continue
+        if str(ev.get("employee_id") or "").strip() != eid_s:
+            continue
+        if str(ev.get("period_label") or "").strip() != pl_s:
+            continue
+        if mid_s and str(ev.get("manager_id") or "").strip() != mid_s:
+            continue
+        return ev
+    return None
+
+
+def _render_locked_eval_card(title: str, period_lbl: str, pct_val: Optional[float] = None) -> None:
+    """عرض كارت تأكيد يفيد بأن التقييم قد تم إرساله ومقفل حالياً لنفس الفترة."""
+    pct_html = (
+        f"<div style='font-size:15px;font-weight:800;color:#0f4c5c;margin-top:6px;'>النسبة المسجلة: {float(pct_val):g}%</div>"
+        if pct_val is not None
+        else ""
+    )
+    st.markdown(
+        f"""
+        <div style="background:#f0fdf4;border:1.5px solid #86efac;border-right:6px solid #16a34a;border-radius:12px;padding:18px 20px;margin:14px 0;direction:rtl;text-align:center;">
+            <div style="font-size:17px;font-weight:800;color:#14532d;margin-bottom:6px;">🔒 تم إرسال {title} وإقفاله</div>
+            <div style="font-size:14.5px;font-weight:700;color:#1e293b;">
+                الفترة: <strong>{period_lbl}</strong><br/>
+                لا يمكن إعادة التقييم أو التعديل إلا بعد تفعيل فترة/دورة تقييم جديدة من الإعدادات.
+            </div>
+            {pct_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_slider_rating_form(
     q_items: List[Dict[str, Any]],
     key_prefix: str,
@@ -1163,32 +1209,43 @@ def render_kpis_module(
                     st.markdown(f'<div class="kpi-emp-job-box">{remp_tab_cat}</div>', unsafe_allow_html=True)
                 st.markdown("</div>", unsafe_allow_html=True)
 
-                def _save_gm_emp_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
-                    upsert_record(
-                        "kpi_evaluations",
-                        {
-                            "employee_id": picked_remp["id"],
-                            "manager_id": user_id,
-                            "period_label": f"{period_lbl} | مدير مباشر ({remp_tab_cat})",
-                            "period_start": kpi_start_dt.isoformat(),
-                            "period_end": kpi_end_dt.isoformat(),
-                            "manager_scores": sc_map,
-                            "manager_percentage": pct_v,
-                            "status": "peer_manager_evaluated",
-                        },
-                        on_conflict="employee_id,period_label",
-                    )
-                    st.session_state["kpi_gm_active_sub_btn"] = "rep_emp"
-                    st.success(f"✅ تم حفظ تقييم ({picked_remp.get('name_ar')}) بنجاح.")
-                    st.rerun()
-
-                _render_slider_rating_form(
-                    q_items=self_q_by_tab.get(remp_tab_cat) or [],
-                    key_prefix=f"gm_rate_sl_{picked_remp['id']}",
-                    save_btn_label="💾 حفظ التقييم",
-                    save_btn_key=f"save_gm_rate_emp_{picked_remp['id']}",
-                    on_save_callback=_save_gm_emp_eval,
+                gm_emp_pl = f"{period_lbl} | مدير مباشر ({remp_tab_cat})"
+                existing_gm_emp_ev = _has_submitted_eval(
+                    kpi_evaluations, picked_remp["id"], gm_emp_pl, manager_id=user_id
                 )
+                if existing_gm_emp_ev:
+                    _render_locked_eval_card(
+                        f"تقييم الموظف ({picked_remp.get('name_ar')})",
+                        period_lbl,
+                        existing_gm_emp_ev.get("manager_percentage"),
+                    )
+                else:
+                    def _save_gm_emp_eval(sc_map: Dict[str, float], _tot: float, _max: float, pct_v: float) -> None:
+                        upsert_record(
+                            "kpi_evaluations",
+                            {
+                                "employee_id": picked_remp["id"],
+                                "manager_id": user_id,
+                                "period_label": gm_emp_pl,
+                                "period_start": kpi_start_dt.isoformat(),
+                                "period_end": kpi_end_dt.isoformat(),
+                                "manager_scores": sc_map,
+                                "manager_percentage": pct_v,
+                                "status": "peer_manager_evaluated",
+                            },
+                            on_conflict="employee_id,period_label",
+                        )
+                        st.session_state["kpi_gm_active_sub_btn"] = "rep_emp"
+                        st.success(f"✅ تم حفظ تقييم ({picked_remp.get('name_ar')}) بنجاح.")
+                        st.rerun()
+
+                    _render_slider_rating_form(
+                        q_items=self_q_by_tab.get(remp_tab_cat) or [],
+                        key_prefix=f"gm_rate_sl_{picked_remp['id']}",
+                        save_btn_label="💾 حفظ التقييم",
+                        save_btn_key=f"save_gm_rate_emp_{picked_remp['id']}",
+                        on_save_callback=_save_gm_emp_eval,
+                    )
 
         elif active_gm_tab == "rep_emp":
             report_emps = [
@@ -1758,13 +1815,18 @@ def render_kpis_module(
             st.success("✅ تم حفظ التقييم الذاتي بنجاح.")
             st.rerun()
 
-        _render_slider_rating_form(
-            q_items=self_q_by_tab.get(mapped_tab) or [],
-            key_prefix=f"kpi_self_sl_{user_id}_{mapped_tab}",
-            save_btn_label="💾 حفظ التقييم الذاتي",
-            save_btn_key="save_kpi_self_btn",
-            on_save_callback=_save_self_eval,
-        )
+        self_pl = f"{period_lbl} | ذاتي ({mapped_tab})"
+        existing_self_ev = _has_submitted_eval(kpi_evaluations, current_user["id"], self_pl)
+        if existing_self_ev:
+            _render_locked_eval_card("التقييم الذاتي", period_lbl, existing_self_ev.get("self_percentage"))
+        else:
+            _render_slider_rating_form(
+                q_items=self_q_by_tab.get(mapped_tab) or [],
+                key_prefix=f"kpi_self_sl_{user_id}_{mapped_tab}",
+                save_btn_label="💾 حفظ التقييم الذاتي",
+                save_btn_key="save_kpi_self_btn",
+                on_save_callback=_save_self_eval,
+            )
 
         st.divider()
         st.markdown("##### 📊 السجل الآلي لفترة التقييم")
@@ -1799,13 +1861,18 @@ def render_kpis_module(
                 st.success("✅ تم حفظ تقييم السينيور بنجاح.")
                 st.rerun()
 
-            _render_slider_rating_form(
-                q_items=peer_q_by_target.get("senior") or [],
-                key_prefix=f"kpi_rate_sen_{user_id}_{sen_emp['id']}",
-                save_btn_label="💾 حفظ تقييم السينيور",
-                save_btn_key="save_kpi_rate_sen_btn",
-                on_save_callback=_save_sen_eval,
-            )
+            sen_pl = f"{period_lbl} | تقييم سينيور بواسطة {current_user.get('name_ar')}"
+            existing_sen_ev = _has_submitted_eval(kpi_evaluations, sen_emp["id"], sen_pl, manager_id=user_id)
+            if existing_sen_ev:
+                _render_locked_eval_card(f"تقييم السينيور ({sen_emp.get('name_ar')})", period_lbl, existing_sen_ev.get("manager_percentage"))
+            else:
+                _render_slider_rating_form(
+                    q_items=peer_q_by_target.get("senior") or [],
+                    key_prefix=f"kpi_rate_sen_{user_id}_{sen_emp['id']}",
+                    save_btn_label="💾 حفظ تقييم السينيور",
+                    save_btn_key="save_kpi_rate_sen_btn",
+                    on_save_callback=_save_sen_eval,
+                )
 
     elif active_usr_tab == "rate_subs" and user_role in ("senior", "manager"):
         st.markdown("#### تقييم الموظفين التابعين")
@@ -1863,13 +1930,19 @@ def render_kpis_module(
                 st.success(f"✅ تم حفظ تقييم الموظف {picked_sub_emp.get('name_ar')} بنجاح.")
                 st.rerun()
 
-            _render_slider_rating_form(
-                q_items=self_q_by_tab.get(auto_sub_cat) or [],
-                key_prefix=f"mgr_rate_sub_sl_{picked_sub_emp['id']}_{auto_sub_cat}",
-                save_btn_label="💾 حفظ تقييم الموظف",
-                save_btn_key=f"save_mgr_rate_sub_{picked_sub_emp['id']}",
-                on_save_callback=_save_mgr_sub_eval,
-            )
+            _sub_role_lbl = "سينيور" if user_role == "senior" else "مدير مباشر"
+            sub_pl = f"{period_lbl} | {_sub_role_lbl} ({auto_sub_cat})"
+            existing_sub_ev = _has_submitted_eval(kpi_evaluations, picked_sub_emp["id"], sub_pl, manager_id=user_id)
+            if existing_sub_ev:
+                _render_locked_eval_card(f"تقييم الموظف ({picked_sub_emp.get('name_ar')})", period_lbl, existing_sub_ev.get("manager_percentage"))
+            else:
+                _render_slider_rating_form(
+                    q_items=self_q_by_tab.get(auto_sub_cat) or [],
+                    key_prefix=f"mgr_rate_sub_sl_{picked_sub_emp['id']}_{auto_sub_cat}",
+                    save_btn_label="💾 حفظ تقييم الموظف",
+                    save_btn_key=f"save_mgr_rate_sub_{picked_sub_emp['id']}",
+                    on_save_callback=_save_mgr_sub_eval,
+                )
 
     elif active_usr_tab == "rate_mgr" and (not mgr_is_gm and my_mgr_emp):
         st.markdown(f"#### تقييم المدير المباشر: **{my_mgr_emp.get('name_ar')}**")
@@ -1892,13 +1965,18 @@ def render_kpis_module(
             st.success("✅ تم حفظ تقييم المدير المباشر بنجاح.")
             st.rerun()
 
-        _render_slider_rating_form(
-            q_items=peer_q_by_target.get("manager") or [],
-            key_prefix=f"kpi_rate_mgr_{user_id}_{my_mgr_emp['id']}",
-            save_btn_label="💾 حفظ تقييم المدير المباشر",
-            save_btn_key="save_kpi_rate_mgr_btn",
-            on_save_callback=_save_mgr_eval,
-        )
+        mgr_pl = f"{period_lbl} | تقييم مدير مباشر بواسطة {current_user.get('name_ar')}"
+        existing_mgr_ev = _has_submitted_eval(kpi_evaluations, my_mgr_emp["id"], mgr_pl, manager_id=user_id)
+        if existing_mgr_ev:
+            _render_locked_eval_card(f"تقييم المدير المباشر ({my_mgr_emp.get('name_ar')})", period_lbl, existing_mgr_ev.get("manager_percentage"))
+        else:
+            _render_slider_rating_form(
+                q_items=peer_q_by_target.get("manager") or [],
+                key_prefix=f"kpi_rate_mgr_{user_id}_{my_mgr_emp['id']}",
+                save_btn_label="💾 حفظ تقييم المدير المباشر",
+                save_btn_key="save_kpi_rate_mgr_btn",
+                on_save_callback=_save_mgr_eval,
+            )
 
     elif active_usr_tab == "rate_gm":
         gm_emp = next((e for e in employees if str(e.get("role") or "").lower() == "general_manager"), None)
@@ -1927,13 +2005,18 @@ def render_kpis_module(
             st.success("✅ تم حفظ تقييم المدير العام بنجاح.")
             st.rerun()
 
-        _render_slider_rating_form(
-            q_items=peer_q_by_target.get("gm") or [],
-            key_prefix=f"kpi_rate_gm_{user_id}",
-            save_btn_label="💾 حفظ تقييم المدير العام",
-            save_btn_key="save_kpi_rate_gm_btn",
-            on_save_callback=_save_gm_eval,
-        )
+        gm_pl = f"{period_lbl} | تقييم مدير عام بواسطة {current_user.get('name_ar')}"
+        existing_gm_ev = _has_submitted_eval(kpi_evaluations, gm_target_id, gm_pl, manager_id=user_id) if gm_target_id else None
+        if existing_gm_ev:
+            _render_locked_eval_card(f"تقييم المدير العام ({gm_name})", period_lbl, existing_gm_ev.get("manager_percentage"))
+        else:
+            _render_slider_rating_form(
+                q_items=peer_q_by_target.get("gm") or [],
+                key_prefix=f"kpi_rate_gm_{user_id}",
+                save_btn_label="💾 حفظ تقييم المدير العام",
+                save_btn_key="save_kpi_rate_gm_btn",
+                on_save_callback=_save_gm_eval,
+            )
 
 
 import base64 as _b64_logo
