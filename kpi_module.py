@@ -672,11 +672,16 @@ def _render_printable_and_excel_actions(
     summary_rows: Optional[List[Tuple[str, str]]],
     key_suffix: str,
     extra_sections: Optional[List[Tuple[str, List[Dict[str, Any]]]]] = None,
+    average_row: Optional[Tuple[str, str]] = None,
 ) -> None:
     if not table_rows and not extra_sections:
         return
 
-    def _build_html_table(r_list: List[Dict[str, Any]], highlight_tot: bool = False) -> str:
+    def _build_html_table(
+        r_list: List[Dict[str, Any]],
+        highlight_tot: bool = False,
+        avg_row: Optional[Tuple[str, str]] = None,
+    ) -> str:
         if not r_list:
             return ''
         c_keys = list(r_list[0].keys())
@@ -687,9 +692,15 @@ def _render_printable_and_excel_actions(
             t_cls = " class='tot-row'" if is_t else ''
             c_html = ''.join(f"<td>{r_it.get(ck) if r_it.get(ck) not in (None, '') else '—'}</td>" for ck in c_keys)
             b_parts.append(f'<tr{t_cls}>{c_html}</tr>')
+        if avg_row and len(c_keys) > 1:
+            avg_lbl, avg_val = avg_row
+            span_cnt = len(c_keys) - 1
+            b_parts.append(
+                f"<tr class='avg-row'><td>{avg_lbl}</td><td colspan='{span_cnt}'>{avg_val}</td></tr>"
+            )
         return f'<table><thead><tr>{h_html}</tr></thead><tbody>{"".join(b_parts)}</tbody></table>'
 
-    main_tbl_html = _build_html_table(table_rows, highlight_tot=True) if table_rows else ''
+    main_tbl_html = _build_html_table(table_rows, highlight_tot=True, avg_row=average_row) if table_rows else ''
 
     extra_blocks_html: List[str] = []
     if extra_sections:
@@ -708,6 +719,7 @@ def _render_printable_and_excel_actions(
         'th,td{border:1px solid #334155;padding:9px;text-align:center;font-size:13.5px;font-weight:700;}'
         'th{background:#dbeafe;font-weight:800;color:#0f172a;}'
         '.tot-row td{background:#e2e8f0;font-weight:800;font-size:14.5px;}'
+        '.avg-row td{background:#eff6ff;font-weight:800;font-size:14.5px;color:#0f4c5c;}'
         '@media print{body{margin:12px;}}'
         '</style></head><body>'
         f"<div class='hdr'>{doc_title}</div>"
@@ -718,6 +730,13 @@ def _render_printable_and_excel_actions(
     b64_html = base64.b64encode(print_html_doc.encode('utf-8')).decode('ascii')
     excel_bytes = build_report_excel_bytes(table_rows=table_rows, summary_rows=summary_rows)
 
+    if average_row:
+        avg_lbl_ui, avg_val_ui = average_row
+        st.markdown(
+            f"<div style='background:#eff6ff;border:1.5px solid #93c5fd;border-radius:8px;padding:9px 14px;margin:6px 0 12px 0;display:flex;justify-content:space-between;align-items:center;font-weight:800;color:#0f4c5c;direction:rtl;'>"
+            f"<span>{avg_lbl_ui}</span><span>{avg_val_ui}</span></div>",
+            unsafe_allow_html=True,
+        )
     p_col_a, p_col_b = st.columns([1.5, 1.5])
     with p_col_a:
         btn_html = (
@@ -737,7 +756,6 @@ def _render_printable_and_excel_actions(
             mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
             key=f'dl_kpi_xl_{key_suffix}',
         )
-
 
 def render_kpi_settings_tab(org_settings: Dict[str, Any]) -> None:
     apply_full_rtl_styles()
@@ -1662,13 +1680,19 @@ def render_kpis_module(
                 if det['late_list']:
                     _emp_print_extra.append(('تفاصيل التأخيرات', det['late_list']))
 
+                _emp_cols_cnt = max(1, len(eval_cols_rtl) - 1)
+                _emp_avg_val = round_half_up_2(
+                    (tot_self_val + (tot_sen_val if has_sen_col else 0.0) + tot_mgr_val + (tot_gm_val if has_gm_col else 0.0))
+                    / _emp_cols_cnt
+                )
                 _render_printable_and_excel_actions(
-                    doc_title=f"{target_rep_emp.get('name_ar')} | الفترة: {period_lbl}",
+                    doc_title=f"{target_rep_emp.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                     table_rows=rows_data + [total_row],
                     excel_file_name=f"kpi_employee_{target_rep_emp.get('employee_no', 'emp')}.xlsx",
-                    summary_rows=emp_summary_xl,
+                    summary_rows=emp_summary_xl + [("متوسط الدرجة", f"{_emp_avg_val:g}")],
                     key_suffix=f"emp_{target_rep_emp['id']}",
                     extra_sections=_emp_print_extra,
+                    average_row=("متوسط الدرجة", f"{_emp_avg_val:g}"),
                 )
 
         elif active_gm_tab == "rep_sen":
@@ -1708,14 +1732,34 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للسينيور ({picked_sen_obj.get('name_ar')}) بعد.")
                 else:
                     mat_s = build_peer_matrix_table(peer_q_by_target.get("senior") or [], rater_cols_sen)
-                    st.dataframe(mat_s["rows"], use_container_width=True, hide_index=True)
+                    cols_s = list(mat_s["rows"][0].keys())
+                    th_s = "".join(f"<th>{c}</th>" for c in cols_s)
+                    tr_s = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_s) + "</tr>" for r in mat_s["rows"])
+                    st.markdown(
+                        "<style>"
+                        ".kpi-gm-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:8px 0 14px 0;}"
+                        ".kpi-gm-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:10px;overflow:hidden;}"
+                        ".kpi-gm-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:10px 10px;border:1px solid #cbd5e1;text-align:center;}"
+                        ".kpi-gm-tbl td{padding:9px 10px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:800;color:#0f172a;text-align:center;}"
+                        ".kpi-gm-tbl tbody tr:last-child td{background:#e2e8f0;font-size:15px;}"
+                        "</style>"
+                        f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_s}</tr></thead><tbody>{tr_s}</tbody></table></div>",
+                        unsafe_allow_html=True,
+                    )
                     st.metric("الإجمالي الكلي", f"{mat_s['grand_total']:g}")
+                    _sen_raters_cnt = max(1, len(rater_cols_sen))
+                    _sen_avg_val = round_half_up_2(float(mat_s["grand_total"]) / _sen_raters_cnt)
                     _render_printable_and_excel_actions(
-                        doc_title=f"{picked_sen_obj.get('name_ar')} | الإجمالي الكلي: {mat_s['grand_total']:g}",
+                        doc_title=f"{picked_sen_obj.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                         table_rows=mat_s["rows"],
                         excel_file_name="kpi_senior_report.xlsx",
-                        summary_rows=[("السينيور", str(picked_sen_obj.get("name_ar") or "")), ("الإجمالي الكلي", f"{mat_s['grand_total']:g}")],
+                        summary_rows=[
+                            ("السينيور", str(picked_sen_obj.get("name_ar") or "")),
+                            ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
+                            ("متوسط الدرجة", f"{_sen_avg_val:g}"),
+                        ],
                         key_suffix="senior_rep",
+                        average_row=("متوسط الدرجة", f"{_sen_avg_val:g}"),
                     )
 
         elif active_gm_tab == "rep_mgr":
@@ -1755,14 +1799,34 @@ def render_kpis_module(
                     st.info(f"لا توجد تقييمات مسجلة من الموظفين للمدير المباشر ({picked_mgr_obj.get('name_ar')}) بعد.")
                 else:
                     mat_m = build_peer_matrix_table(peer_q_by_target.get("manager") or [], rater_cols_mgr)
-                    st.dataframe(mat_m["rows"], use_container_width=True, hide_index=True)
+                    cols_m = list(mat_m["rows"][0].keys())
+                    th_m = "".join(f"<th>{c}</th>" for c in cols_m)
+                    tr_m = "".join("<tr>" + "".join(f"<td>{r.get(c)}</td>" for c in cols_m) + "</tr>" for r in mat_m["rows"])
+                    st.markdown(
+                        "<style>"
+                        ".kpi-gm-tbl-wrap{width:100%;overflow-x:auto;direction:rtl;margin:8px 0 14px 0;}"
+                        ".kpi-gm-tbl{width:100%;border-collapse:collapse;direction:rtl;font-family:'Cairo',sans-serif;background:#ffffff;border-radius:10px;overflow:hidden;}"
+                        ".kpi-gm-tbl th{background:#dbeafe;color:#0f172a;font-weight:800;font-size:14.5px;padding:10px 10px;border:1px solid #cbd5e1;text-align:center;}"
+                        ".kpi-gm-tbl td{padding:9px 10px;border:1px solid #e2e8f0;font-size:14.5px;font-weight:800;color:#0f172a;text-align:center;}"
+                        ".kpi-gm-tbl tbody tr:last-child td{background:#e2e8f0;font-size:15px;}"
+                        "</style>"
+                        f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_m}</tr></thead><tbody>{tr_m}</tbody></table></div>",
+                        unsafe_allow_html=True,
+                    )
                     st.metric("الإجمالي الكلي", f"{mat_m['grand_total']:g}")
+                    _mgr_raters_cnt = max(1, len(rater_cols_mgr))
+                    _mgr_avg_val = round_half_up_2(float(mat_m["grand_total"]) / _mgr_raters_cnt)
                     _render_printable_and_excel_actions(
-                        doc_title=f"{picked_mgr_obj.get('name_ar')} | الإجمالي الكلي: {mat_m['grand_total']:g}",
+                        doc_title=f"{picked_mgr_obj.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                         table_rows=mat_m["rows"],
                         excel_file_name="kpi_manager_report.xlsx",
-                        summary_rows=[("المدير المباشر", str(picked_mgr_obj.get("name_ar") or "")), ("الإجمالي الكلي", f"{mat_m['grand_total']:g}")],
+                        summary_rows=[
+                            ("المدير المباشر", str(picked_mgr_obj.get("name_ar") or "")),
+                            ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
+                            ("متوسط الدرجة", f"{_mgr_avg_val:g}"),
+                        ],
                         key_suffix="manager_rep",
+                        average_row=("متوسط الدرجة", f"{_mgr_avg_val:g}"),
                     )
 
         elif active_gm_tab == "rep_gm":
@@ -1803,12 +1867,18 @@ def render_kpis_module(
                     unsafe_allow_html=True,
                 )
                 st.metric("الإجمالي الكلي", f"{mat_g['grand_total']:g}")
+                _gm_raters_cnt = max(1, len(rater_cols_gm))
+                _gm_avg_val = round_half_up_2(float(mat_g["grand_total"]) / _gm_raters_cnt)
                 _render_printable_and_excel_actions(
-                    doc_title=f"{gm_name_rep} | الإجمالي الكلي: {mat_g['grand_total']:g}",
+                    doc_title=f"{gm_name_rep} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                     table_rows=mat_g["rows"],
                     excel_file_name="kpi_gm_report.xlsx",
-                    summary_rows=[("الإجمالي الكلي", f"{mat_g['grand_total']:g}")],
+                    summary_rows=[
+                        ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
+                        ("متوسط الدرجة", f"{_gm_avg_val:g}"),
+                    ],
                     key_suffix="gm_rep",
+                    average_row=("متوسط الدرجة", f"{_gm_avg_val:g}"),
                 )
         return
 
