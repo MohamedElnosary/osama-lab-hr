@@ -234,6 +234,11 @@ def build_peer_matrix_table(
     raters_scores: Dict[str, Dict[str, float]],
 ) -> Dict[str, Any]:
     q_names = [str(x.get("question") or "") for x in question_items if str(x.get("question") or "").strip()]
+    q_pts_map: Dict[str, float] = {
+        str(x.get("question") or "").strip(): round_half_up_2(float(x.get("points") or 0.0))
+        for x in question_items
+        if str(x.get("question") or "").strip()
+    }
     rater_names = list(raters_scores.keys())
 
     for rn in rater_names:
@@ -243,26 +248,40 @@ def build_peer_matrix_table(
 
     matrix_rows: List[Dict[str, Any]] = []
     rater_totals: Dict[str, float] = {rn: 0.0 for rn in rater_names}
+    max_total = 0.0
+    avg_total = 0.0
 
     for qn in q_names:
-        row_d: Dict[str, Any] = {"البند": qn}
+        item_max = round_half_up_2(float(q_pts_map.get(qn) or 0.0))
+        max_total = round_half_up_2(max_total + item_max)
+        row_d: Dict[str, Any] = {"البند": qn, "درجة البند": item_max}
+        vals_this_row: List[float] = []
         for rn in rater_names:
             val_r = round_half_up_2(float((raters_scores[rn] or {}).get(qn) or 0.0))
             row_d[rn] = val_r
+            vals_this_row.append(val_r)
             rater_totals[rn] = round_half_up_2(rater_totals[rn] + val_r)
+        row_avg = round_half_up_2(sum(vals_this_row) / len(vals_this_row)) if vals_this_row else 0.0
+        row_d["متوسط الدرجة"] = row_avg
+        avg_total = round_half_up_2(avg_total + row_avg)
         matrix_rows.append(row_d)
 
     grand_total = round_half_up_2(sum(rater_totals.values()))
+    avg_pct = compute_score_percentage(avg_total, max_total)
     if rater_names:
-        tot_row: Dict[str, Any] = {"البند": "الإجمالي"}
+        tot_row: Dict[str, Any] = {"البند": "الإجمالي", "درجة البند": max_total}
         for rn in rater_names:
             tot_row[rn] = rater_totals[rn]
+        tot_row["متوسط الدرجة"] = avg_total
         matrix_rows.append(tot_row)
 
     return {
         "rows": matrix_rows,
         "rater_totals": rater_totals,
         "grand_total": grand_total,
+        "max_total": max_total,
+        "avg_total": avg_total,
+        "avg_pct": avg_pct,
     }
 
 
@@ -1521,43 +1540,57 @@ def render_kpis_module(
                 has_gm_col = bool(gm_eval_rec)
 
                 cat_for_emp = map_job_title_to_self_tab(target_rep_emp)
-                emp_own_questions = [
-                    str(x.get("question") or "")
-                    for x in (self_q_by_tab.get(cat_for_emp) or [])
+                emp_q_objs = [
+                    x for x in (self_q_by_tab.get(cat_for_emp) or [])
                     if str(x.get("question") or "").strip()
                 ]
 
                 rows_data: List[Dict[str, Any]] = []
+                tot_max_val = 0.0
                 tot_self_val = 0.0
                 tot_sen_val = 0.0
                 tot_mgr_val = 0.0
                 tot_gm_val = 0.0
+                tot_avg_val = 0.0
 
-                for crit_q in emp_own_questions:
+                for q_obj in emp_q_objs:
+                    crit_q = str(q_obj.get("question") or "")
+                    q_max_pts = round_half_up_2(float(q_obj.get("points") or 0.0))
+                    tot_max_val = round_half_up_2(tot_max_val + q_max_pts)
                     s_val = round_half_up_2(float(self_scores_map.get(crit_q) or 0.0))
                     tot_self_val = round_half_up_2(tot_self_val + s_val)
+                    vals_for_avg = [s_val]
                     r_d_emp: Dict[str, Any] = {
                         "البند": crit_q,
+                        "درجة البند": q_max_pts,
                         "تقييم الموظف لنفسه": s_val,
                     }
                     if has_sen_col:
                         sn_val = round_half_up_2(float(sen_scores_map.get(crit_q) or 0.0))
                         tot_sen_val = round_half_up_2(tot_sen_val + sn_val)
                         r_d_emp["تقييم السينيور"] = sn_val
+                        vals_for_avg.append(sn_val)
                     m_val = round_half_up_2(float(mgr_scores_map.get(crit_q) or 0.0))
                     tot_mgr_val = round_half_up_2(tot_mgr_val + m_val)
                     r_d_emp["تقييم المدير المباشر"] = m_val
+                    vals_for_avg.append(m_val)
                     if has_gm_col:
                         g_val = round_half_up_2(float(gm_scores_map.get(crit_q) or 0.0))
                         tot_gm_val = round_half_up_2(tot_gm_val + g_val)
                         r_d_emp["تقييم المدير العام"] = g_val
+                        vals_for_avg.append(g_val)
+                    row_avg_v = round_half_up_2(sum(vals_for_avg) / len(vals_for_avg)) if vals_for_avg else 0.0
+                    tot_avg_val = round_half_up_2(tot_avg_val + row_avg_v)
+                    r_d_emp["متوسط الدرجة"] = row_avg_v
                     rows_data.append(r_d_emp)
 
+                _emp_avg_pct = compute_score_percentage(tot_avg_val, tot_max_val)
                 total_row: Dict[str, Any] = {
                     "البند": "الإجمالي",
+                    "درجة البند": tot_max_val,
                     "تقييم الموظف لنفسه": tot_self_val,
                 }
-                eval_cols_rtl = ["البند", "تقييم الموظف لنفسه"]
+                eval_cols_rtl = ["البند", "درجة البند", "تقييم الموظف لنفسه"]
                 if has_sen_col:
                     total_row["تقييم السينيور"] = tot_sen_val
                     eval_cols_rtl.append("تقييم السينيور")
@@ -1566,9 +1599,19 @@ def render_kpis_module(
                 if has_gm_col:
                     total_row["تقييم المدير العام"] = tot_gm_val
                     eval_cols_rtl.append("تقييم المدير العام")
+                total_row["متوسط الدرجة"] = tot_avg_val
+                eval_cols_rtl.append("متوسط الدرجة")
 
                 st.markdown(f"<div class='kpi-rep-emp-name-center'>{target_rep_emp.get('name_ar') or '—'}</div>", unsafe_allow_html=True)
                 _render_kpi_centered_table(rows_data + [total_row], eval_cols_rtl, highlight_last_total=True)
+                st.markdown(
+                    f"<div style='background:#eff6ff;border:1.5px solid #93c5fd;border-radius:10px;padding:10px 16px;margin:8px 0 14px 0;display:flex;justify-content:space-around;align-items:center;font-weight:800;font-size:15px;color:#0f4c5c;direction:rtl;'>"
+                    f"<span>الدرجة النهائية</span>"
+                    f"<span>متوسط الدرجة: {tot_avg_val:g} / {tot_max_val:g}</span>"
+                    f"<span>النسبة المئوية: {_emp_avg_pct:g}%</span>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
 
                 det = build_full_employee_kpi_report_data(
                     emp=target_rep_emp,
@@ -1680,19 +1723,14 @@ def render_kpis_module(
                 if det['late_list']:
                     _emp_print_extra.append(('تفاصيل التأخيرات', det['late_list']))
 
-                _emp_cols_cnt = max(1, len(eval_cols_rtl) - 1)
-                _emp_avg_val = round_half_up_2(
-                    (tot_self_val + (tot_sen_val if has_sen_col else 0.0) + tot_mgr_val + (tot_gm_val if has_gm_col else 0.0))
-                    / _emp_cols_cnt
-                )
                 _render_printable_and_excel_actions(
                     doc_title=f"{target_rep_emp.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                     table_rows=rows_data + [total_row],
                     excel_file_name=f"kpi_employee_{target_rep_emp.get('employee_no', 'emp')}.xlsx",
-                    summary_rows=emp_summary_xl + [("متوسط الدرجة", f"{_emp_avg_val:g}")],
+                    summary_rows=emp_summary_xl + [("متوسط الدرجة", f"{tot_avg_val:g} / {tot_max_val:g}"), ("النسبة المئوية", f"{_emp_avg_pct:g}%")],
                     key_suffix=f"emp_{target_rep_emp['id']}",
                     extra_sections=_emp_print_extra,
-                    average_row=("متوسط الدرجة", f"{_emp_avg_val:g}"),
+                    average_row=("الدرجة النهائية", f"متوسط الدرجة: {tot_avg_val:g} / {tot_max_val:g}  |  النسبة المئوية: {_emp_avg_pct:g}%"),
                 )
 
         elif active_gm_tab == "rep_sen":
@@ -1746,9 +1784,6 @@ def render_kpis_module(
                         f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_s}</tr></thead><tbody>{tr_s}</tbody></table></div>",
                         unsafe_allow_html=True,
                     )
-                    st.metric("الإجمالي الكلي", f"{mat_s['grand_total']:g}")
-                    _sen_raters_cnt = max(1, len(rater_cols_sen))
-                    _sen_avg_val = round_half_up_2(float(mat_s["grand_total"]) / _sen_raters_cnt)
                     _render_printable_and_excel_actions(
                         doc_title=f"{picked_sen_obj.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                         table_rows=mat_s["rows"],
@@ -1756,10 +1791,11 @@ def render_kpis_module(
                         summary_rows=[
                             ("السينيور", str(picked_sen_obj.get("name_ar") or "")),
                             ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
-                            ("متوسط الدرجة", f"{_sen_avg_val:g}"),
+                            ("متوسط الدرجة", f"{mat_s['avg_total']:g} / {mat_s['max_total']:g}"),
+                            ("النسبة المئوية", f"{mat_s['avg_pct']:g}%"),
                         ],
                         key_suffix="senior_rep",
-                        average_row=("متوسط الدرجة", f"{_sen_avg_val:g}"),
+                        average_row=("الدرجة النهائية", f"متوسط الدرجة: {mat_s['avg_total']:g} / {mat_s['max_total']:g}  |  النسبة المئوية: {mat_s['avg_pct']:g}%"),
                     )
 
         elif active_gm_tab == "rep_mgr":
@@ -1813,9 +1849,6 @@ def render_kpis_module(
                         f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_m}</tr></thead><tbody>{tr_m}</tbody></table></div>",
                         unsafe_allow_html=True,
                     )
-                    st.metric("الإجمالي الكلي", f"{mat_m['grand_total']:g}")
-                    _mgr_raters_cnt = max(1, len(rater_cols_mgr))
-                    _mgr_avg_val = round_half_up_2(float(mat_m["grand_total"]) / _mgr_raters_cnt)
                     _render_printable_and_excel_actions(
                         doc_title=f"{picked_mgr_obj.get('name_ar')} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                         table_rows=mat_m["rows"],
@@ -1823,10 +1856,11 @@ def render_kpis_module(
                         summary_rows=[
                             ("المدير المباشر", str(picked_mgr_obj.get("name_ar") or "")),
                             ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
-                            ("متوسط الدرجة", f"{_mgr_avg_val:g}"),
+                            ("متوسط الدرجة", f"{mat_m['avg_total']:g} / {mat_m['max_total']:g}"),
+                            ("النسبة المئوية", f"{mat_m['avg_pct']:g}%"),
                         ],
                         key_suffix="manager_rep",
-                        average_row=("متوسط الدرجة", f"{_mgr_avg_val:g}"),
+                        average_row=("الدرجة النهائية", f"متوسط الدرجة: {mat_m['avg_total']:g} / {mat_m['max_total']:g}  |  النسبة المئوية: {mat_m['avg_pct']:g}%"),
                     )
 
         elif active_gm_tab == "rep_gm":
@@ -1866,19 +1900,17 @@ def render_kpis_module(
                     f"<div class='kpi-gm-tbl-wrap'><table class='kpi-gm-tbl'><thead><tr>{th_g}</tr></thead><tbody>{tr_g}</tbody></table></div>",
                     unsafe_allow_html=True,
                 )
-                st.metric("الإجمالي الكلي", f"{mat_g['grand_total']:g}")
-                _gm_raters_cnt = max(1, len(rater_cols_gm))
-                _gm_avg_val = round_half_up_2(float(mat_g["grand_total"]) / _gm_raters_cnt)
                 _render_printable_and_excel_actions(
                     doc_title=f"{gm_name_rep} — تقييم عن الفترة من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}",
                     table_rows=mat_g["rows"],
                     excel_file_name="kpi_gm_report.xlsx",
                     summary_rows=[
                         ("الفترة", f"من {kpi_start_dt.isoformat()} إلى {kpi_end_dt.isoformat()}"),
-                        ("متوسط الدرجة", f"{_gm_avg_val:g}"),
+                        ("متوسط الدرجة", f"{mat_g['avg_total']:g} / {mat_g['max_total']:g}"),
+                        ("النسبة المئوية", f"{mat_g['avg_pct']:g}%"),
                     ],
                     key_suffix="gm_rep",
-                    average_row=("متوسط الدرجة", f"{_gm_avg_val:g}"),
+                    average_row=("الدرجة النهائية", f"متوسط الدرجة: {mat_g['avg_total']:g} / {mat_g['max_total']:g}  |  النسبة المئوية: {mat_g['avg_pct']:g}%"),
                 )
         return
 
